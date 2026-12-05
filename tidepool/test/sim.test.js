@@ -70,4 +70,8 @@ const st = () => S.newState(0);
 // a pool never owns more than PEARL_MAX pearls
 { const s = S.newState(0); s.pearls = S.PEARL_MAX - 5; s.springs = 50; s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 5); S.springTide(s); assert.strictEqual(s.pearls, S.PEARL_MAX);
   s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 0); S.visit(s, "seahorse"); assert.strictEqual(s.pearls, S.PEARL_MAX); }
+// decorations: each copy dearer, a limit on how many, kept through a spring tide
+{ const s = S.newState(0); assert.strictEqual(S.decorate(s, "carpet"), -1); s.n = 1e30; assert.strictEqual(S.decorate(s, "carpet"), 0); assert.strictEqual(S.decorPrice(s, "carpet"), 800);
+  for (let i = 0; i < 40; i++) S.decorate(s, "seiryu"); assert.strictEqual(s.decor.length, S.DECOR_MAX); assert.ok(S.undecorate(s, "carpet")); assert.strictEqual(S.decorOwned(s, "carpet"), 0);
+  s.life = S.PRESTIGE_AT; S.springTide(s); assert.strictEqual(s.decor.length, S.DECOR_MAX - 1); }
 console.log("sim tests passed");

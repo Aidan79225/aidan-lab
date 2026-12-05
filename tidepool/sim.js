@@ -44,6 +44,13 @@
     { id: "hermit", weight: 30, gain: 3 }, { id: "puffer", weight: 25, gain: 4 }, { id: "turtle", weight: 20, gain: 6 },
     { id: "jelly", weight: 20, gain: 2, night: true, bloom: true }, { id: "seahorse", weight: 5, gain: 2, pearl: 1 },
   ];
+  // Things to arrange the pool with. They change nothing but the view; each further copy of one costs more.
+  const DECOR = [
+    { id: "carpet", cost: 200 }, { id: "red", cost: 1e3 }, { id: "seiryu", cost: 5e3 }, { id: "wood", cost: 5e4 },
+    { id: "brain", cost: 5e5 }, { id: "stag", cost: 5e6 }, { id: "fan", cost: 5e7 }, { id: "amphora", cost: 5e8 },
+    { id: "air", cost: 5e9 }, { id: "arch", cost: 5e10 }, { id: "chest", cost: 5e11 }, { id: "wreck", cost: 5e12 },
+  ];
+  const DECOR_MAX = 24, DECOR_GROWTH = 4;
   const UP_BY_ID = Object.fromEntries(UPGRADES.map(u => [u.id, u]));
 
   // Things to have done: [what is counted, how much of it]. Each one adds ACH_BONUS to all output, for good.
@@ -53,7 +60,7 @@
     ["taps", 100], ["taps", 1000], ["taps", 10000], ["drift", 10], ["drift", 100], ["drift", 500],
     ["spring", 1], ["spring", 5], ["spring", 20], ["pearls", 10], ["pearls", 100], ["pearls", 1000],
     ["level", 5], ["level", 10], ["level", 14], ["all", 1e9], ["all", 1e12], ["all", 1e15], ["all", 1e18],
-    ["mile", 100], ["mile", 200], ["dex", 12], ["visit", 1], ["visit", 25], ["visit", 100], ["guests", 5],
+    ["mile", 100], ["mile", 200], ["dex", 12], ["visit", 1], ["visit", 25], ["visit", 100], ["guests", 5], ["decor", 1], ["decor", 10], ["decor", 24],
   ].map(a => ({ id: a[0] + "_" + a[1], kind: a[0], n: a[1] }));
 
   function newState(now) {
@@ -62,10 +69,10 @@
     return {
       n: 10, life: 0, counts, level: 0, tideT: 0, last: now || 0, bloom: 0,
       // these outlive a spring tide
-      pearls: 0, spent: 0, up: {}, ach: {}, best: {}, tides: 0, taps: 0, driftsHit: 0, blooms: 0, springs: 0, allTime: 0, visits: {},
+      pearls: 0, spent: 0, up: {}, ach: {}, best: {}, tides: 0, taps: 0, driftsHit: 0, blooms: 0, springs: 0, allTime: 0, visits: {}, decor: [],
     };
   }
-  const KEPT = ["pearls", "spent", "up", "ach", "best", "tides", "taps", "driftsHit", "blooms", "springs", "allTime", "visits"];
+  const KEPT = ["pearls", "spent", "up", "ach", "best", "tides", "taps", "driftsHit", "blooms", "springs", "allTime", "visits", "decor"];
   const upLevel = (st, id) => (st.up && st.up[id]) || 0;
   const upCost = (id, level) => UP_BY_ID[id].base * Math.pow(UP_BY_ID[id].grow, level);
   const pearlsFree = st => st.pearls - (st.spent || 0);
@@ -158,6 +165,20 @@
   function tap(st) { const v = tapValue(st); earn(st, v); st.taps = (st.taps || 0) + 1; return v; }
   function collect(st) { const v = driftValue(st); earn(st, v); st.driftsHit = (st.driftsHit || 0) + 1; return v; }
 
+  const decorOwned = (st, id) => (st.decor || []).filter(d => d.id === id).length;
+  const decorPrice = (st, id) => DECOR.find(d => d.id === id).cost * Math.pow(DECOR_GROWTH, decorOwned(st, id));
+  const canDecorate = (st, id) => (st.decor || []).length < DECOR_MAX && st.n >= decorPrice(st, id);
+  // x across the pool, y down the sand, both 0..1; f is whether it has been turned around
+  function decorate(st, id) {
+    if (!canDecorate(st, id)) return -1;
+    st.n -= decorPrice(st, id);
+    st.decor = st.decor || []; st.decor.push({ id, x: 0.5, y: 0.5, f: 0 });
+    return st.decor.length - 1;
+  }
+  function undecorate(st, id) {
+    for (let i = st.decor.length - 1; i >= 0; i--) if (st.decor[i].id === id) { st.decor.splice(i, 1); return true; }
+    return false;
+  }
   function visit(st, id) {
     const v = VISITORS.find(q => q.id === id), n = driftValue(st) * v.gain;
     earn(st, n);
@@ -190,6 +211,7 @@
       case "mile": return Math.max(...SPECIES.map(s => st.counts[s.id]));
       case "visit": return Object.values(st.visits || {}).reduce((a, b) => a + b, 0);
       case "guests": return Object.keys(st.visits || {}).length;
+      case "decor": return (st.decor || []).length;
       case "dex": return SPECIES.filter(s => (st.best[s.id] || 0) > 0).length;
     }
     return 0;
@@ -238,7 +260,7 @@
 
   const api = {
     SPECIES, BY_ID, MILESTONES, TIDE_PERIOD, TIDE_HIGH_FROM, MAX_LEVEL, PRESTIGE_AT,
-    UPGRADES, ACHIEVEMENTS, VISITORS, visit, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
+    UPGRADES, ACHIEVEMENTS, VISITORS, visit, DECOR, DECOR_MAX, decorOwned, decorPrice, canDecorate, decorate, undecorate, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
     newState, total, capacity, cap, expandCost, cost, price, milestoneMult, nextMilestone, isHighTide, unlocked,
     rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, tap, collect, earn, pearlsOnReset, pearlCap, PEARL_MAX, springTide, offline, fmt,
     food, demandOn, upLevel, upCost, pearlsFree, canUpgrade, upgrade, achCount, achValue, checkAchievements,

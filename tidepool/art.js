@@ -315,6 +315,132 @@
       eye(c, 3.6, -2.6, 3.2, tm, r, mood, "#ffe27a"); eye(c, 9.4, -2.4, 2.8, tm, r, mood, "#ffe27a");
       blob(c, 7.6, 3, 1.5, 1.2, "#ff8f7a", "#96701c", 0.8); blush(c, 2.6, 2.4, 1.6);
     },
+    // ---- things to arrange the pool with: stone, wood, coral and plants as aquarists use them, and a few ornaments ----
+    d_carpet(c, tm, r) {
+      blob(c, 0, -1, 19, 3.4, "#2f8a4c", "#1b6b3b", 1.1);
+      c.lineCap = "round"; c.lineWidth = 1.5;
+      for (let i = 0; i < 26; i++) {
+        const x = -17 + i * 1.36, h = 3.5 + rnd(i * 3.3) * 4 * (1 - Math.abs(x) / 24), sw = Math.sin(tm * 1.6 + i) * 0.9;
+        c.strokeStyle = i % 3 ? "#6fd486" : "#a8eaa0"; c.beginPath(); c.moveTo(x, -1); c.quadraticCurveTo(x + sw * 0.4, -h * 0.6, x + sw, -1 - h); c.stroke();
+      }
+    },
+    d_red(c, tm, r) {
+      c.lineCap = "round"; c.lineJoin = "round";
+      for (let k = 0; k < 3; k++) {
+        const bx = (k - 1) * 5, h = 24 + (k === 1 ? 8 : 0), sw = Math.sin(tm * 1.1 + k * 1.9) * 3;
+        c.strokeStyle = "#8a2a4a"; c.lineWidth = 1.6; c.beginPath(); c.moveTo(bx, 0); c.quadraticCurveTo(bx + sw * 0.3, -h * 0.5, bx + sw, -h); c.stroke();
+        for (let j = 1; j <= 5; j++) {
+          const q = j / 5, x = bx + sw * q * q, y = -h * q, w = 5.4 - q * 1.6;
+          for (const s of [-1, 1]) { c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + s * w * 0.6, y - 3.6, x + s * w, y - 1.6); c.quadraticCurveTo(x + s * w * 0.5, y + 1, x, y); c.closePath(); paint(c, j > 3 ? "#ff7a9c" : "#e0486e", "#8a2a4a", 0.9); }
+        }
+      }
+    },
+    d_seiryu(c) {
+      c.lineJoin = "round";
+      c.beginPath(); c.moveTo(-15, 0); c.lineTo(-13, -9); c.lineTo(-7, -13); c.lineTo(-4, -23); c.lineTo(3, -26); c.lineTo(7, -15); c.lineTo(13, -11); c.lineTo(16, 0); c.closePath();
+      paint(c, grad(c, -10, -24, 10, 0, "#b4c0cb", "#5d6b78"), "#3a4652", 1.5);
+      c.fillStyle = "rgba(255,255,255,0.2)"; c.beginPath(); c.moveTo(-4, -23); c.lineTo(3, -26); c.lineTo(0, -11); c.lineTo(-7, -13); c.closePath(); c.fill();
+      c.fillStyle = "rgba(30,40,52,0.22)"; c.beginPath(); c.moveTo(7, -15); c.lineTo(13, -11); c.lineTo(16, 0); c.lineTo(4, 0); c.closePath(); c.fill();
+      c.strokeStyle = "rgba(255,255,255,0.75)"; c.lineWidth = 0.9; c.lineCap = "round"; c.beginPath();
+      c.moveTo(-10, -3); c.lineTo(-5, -9); c.lineTo(-6, -15); c.moveTo(-5, -9); c.lineTo(2, -6); c.lineTo(5, -12); c.moveTo(2, -6); c.lineTo(8, -2); c.stroke();
+      blob(c, -11, -1, 4, 1.8, "#4fae62"); blob(c, 11, -0.6, 3.4, 1.5, "#4fae62");
+    },
+    d_wood(c, tm) {
+      c.lineCap = "round"; c.lineJoin = "round";
+      const limbs = [[-12, 0, -4, -14, 10, -27, 6], [-3, -11, -10, -16, -17, -24, 4], [3, -17, 12, -17, 19, -13, 3.4], [-12, 0, -18, -3, -22, -1, 3.6]];
+      for (const pass of [["#4a2f1c", 2.6], ["#8a5c38", 0], ["#b0825a", -1]]) for (const l of limbs) {
+        if (pass[1] < 0) { c.strokeStyle = "rgba(210,170,125,0.6)"; c.lineWidth = l[6] * 0.3; } else { c.strokeStyle = pass[0]; c.lineWidth = l[6] + pass[1]; }
+        const o = pass[1] < 0 ? -l[6] * 0.25 : 0;
+        c.beginPath(); c.moveTo(l[0], l[1] + o); c.quadraticCurveTo(l[2], l[3] + o, l[4], l[5] + o); c.stroke();
+      }
+      for (const p of [[-4, -13, 1], [2, -19, -1], [-9, -17, 1]]) { // a plant tied to the wood, as aquarists do
+        const sw = Math.sin(tm * 1.2 + p[0]) * 0.15; c.save(); c.translate(p[0], p[1]); c.rotate(p[2] * 0.7 + sw);
+        c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(4, -5, 0, -10); c.quadraticCurveTo(-4, -5, 0, 0); c.closePath(); paint(c, "#3fa862", "#1b6b3b", 0.9); c.restore();
+      }
+    },
+    d_brain(c) {
+      c.beginPath(); c.moveTo(-14, 0); c.bezierCurveTo(-16, -18, 16, -18, 14, 0); c.closePath();
+      paint(c, grad(c, 0, -14, 0, 0, "#ffc2b0", "#e27a84"), "#a84a5c", 1.5);
+      c.save(); c.clip(); c.strokeStyle = "rgba(168,74,92,0.7)"; c.lineWidth = 1.2; c.lineCap = "round";
+      for (let k = 0; k < 4; k++) { c.beginPath(); for (let x = -14; x <= 14; x += 1) { const y = -2.4 - k * 3.3 + Math.sin(x * 0.9 + k * 2.1) * 1.5; if (x === -14) c.moveTo(x, y); else c.lineTo(x, y); } c.stroke(); }
+      c.restore(); blob(c, -5, -10.5, 4.4, 1.6, "rgba(255,255,255,0.35)");
+    },
+    d_stag(c) {
+      c.lineCap = "round"; c.lineJoin = "round";
+      const limbs = [[0, 0, 0, -15, 4.4], [0, -8, -9, -18, 3.4], [0, -9, 9, -19, 3.4], [0, -15, -3, -26, 3], [0, -15, 5, -24, 2.8], [-9, -18, -14, -24, 2.6], [9, -19, 14, -27, 2.6], [-5, -13, -13, -11, 2.4]];
+      for (const pass of [["#b84a72", 2.4], ["#ff8fb0", 0]]) { c.strokeStyle = pass[0]; for (const l of limbs) { c.lineWidth = l[4] + pass[1]; c.beginPath(); c.moveTo(l[0], l[1]); c.lineTo(l[2], l[3]); c.stroke(); } }
+      for (const l of limbs.slice(3)) blob(c, l[2], l[3], 1.2, 1.2, "#ffe3ee");
+      blob(c, 0, 0, 6, 2, "#c96a8c", "#8a3a5a", 1);
+    },
+    d_fan(c, tm) {
+      const sw = Math.sin(tm * 1.1) * 0.06;
+      c.save(); c.rotate(sw); c.lineCap = "round";
+      c.beginPath(); c.moveTo(0, 0); c.arc(0, -4, 25, Math.PI * 1.13, Math.PI * 1.87); c.closePath(); paint(c, "rgba(190,130,240,0.38)", "#7a4ab8", 1.2);
+      c.strokeStyle = "#8f5ad0"; c.lineWidth = 1.3;
+      for (let i = 0; i < 8; i++) { const a = Math.PI * (1.15 + i * 0.1); c.beginPath(); c.moveTo(0, -2); c.quadraticCurveTo(Math.cos(a) * 12, -4 + Math.sin(a) * 14, Math.cos(a) * 24.4, -4 + Math.sin(a) * 24.4); c.stroke(); }
+      c.strokeStyle = "rgba(143,90,208,0.7)"; c.lineWidth = 0.9; for (const q of [10, 15, 20]) { c.beginPath(); c.arc(0, -4, q, Math.PI * 1.14, Math.PI * 1.86); c.stroke(); }
+      c.strokeStyle = "#5b3a96"; c.lineWidth = 3.4; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -6); c.stroke();
+      c.restore(); blob(c, 0, 0, 5, 1.8, "#6a4aa8", "#4a2f80", 1);
+    },
+    d_amphora(c) {
+      c.lineJoin = "round"; c.save(); c.translate(0, -8); c.rotate(-0.35);
+      c.strokeStyle = "#8a4a2a"; c.lineWidth = 2.2; c.beginPath(); c.arc(9, -6.5, 4, Math.PI * 1.1, Math.PI * 2.1); c.stroke(); c.beginPath(); c.arc(9, 6.5, 4, -0.1 * Math.PI, Math.PI * 0.9); c.stroke();
+      c.beginPath(); c.moveTo(-18, 0); c.bezierCurveTo(-12, -11, 0, -11, 8, -5); c.lineTo(15, -6); c.lineTo(15, 6); c.lineTo(8, 5); c.bezierCurveTo(0, 11, -12, 11, -18, 0); c.closePath();
+      paint(c, grad(c, 0, -10, 0, 10, "#e89a6a", "#b5643c"), "#7a3e22", 1.5);
+      c.strokeStyle = "rgba(122,62,34,0.6)"; c.lineWidth = 1.1; c.beginPath(); c.moveTo(-6, -8.6); c.quadraticCurveTo(-8, 0, -6, 8.6); c.moveTo(-1, -9); c.quadraticCurveTo(-3, 0, -1, 9); c.stroke();
+      blob(c, 15, 0, 2.6, 6, "#3a2014", "#7a3e22", 1.2); blob(c, -6, -5.5, 6, 1.6, "rgba(255,255,255,0.3)");
+      c.restore();
+    },
+    d_air(c, tm) {
+      blob(c, 0, -3, 9, 4, grad(c, 0, -7, 0, 1, "#b8c4cf", "#75828f"), "#4a5662", 1.3);
+      for (const p of [[-4, -4], [0, -5], [4, -3.6], [-1, -2.4]]) blob(c, p[0], p[1], 0.8, 0.6, "rgba(40,52,64,0.5)");
+      c.lineWidth = 0.9;
+      for (let i = 0; i < 9; i++) { // a column of bubbles
+        const k = (tm * 0.55 + i / 9) % 1, x = Math.sin(tm * 3 + i * 2.3) * (1.5 + k * 5), y = -6 - k * 78, q = 1.2 + rnd(i * 2.7) * 1.8 + k;
+        c.globalAlpha = Math.min(1, (1 - k) * 3); c.beginPath(); c.arc(x, y, q, 0, TAU); c.fillStyle = "rgba(255,255,255,0.2)"; c.fill(); c.strokeStyle = "rgba(255,255,255,0.8)"; c.stroke();
+      }
+      c.globalAlpha = 1;
+    },
+    d_arch(c) {
+      c.lineJoin = "round";
+      c.beginPath(); c.moveTo(-24, 0); c.lineTo(-23, -12); c.quadraticCurveTo(-21, -27, -8, -31); c.quadraticCurveTo(6, -35, 16, -27); c.quadraticCurveTo(25, -20, 24, 0); c.lineTo(11, 0);
+      c.quadraticCurveTo(12, -17, 1, -19); c.quadraticCurveTo(-10, -18, -10, 0); c.closePath();
+      paint(c, grad(c, -10, -32, 10, 0, "#b9ad9c", "#6f6558"), "#473f35", 1.5);
+      c.fillStyle = "rgba(255,255,255,0.18)"; c.beginPath(); c.moveTo(-21, -14); c.quadraticCurveTo(-18, -25, -7, -28); c.lineTo(-9, -24); c.quadraticCurveTo(-16, -21, -18, -13); c.closePath(); c.fill();
+      for (const p of [[-15, -5, 1.2], [17, -9, 1.5], [15, -20, 1], [-4, -26, 1.1]]) blob(c, p[0], p[1], p[2], p[2] * 0.8, "rgba(50,44,36,0.4)");
+      blob(c, -2, -31.6, 7, 2.2, "#4fae62"); blob(c, 19, -1, 4, 1.6, "#4fae62"); blob(c, -19, -1, 4, 1.6, "#4fae62");
+      for (const p of [[8, -31], [11, -29.6], [5.6, -32]]) blob(c, p[0], p[1], 1.7, 1.7, "#ff9ccb", "#a23a70", 0.8);
+    },
+    d_chest(c, tm) {
+      c.lineJoin = "round";
+      const open = Math.max(0, Math.sin(tm * 0.8)) ** 2; // the lid lifts and lets a few bubbles go
+      const box = (y, h, a, b) => { c.beginPath(); c.rect(-13, y, 26, h); paint(c, grad(c, 0, y, 0, y + h, a, b), "#4a2c14", 1.4); };
+      if (open > 0.05) { const g = c.createRadialGradient(0, -12, 1, 0, -12, 16); g.addColorStop(0, `rgba(255,230,120,${0.8 * open})`); g.addColorStop(1, "rgba(255,230,120,0)"); c.fillStyle = g; c.fillRect(-16, -28, 32, 20); }
+      box(-12, 12, "#a8703c", "#7a4a22");
+      if (open > 0.05) for (const p of [[-7, -12.6], [-2, -13.4], [3, -12.8], [7.4, -13.2]]) blob(c, p[0], p[1], 2.2, 1.8, "#ffd24f", "#a86a10", 0.8);
+      c.save(); c.translate(-13, -12); c.rotate(-open * 0.75);
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -5); c.quadraticCurveTo(13, -11, 26, -5); c.lineTo(26, 0); c.closePath(); paint(c, grad(c, 0, -9, 0, 0, "#b8804a", "#8a5a2c"), "#4a2c14", 1.4);
+      c.fillStyle = "#ffd24f"; c.fillRect(4, -8, 3, 8); c.fillRect(19, -8, 3, 8); c.restore();
+      c.fillStyle = "#ffd24f"; c.strokeStyle = "#a86a10"; c.lineWidth = 0.8; for (const x of [-9, 6]) { c.fillRect(x, -12, 3, 12); c.strokeRect(x, -12, 3, 12); }
+      blob(c, 0, -8, 2.4, 2.8, "#ffe98f", "#a86a10", 1);
+      c.lineWidth = 0.9;
+      for (let i = 0; i < 4; i++) { const k = (tm * 0.8 / TAU * 2 + i * 0.13) % 1, q = 1.4 + i * 0.4; if (open < 0.05 && k < 0.3) continue; c.globalAlpha = Math.min(1, (1 - k) * 2); c.beginPath(); c.arc(-4 + i * 3 + Math.sin(tm * 3 + i) * 2, -14 - k * 46, q, 0, TAU); c.strokeStyle = "rgba(255,255,255,0.8)"; c.stroke(); }
+      c.globalAlpha = 1;
+    },
+    d_wreck(c, tm) {
+      c.lineJoin = "round"; c.lineCap = "round"; c.save(); c.translate(0, -2); c.rotate(-0.16);
+      c.strokeStyle = "#4a2f1c"; c.lineWidth = 3.6; c.beginPath(); c.moveTo(-4, -12); c.lineTo(-7, -42); c.stroke();
+      c.strokeStyle = "#8a5c38"; c.lineWidth = 2; c.beginPath(); c.moveTo(-4, -12); c.lineTo(-7, -42); c.stroke();
+      c.strokeStyle = "#4a2f1c"; c.lineWidth = 2.6; c.beginPath(); c.moveTo(-16, -33); c.lineTo(4, -35); c.stroke();
+      const fl = Math.sin(tm * 1.5) * 2; c.beginPath(); c.moveTo(-15, -32); c.quadraticCurveTo(-12 + fl, -24, -15, -17); c.lineTo(-9, -19); c.quadraticCurveTo(-7 + fl, -26, -8, -32.6); c.closePath(); paint(c, "rgba(240,232,210,0.8)", "#9a8f74", 1);
+      c.beginPath(); c.moveTo(-30, -14); c.lineTo(31, -17); c.quadraticCurveTo(27, -3, 14, 1); c.lineTo(-20, 1); c.quadraticCurveTo(-28, -3, -30, -14); c.closePath();
+      paint(c, grad(c, 0, -16, 0, 2, "#a8743e", "#6a4424"), "#3e2612", 1.6);
+      c.strokeStyle = "rgba(62,38,18,0.6)"; c.lineWidth = 1; c.beginPath(); c.moveTo(-27, -9); c.lineTo(27, -11); c.moveTo(-23, -4); c.lineTo(21, -5.4); c.stroke();
+      c.beginPath(); c.moveTo(2, -4); c.lineTo(5, -9); c.lineTo(9, -3); c.lineTo(6, 0.6); c.closePath(); paint(c, "#2a1a0e", "#3e2612", 1); // a hole in the planking
+      for (const x of [-16, -6]) { blob(c, x, -7.6, 2.8, 2.8, "#7fd0e0", "#d8b04a", 1.4); blob(c, x - 0.8, -8.4, 0.9, 0.9, "rgba(255,255,255,0.8)"); }
+      c.fillStyle = "#8a5c38"; c.strokeStyle = "#3e2612"; c.lineWidth = 1.2; c.beginPath(); c.rect(-31, -18, 63, 3.4); c.fill(); c.stroke();
+      c.restore(); blob(c, -18, 0, 7, 2, "#4fae62"); blob(c, 14, 0.4, 6, 1.8, "#4fae62");
+    },
   };
 
   // Not a species: the shell that holds your pearls. Drawn through put() like everything else.
@@ -343,7 +469,7 @@
     c.save(); c.translate(x, y);
     if (shadow) blob(c, 0, 1.5 * scale, 11 * scale, 2.6 * scale, "rgba(40,30,10,0.16)");
     c.globalAlpha = 0.72 + 0.28 * mood; c.scale(scale * dir, scale);
-    const breath = STILL[id] ? 0 : Math.sin(tm * 2.4 + r * 20) * 0.035, k = stretch || 1;
+    const breath = STILL[id] || id[1] === "_" ? 0 : Math.sin(tm * 2.4 + r * 20) * 0.035, k = stretch || 1;
     c.scale(k * (1 + breath), (1 - breath) / k);
     DRAW[id](c, tm, r, mood); c.restore();
   }

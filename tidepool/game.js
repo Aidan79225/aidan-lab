@@ -15,7 +15,12 @@
       algae: "Algae", barnacle: "Barnacle", snail: "Snail", crab: "Crab", anemone: "Anemone", goby: "Goby", starfish: "Starfish", octopus: "Octopus", lobster: "Lobster", eel: "Moray eel", otter: "Sea otter", seal: "Seal",
       bloomOn: "In bloom ×2", blooming: "All fed · bloom {0}%", toastBloom: "Every mouth is fed — the pool blooms! ×2",
       feeds: "eaten {0}/{1}", toastAch: "Achievement: {0}", toastUp: "{0} — level {1}",
-      book: "Book", tabDex: "Creatures {0}/{1}", tabAch: "Deeds {0}/{1}", tabPearl: "Pearls {0}", close: "Close",
+      book: "Book", tabDex: "Creatures", tabAch: "Deeds", tabPearl: "Pearls", tabDecor: "Decor",
+      d_carpet: "Carpet plants", d_red: "Red stem plant", d_seiryu: "Seiryu stone", d_wood: "Driftwood", d_brain: "Brain coral", d_stag: "Staghorn coral",
+      d_fan: "Sea fan", d_amphora: "Amphora", d_air: "Air stone", d_arch: "Rock arch", d_chest: "Treasure chest", d_wreck: "Shipwreck",
+      decorHead: "The things real aquarists build a scene from. They change nothing but the view, and they stay through every spring tide. Drag one to place it; tap it to turn it around.",
+      decorOwn: "Placed: {0}", decorFull: "The pool holds {0} pieces at most.", putAway: "Put one away", toastDecor: "{0} — drag it where you like!",
+      ach_decor: "Place {0} decorations", close: "Close",
       dexBest: "Most kept: {0}", dexUnknown: "Not seen yet.",
       achHead: "Each deed done adds +2% to everything, for good. Now +{0}%.",
       pearlHead: "{0} of {1} pearls left to spend. Spent pearls still give their +10%. A pool can own {2} pearls at most.", pearlNone: "Pearls come with a spring tide. Grow the pool until one is ready.",
@@ -69,7 +74,12 @@
       algae: "海藻", barnacle: "藤壺", snail: "海螺", crab: "螃蟹", anemone: "海葵", goby: "鰕虎", starfish: "海星", octopus: "章魚", lobster: "龍蝦", eel: "海鱔", otter: "海獺", seal: "海豹",
       bloomOn: "盛放中 ×2", blooming: "全員吃飽 · 盛放 {0}%", toastBloom: "每一張嘴都吃飽了 — 潮池盛放！×2",
       feeds: "被吃 {0}/{1}", toastAch: "成就：{0}", toastUp: "{0} — 等級 {1}",
-      book: "圖鑑", tabDex: "生物 {0}/{1}", tabAch: "成就 {0}/{1}", tabPearl: "珍珠 {0}", close: "關閉",
+      book: "圖鑑", tabDex: "生物", tabAch: "成就", tabPearl: "珍珠", tabDecor: "佈置",
+      d_carpet: "前景草皮", d_red: "紅色水草", d_seiryu: "青龍石", d_wood: "沉木", d_brain: "腦珊瑚", d_stag: "鹿角珊瑚",
+      d_fan: "海扇", d_amphora: "陶罐", d_air: "氣泡石", d_arch: "石拱門", d_chest: "寶箱", d_wreck: "沉船",
+      decorHead: "真實水族造景會用到的東西。只改變外觀、不影響數值，大潮之後也會留著。拖曳可以擺放，輕點可以轉向。",
+      decorOwn: "已擺放：{0}", decorFull: "潮池最多擺 {0} 件。", putAway: "收起一件", toastDecor: "{0} — 拖到你喜歡的位置！",
+      ach_decor: "擺放 {0} 件裝飾", close: "關閉",
       dexBest: "最多養過：{0}", dexUnknown: "還沒見過。",
       achHead: "每完成一項，所有產量永久 +2%。目前 +{0}%。",
       pearlHead: "還有 {0} / {1} 顆珍珠可以花。花掉的珍珠仍然保有 +10%。一個潮池最多擁有 {2} 顆珍珠。", pearlNone: "珍珠要靠大潮取得。把潮池養大，等大潮準備好。",
@@ -129,7 +139,7 @@
 
   function save() {
     st.last = Date.now();
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, muted, musicOff, lang })); } catch (e) { /* storage may be blocked in an iframe */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, muted, musicOff, lang, moved: Object.fromEntries(Object.entries(moved).filter(e => e[0][0] !== "d" || e[0].length > 3).map(e => [e[0], { dx: e[1].dx, dy: e[1].dy, swim: e[1].swim }])) })); } catch (e) { /* storage may be blocked in an iframe */ }
   }
   function load() {
     let raw = null;
@@ -139,6 +149,7 @@
     st = Object.assign(fresh, raw.st, { counts: Object.assign(fresh.counts, raw.st.counts) });
     muted = !!raw.muted; musicOff = !!raw.musicOff;
     if (TEXT[raw.lang]) lang = raw.lang;
+    for (const k in raw.moved || {}) moved[k] = { dx: +raw.moved[k].dx || 0, dy: +raw.moved[k].dy || 0, lx: 0, ly: 0, swim: !!raw.moved[k].swim };
     st.pearls = Math.min(st.pearls, S.PEARL_MAX); // saves from before there was a limit
     awayPending = (Date.now() - st.last) / 1000;
   }
@@ -161,6 +172,8 @@
   const A = window.Art, rnd = A.rnd;
   const SHOWN = { algae: 26, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8, lobster: 8, eel: 6, otter: 4, seal: 4 };
   const ICON_AT = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4], lobster: [46, 64, 1.75], eel: [58, 46, 1.75], otter: [46, 58, 1.5], seal: [48, 46, 1.6],
+    d_carpet: [44, 56, 2.1], d_red: [44, 80, 2], d_seiryu: [44, 74, 2.3], d_wood: [46, 76, 2.1], d_brain: [44, 60, 2.3], d_stag: [44, 78, 2.2], d_fan: [44, 76, 2.3],
+    d_amphora: [42, 64, 2.1], d_air: [44, 78, 1.6], d_arch: [44, 76, 1.6], d_chest: [44, 66, 2.3], d_wreck: [46, 74, 1.25],
     hermit: [42, 70, 2.3], puffer: [44, 46, 2.3], turtle: [42, 48, 1.75], jelly: [44, 36, 2], seahorse: [46, 50, 2.1] };
   const icon88 = (c, id) => { const a = ICON_AT[id]; A.put(c, id, a[0], a[1], a[2], 1, 0.5, A.ICON, 1, false); };
   const FONT = 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "PingFang TC", system-ui, sans-serif';
@@ -275,7 +288,7 @@
     }
     c.globalCompositeOperation = "source-over";
 
-    const mood = id => r.per[id].fed;
+    const mood = id => (r.per[id] ? r.per[id].fed : 1);
     const each = (id, fn) => {
       const n = Math.min(st.counts[id], SHOWN[id]);
       // the golden ratio spreads them evenly however many there are
@@ -323,6 +336,10 @@
     const lay = (id, i, x, y, sc, dir, a, shadow, jumps) => { if (i !== null) { [x, y] = place(id, i, x, y, false); sc *= grip(id, i); } floor.push([id, x, y, sc, dir, a, shadow, jumps]); };
     each("algae", (a, b, p) => lay("algae", null, (0.06 + 0.88 * a) * W, sand(b * b * 0.75) - 4, u * near(b * b * 0.75) * 1.1 * p, 1, a, false, false));
     // an alarmed anemone pulls itself in
+    st.decor.forEach((d, i) => {
+      let [x, y] = place("d", i, d.x * W, sand(d.y), false); things[things.length - 1].decor = i;
+      floor.push(["d_" + d.id, x, y, u * 1.55 * near(d.y) * grip("d", i), d.f ? -1 : 1, 0.3, true, false]);
+    });
     each("anemone", (a, b, p, i) => { const x = (0.08 + 0.84 * a) * W, y = sand(b * 0.6); lay("anemone", i, x, y, u * 1.2 * near(b * 0.6) * p * (1 - hop(x, y - 10 * u) / (15 * u) * 0.4), 1, a, true, false); });
     each("starfish", (a, b, p, i) => lay("starfish", i, (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * near(b) * p, 1, a, true, true));
     each("snail", (a, b, p, i) => {
@@ -345,10 +362,11 @@
     }
     const spot = {}; if (firstBarnacle) spot.barnacle = firstBarnacle;
     for (const f of floor) if (!spot[f[0]]) spot[f[0]] = [f[1], f[2] - 30 * f[3]];
-    floor.sort((p, q) => p[2] - q[2]);
+    for (const f of floor) if (f[0][1] === "_") f[9] = f[2] - 4 * u; // a creature standing level with an ornament is in front of it
+    floor.sort((p, q) => (p[9] || p[2]) - (q[9] || q[2]));
     if (r.harmony >= 0.999 && r.kinds > 1 && tm > nextHeart && floor.length) { // a well-fed pool is a happy one
       const f = floor[Math.floor(Math.random() * floor.length)];
-      if (f[0] !== "algae") { hearts.push({ x: f[1], y: f[2] - 26 * f[3], a: 0, q: 4.5 * u }); nextHeart = tm + 0.8; }
+      if (f[0] !== "algae" && f[0][1] !== "_") { hearts.push({ x: f[1], y: f[2] - 26 * f[3], a: 0, q: 4.5 * u }); nextHeart = tm + 0.8; }
     }
     for (const f of floor) A.put(c, f[0], f[1], f[2] - (f[7] ? hop(f[1], f[2]) : 0), f[3], f[4], tm, f[5], mood(f[0]), f[6]);
 
@@ -615,11 +633,16 @@
     if (h.far && h.key) { // set down where you let go; whoever lives on the sand sinks back to it
       const fy = scene.fy, u = scene.u, th = things.find(q => q.key === h.key) || h.th; // its own path has moved on while it was held
       const tx = Math.max(16 * u, Math.min(W - 16 * u, h.x)), ty = th.swim ? Math.max(surfaceY() + 20 * u, Math.min(fy - 8 * u, h.y)) : Math.max(fy + 8, Math.min(H - 6 * u, h.y));
-      moved[h.key] = { dx: (tx - th.bx) / W, dy: (ty - th.by) / H, lx: h.x - tx, ly: h.y - ty, swim: th.swim };
+      if (h.th.decor !== undefined) { // an ornament remembers its place for good
+        const d = st.decor[h.th.decor]; d.x = tx / W; d.y = Math.max(0, Math.min(1.5, (ty - fy - 6) / ((H - fy) * 0.62)));
+        moved[h.key] = { dx: 0, dy: 0, lx: h.x - tx, ly: h.y - ty, swim: false };
+      } else moved[h.key] = { dx: (tx - th.bx) / W, dy: (ty - th.by) / H, lx: h.x - tx, ly: h.y - ty, swim: th.swim };
+      save();
       ripples.push({ x: h.x, y: h.y, a: 0 }); beep(392, 0.12, 0.05);
       for (let i = 0; i < 6; i++) sparks.push({ x: h.x, y: h.y, vx: (Math.random() - 0.5) * 70, vy: -20 - Math.random() * 50, a: 0, q: 1.5 + Math.random() * 2, gold: false });
       return;
     }
+    if (h.th.decor !== undefined) { const d = st.decor[h.th.decor]; d.f = d.f ? 0 : 1; beep(520, 0.08, 0.05); ripples.push({ x: h.th.x, y: h.th.y - 12 * scene.u, a: 0 }); save(); return; }
     // a pat on the head
     hearts.push({ x: h.th.x, y: h.th.y - 22 * scene.u, a: 0, q: 5.5 * scene.u });
     tap.x = x; tap.y = y; tap.t = performance.now() / 1000;
@@ -818,8 +841,8 @@
   function renderBook() {
     const tabs = $("bookTabs"), body = $("bookBody"); tabs.textContent = ""; body.textContent = "";
     const met = S.SPECIES.filter(sp => (st.best[sp.id] || 0) > 0).length + Object.keys(st.visits).length;
-    for (const [id, label] of [["dex", t("tabDex", met, S.SPECIES.length + S.VISITORS.length)], ["ach", t("tabAch", S.achCount(st), S.ACHIEVEMENTS.length)], ["pearl", t("tabPearl", S.pearlsFree(st))]]) {
-      const b = el("button", id === bookTab ? "on" : "", label); b.type = "button"; b.onclick = () => { bookTab = id; renderBook(); body.scrollTop = 0; beep(600, 0.06, 0.04); }; tabs.appendChild(b);
+    for (const [id, label, count] of [["dex", t("tabDex"), met + "/" + (S.SPECIES.length + S.VISITORS.length)], ["ach", t("tabAch"), S.achCount(st) + "/" + S.ACHIEVEMENTS.length], ["pearl", t("tabPearl"), S.pearlsFree(st)], ["decor", t("tabDecor"), st.decor.length + "/" + S.DECOR_MAX]]) {
+      const b = el("button", id === bookTab ? "on" : "", label); b.type = "button"; b.appendChild(el("small", "", String(count))); b.onclick = () => { bookTab = id; renderBook(); body.scrollTop = 0; beep(600, 0.06, 0.04); }; tabs.appendChild(b);
     }
     if (bookTab === "dex") for (const sp of S.SPECIES) {
       const known = (st.best[sp.id] || 0) > 0, row = el("div", "row dex" + (known ? "" : " unknown"));
@@ -836,6 +859,22 @@
         const text = el("div", "text"); text.append(el("b", "", n ? t(v.id) : "???"), el("span", "", n ? t("f_" + v.id) : t("dexUnknown")));
         if (n) text.append(el("span", "gift", t("g_" + v.id)), el("small", "", t("guestMet", n)));
         row.append(pic, text); body.appendChild(row);
+      }
+    }
+    if (bookTab === "decor") {
+      body.appendChild(el("p", "note", t("decorHead") + " " + t("decorFull", S.DECOR_MAX)));
+      for (const d of S.DECOR) {
+        const own = S.decorOwned(st, d.id), row = el("div", "row dex decor");
+        const pic = el("canvas"); pic.width = pic.height = 88; icon88(pic.getContext("2d"), "d_" + d.id);
+        const text = el("div", "text"); text.append(el("b", "", t("d_" + d.id)));
+        if (own) { text.appendChild(el("small", "", t("decorOwn", own))); const back = el("button", "away", t("putAway")); back.type = "button"; back.onclick = () => { S.undecorate(st, d.id); beep(330, 0.1, 0.05); renderBook(); save(); }; text.appendChild(back); }
+        const b = el("button", "buy nut" + (S.canDecorate(st, d.id) ? " can" : ""), S.fmt(S.decorPrice(st, d.id))); b.type = "button";
+        b.onclick = () => {
+          const i = S.decorate(st, d.id); if (i < 0) { beep(160, 0.08, 0.04); return; }
+          st.decor[i].x = 0.3 + Math.random() * 0.4; st.decor[i].y = 0.3 + Math.random() * 0.5; moved["d" + i] = { dx: 0, dy: 0, lx: 0, ly: -H * 0.4, swim: false }; // it sinks into place
+          $("book").hidden = true; toast(t("toastDecor", t("d_" + d.id)), true); beep(660, 0.12, 0.06); setTimeout(() => beep(990, 0.2, 0.06), 100); refresh(); save();
+        };
+        row.append(pic, text, b); body.appendChild(row);
       }
     }
     if (bookTab === "ach") {
