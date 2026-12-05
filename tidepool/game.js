@@ -86,84 +86,14 @@
     } catch (e) { /* no audio is fine */ }
   }
 
-  // ---------- creatures (drawn in local units, feet at 0,0, facing right) ----------
-  const rnd = seed => { const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
-  const line = (c, x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
-  const oval = (c, x, y, rx, ry, fill) => { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, 7); c.fillStyle = fill; c.fill(); };
-
-  const DRAW = {
-    algae(c, tm, r) {
-      c.lineCap = "round"; c.lineWidth = 3;
-      for (let k = 0; k < 3; k++) {
-        const bx = (k - 1) * 5, h = 18 + rnd(r * 9 + k) * 14, sway = Math.sin(tm * 1.3 + r * 9 + k) * 4;
-        c.strokeStyle = k === 1 ? "#3aa35a" : "#58c877";
-        c.beginPath(); c.moveTo(bx, 0); c.quadraticCurveTo(bx + sway * 0.3, -h / 2, bx + sway, -h); c.stroke();
-      }
-    },
-    barnacle(c) {
-      c.beginPath(); c.moveTo(-7, 0); c.lineTo(-3.5, -8); c.lineTo(3.5, -8); c.lineTo(7, 0); c.closePath();
-      c.fillStyle = "#d9d2c0"; c.fill(); c.strokeStyle = "#9c9482"; c.lineWidth = 1; c.stroke();
-      oval(c, 0, -8, 3.5, 1.6, "#4a4438");
-    },
-    snail(c) {
-      oval(c, 2, -3, 9, 3, "#ecd0a8");
-      c.strokeStyle = "#ecd0a8"; c.lineWidth = 1.5; line(c, 9, -4, 11, -10); line(c, 7, -4, 8, -10);
-      oval(c, -1, -9, 6.5, 6.5, "#cf7d3f");
-      c.strokeStyle = "#8a4a1f"; c.lineWidth = 1.5; c.beginPath(); c.arc(-1, -9, 3.5, 0, 4.6); c.stroke();
-    },
-    crab(c, tm, r) {
-      c.strokeStyle = "#b53c2a"; c.lineWidth = 2; c.lineCap = "round";
-      for (const side of [-1, 1]) {
-        for (let j = 0; j < 3; j++) line(c, side * 7, -6 + j, side * (13 + j), -1 + Math.sin(tm * 8 + j + r * 9) * 1.5);
-        line(c, side * 7, -10, side * 11, -14);
-      }
-      oval(c, 0, -7, 10, 6.5, "#e6583f");
-      for (const side of [-1, 1]) { oval(c, side * 11.5, -15, 3.6, 3, "#e6583f"); oval(c, side * 3, -14, 1.8, 1.8, "#fff"); oval(c, side * 3, -14, 0.9, 0.9, "#222"); }
-    },
-    anemone(c, tm, r) {
-      c.lineCap = "round"; c.strokeStyle = "#f7a3c8"; c.lineWidth = 2.4;
-      for (let i = 0; i < 7; i++) {
-        const a = (i - 3) * 0.33, sway = Math.sin(tm * 1.6 + i + r * 9) * 2.5;
-        c.beginPath(); c.moveTo((i - 3) * 1.4, -10); c.quadraticCurveTo(Math.sin(a) * 7, -17, Math.sin(a) * 13 + sway, -10 - Math.cos(a) * 13); c.stroke();
-      }
-      c.fillStyle = "#d9659a"; c.beginPath(); c.moveTo(-6, 0); c.lineTo(-5, -11); c.lineTo(5, -11); c.lineTo(6, 0); c.closePath(); c.fill();
-    },
-    goby(c, tm, r) {
-      const wag = Math.sin(tm * 9 + r * 9) * 2;
-      c.fillStyle = "#d9b64f"; c.beginPath(); c.moveTo(-8, 0); c.lineTo(-15, -4 + wag); c.lineTo(-15, 4 + wag); c.closePath(); c.fill();
-      oval(c, 0, 0, 10, 4.2, "#efd67c");
-      c.strokeStyle = "#b8923a"; c.lineWidth = 1; line(c, -3, -3, -3, 3); line(c, 1, -3.6, 1, 3.6);
-      oval(c, 6, -1, 1.3, 1.3, "#222");
-    },
-    starfish(c, tm, r) {
-      c.save(); c.translate(0, -5); c.rotate(r * 6);
-      c.beginPath();
-      for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5, q = i % 2 ? 4 : 10; c.lineTo(Math.sin(a) * q, -Math.cos(a) * q); }
-      c.closePath(); c.fillStyle = "#f28f3e"; c.fill(); c.strokeStyle = "#c76a22"; c.lineWidth = 1; c.stroke();
-      oval(c, 0, 0, 1.4, 1.4, "#ffd9a8"); c.restore();
-    },
-    octopus(c, tm, r) {
-      c.lineCap = "round"; c.strokeStyle = "#8f67c9"; c.lineWidth = 3;
-      for (let i = 0; i < 6; i++) {
-        const bx = (i - 2.5) * 3, w = Math.sin(tm * 2 + i + r * 9) * 3;
-        c.beginPath(); c.moveTo(bx, 4); c.quadraticCurveTo(bx * 2.2 - w, 11, bx * 1.8 + w, 19); c.stroke();
-      }
-      oval(c, 0, -3, 9, 10.5, "#a57fe0");
-      for (const side of [-1, 1]) { oval(c, side * 3.6, 0, 2.2, 2.2, "#fff"); oval(c, side * 3.9, 0.3, 1, 1, "#222"); }
-    },
-  };
+  // ---------- pool canvas (the shapes themselves are in art.js) ----------
+  const A = window.Art, rnd = A.rnd;
   const SHOWN = { algae: 44, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8 };
-  const ROCKS = [{ x: 0.17, w: 0.13, h: 0.16 }, { x: 0.55, w: 0.17, h: 0.21 }, { x: 0.87, w: 0.11, h: 0.13 }];
-
-  function put(c, id, x, y, scale, dir, tm, r, alpha) {
-    c.save(); c.globalAlpha = alpha; c.translate(x, y); c.scale(scale * dir, scale);
-    DRAW[id](c, tm, r); c.restore();
-  }
-
-  // ---------- pool canvas ----------
+  const FONT = 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "PingFang TC", system-ui, sans-serif';
   const cv = $("pool"), cx = cv.getContext("2d");
-  let W = 300, H = 300, tideLevel = 0;
-  const floats = [], ripples = [], drifts = [];
+  let W = 300, H = 300, tideLevel = 0, scene = null, washT = -1;
+  const floats = [], ripples = [], drifts = [], sparks = [];
+  const seen = {}, born = {};
   let driftTimer = 2;
 
   function resize() {
@@ -171,79 +101,157 @@
     W = Math.max(50, box.width); H = Math.max(50, box.height);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    scene = A.buildScene(W, H, dpr);
   }
-  const floorY = () => H * 0.8;
   const surfaceY = () => H * (0.3 - 0.12 * tideLevel);
+  const waveY = (x, tm) => surfaceY() + Math.sin(x * 0.03 + tm * 1.5) * 3 + Math.sin(x * 0.011 - tm * 0.8) * 2;
+
+  // A newly bought creature pops in with a little overshoot.
+  function popScale(id, i, tm) {
+    const b = born[id];
+    if (!b || i < b.from) return 1;
+    const k = (tm - b.t) / 0.45;
+    if (k >= 1) return 1;
+    const q = k - 1, s = 2.2;
+    return Math.max(0.01, 1 + (s + 1) * q * q * q + s * q * q);
+  }
 
   function drawPool(tm, r) {
-    const c = cx, fy = floorY(), sy = surfaceY(), u = Math.max(0.8, Math.min(1.7, Math.min(W, H) / 330));
-    // sky, water, light
-    let g = c.createLinearGradient(0, 0, 0, sy); g.addColorStop(0, "#8fd0e8"); g.addColorStop(1, "#c9ecf3");
-    c.fillStyle = g; c.fillRect(0, 0, W, sy + 4);
-    g = c.createLinearGradient(0, sy, 0, H); g.addColorStop(0, "#3fb3c6"); g.addColorStop(1, "#135a78");
-    c.fillStyle = g; c.beginPath(); c.moveTo(0, H); c.lineTo(0, sy);
-    for (let x = 0; x <= W; x += 16) c.lineTo(x, sy + Math.sin(x * 0.03 + tm * 1.5) * 3);
-    c.lineTo(W, H); c.closePath(); c.fill();
-    c.fillStyle = "rgba(255,255,255,0.06)";
-    for (let i = 0; i < 4; i++) {
-      const x = W * (0.12 + i * 0.26) + Math.sin(tm * 0.3 + i) * 20;
-      c.beginPath(); c.moveTo(x, sy); c.lineTo(x + 40, sy); c.lineTo(x - 30, fy); c.lineTo(x - 110, fy); c.closePath(); c.fill();
+    const c = cx, fy = scene.fy, u = scene.u, sy = surfaceY();
+    for (const sp of S.SPECIES) {
+      const n = st.counts[sp.id], was = seen[sp.id] || 0;
+      if (n > was) born[sp.id] = { from: was, t: tm };
+      seen[sp.id] = n;
     }
-    // sand and rocks
-    g = c.createLinearGradient(0, fy, 0, H); g.addColorStop(0, "#e2cf9c"); g.addColorStop(1, "#b99f6a");
-    c.fillStyle = g; c.beginPath(); c.moveTo(0, H); c.lineTo(0, fy);
-    for (let x = 0; x <= W; x += 20) c.lineTo(x, fy + Math.sin(x * 0.02) * 4);
-    c.lineTo(W, H); c.closePath(); c.fill();
-    for (const k of ROCKS) { c.beginPath(); c.ellipse(k.x * W, fy + 6, k.w * W, k.h * H, 0, Math.PI, 0); c.fillStyle = "#5d6b72"; c.fill(); }
-    for (const k of ROCKS) { c.beginPath(); c.ellipse(k.x * W - k.w * W * 0.2, fy + 6, k.w * W * 0.6, k.h * H * 0.75, 0, Math.PI, 0); c.fillStyle = "rgba(255,255,255,0.08)"; c.fill(); }
+    c.drawImage(scene.sky, 0, 0, W, H);
 
-    const fedOf = id => 0.4 + 0.6 * r.per[id].fed;
-    const each = (id, fn) => { const n = Math.min(st.counts[id], SHOWN[id]); for (let i = 0; i < n; i++) fn(i, rnd(i * 7.3 + id.length * 13.7 + id.charCodeAt(1)), rnd(i * 3.1 + id.charCodeAt(0))); };
+    c.save();
+    c.beginPath(); c.moveTo(0, H);
+    for (let x = 0; x <= W + 12; x += 12) c.lineTo(x, waveY(x, tm));
+    c.lineTo(W, H); c.closePath(); c.clip();
+    c.drawImage(scene.under, 0, 0, W, H);
 
-    each("barnacle", (i, a, b) => {
-      const k = ROCKS[i % 3], ang = Math.PI * (1.12 + 0.76 * a), d = 0.55 + 0.4 * b;
-      put(c, "barnacle", k.x * W + Math.cos(ang) * k.w * W * d, fy + 6 + Math.sin(ang) * k.h * H * d, u, 1, tm, a, fedOf("barnacle"));
+    // light: shafts from the surface, a moving net of caustics on the sand
+    c.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 5; i++) {
+      const x = W * (0.08 + i * 0.21) + Math.sin(tm * 0.25 + i * 1.7) * 26, w = (34 + (i % 2) * 30) * u;
+      const g = c.createLinearGradient(0, sy, 0, fy);
+      g.addColorStop(0, `rgba(255,255,220,${0.13 + 0.09 * tideLevel})`); g.addColorStop(1, "rgba(255,255,220,0)");
+      c.fillStyle = g; c.beginPath(); c.moveTo(x, sy - 6); c.lineTo(x + w, sy - 6); c.lineTo(x + w * 1.5 - 90 * u, fy + 10); c.lineTo(x - 90 * u - w * 0.5, fy + 10); c.closePath(); c.fill();
+    }
+    c.lineWidth = 2.4 * u; c.strokeStyle = "rgba(255,255,215,0.11)";
+    for (let k = 0; k < 6; k++) {
+      c.beginPath();
+      for (let x = -10; x <= W + 20; x += 14) {
+        const y = fy + 6 + k * (H - fy) / 6 + Math.sin(x * 0.021 + tm * 0.9 + k * 1.9) * 7 * u + Math.sin(x * 0.047 - tm * 1.3 + k) * 4 * u;
+        if (x < 0) c.moveTo(x, y); else c.lineTo(x, y);
+      }
+      c.stroke();
+    }
+    c.globalCompositeOperation = "source-over";
+
+    const mood = id => r.per[id].fed;
+    const each = (id, fn) => {
+      const n = Math.min(st.counts[id], SHOWN[id]);
+      // the golden ratio spreads them evenly however many there are
+      for (let i = 0; i < n; i++) fn((i * 0.618034 + rnd(id.length * 13.7 + id.charCodeAt(1))) % 1, rnd(i * 3.1 + id.charCodeAt(0)), popScale(id, i, tm));
+    };
+    const sand = b => fy + 6 + b * (H - fy) * 0.62;
+
+    each("barnacle", (a, b, p) => {
+      const k = A.ROCKS[Math.floor(a * 2.999)], ang = Math.PI * (1.14 + 0.72 * rnd(a * 91)), d = 0.5 + 0.38 * b;
+      A.put(c, "barnacle", k.x * W + Math.cos(ang) * k.w * W * d, fy + 6 + Math.sin(ang) * k.h * H * d, u * 0.9 * p, 1, tm, a, mood("barnacle"), false);
     });
-    each("algae", (i, a, b) => put(c, "algae", a * W, fy + 2 + b * (H - fy) * 0.55, u * (0.9 + b * 0.5), 1, tm, a, 1));
-    each("anemone", (i, a, b) => put(c, "anemone", (0.06 + 0.88 * a) * W, fy + 4 + b * (H - fy) * 0.4, u * 1.15, 1, tm, a, fedOf("anemone")));
-    each("starfish", (i, a, b) => put(c, "starfish", (0.05 + 0.9 * a) * W, fy + 8 + b * (H - fy) * 0.6, u * 1.1, 1, tm, a, fedOf("starfish")));
-    each("snail", (i, a, b) => {
+    each("algae", (a, b, p) => A.put(c, "algae", (0.06 + 0.88 * a) * W, sand(b * 0.9) - 4, u * (0.9 + b * 0.5) * p, 1, tm, a, 1, false));
+    each("anemone", (a, b, p) => A.put(c, "anemone", (0.08 + 0.84 * a) * W, sand(b * 0.6), u * 1.15 * p, 1, tm, a, mood("anemone"), true));
+    each("starfish", (a, b, p) => A.put(c, "starfish", (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * p, 1, tm, a, mood("starfish"), true));
+    each("snail", (a, b, p) => {
       const ph = tm * 0.12 + a * 6;
-      put(c, "snail", (0.1 + 0.8 * a) * W + Math.sin(ph) * 26 * u, fy + 6 + b * (H - fy) * 0.6, u, Math.cos(ph) >= 0 ? 1 : -1, tm, a, fedOf("snail"));
+      A.put(c, "snail", (0.13 + 0.74 * a) * W + Math.sin(ph) * 26 * u, sand(b), u * p, Math.cos(ph) >= 0 ? 1 : -1, tm, a, mood("snail"), true);
     });
-    each("crab", (i, a, b) => put(c, "crab", (0.12 + 0.76 * a) * W + Math.sin(tm * 0.45 + a * 6) * 34 * u, fy + 10 + b * (H - fy) * 0.55, u * 1.1, 1, tm, a, fedOf("crab")));
-    each("goby", (i, a, b) => {
+    each("crab", (a, b, p) => A.put(c, "crab", (0.15 + 0.7 * a) * W + Math.sin(tm * 0.45 + a * 6) * 34 * u, sand(0.1 + b * 0.85), u * 1.1 * p, 1, tm, a, mood("crab"), true));
+    each("goby", (a, b, p) => {
       const ph = tm * (0.25 + b * 0.2) + a * 6;
-      put(c, "goby", (0.5 + Math.sin(ph) * 0.4) * W, sy + 26 * u + b * (fy - sy - 50 * u) + Math.sin(tm + a * 9) * 5, u * 1.15, Math.cos(ph) >= 0 ? 1 : -1, tm, a, fedOf("goby"));
+      A.put(c, "goby", (0.5 + Math.sin(ph) * 0.36) * W, sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5, u * 1.2 * p, Math.cos(ph) >= 0 ? 1 : -1, tm, a, mood("goby"), false);
     });
-    each("octopus", (i, a, b) => put(c, "octopus", (0.12 + 0.76 * a) * W + Math.sin(tm * 0.2 + a * 6) * 30 * u, sy + 40 * u + b * (fy - sy - 80 * u) + Math.sin(tm * 0.9 + a * 9) * 8, u * 1.5, 1, tm, a, fedOf("octopus")));
+    each("octopus", (a, b, p) => A.put(c, "octopus", (0.16 + 0.68 * a) * W + Math.sin(tm * 0.2 + a * 6) * 30 * u, sy + 44 * u + b * (fy - sy - 96 * u) + Math.sin(tm * 0.9 + a * 9) * 8, u * 1.5 * p, 1, tm, a, mood("octopus"), false));
 
-    // drifting bubbles, ripples, numbers
+    // drifting specks and bubbles
+    for (let i = 0; i < 30; i++) {
+      const a = rnd(i * 2.3 + 5), b = rnd(i * 4.1 + 2);
+      A.blob(c, ((a + tm * 0.008 * (0.4 + b)) % 1) * W, sy + 8 + ((b + Math.sin(tm * 0.3 + a * 9) * 0.03 + 1) % 1) * (fy - sy), (0.8 + a * 1.2) * u, (0.8 + a * 1.2) * u, "rgba(235,255,250,0.28)");
+    }
+    c.lineWidth = 1.2;
+    for (let i = 0; i < 10; i++) {
+      const a = rnd(i * 6.7 + 3), b = rnd(i * 1.9 + 8), p = (tm / (7 + a * 6) + a) % 1, q = (2 + a * 3.5) * u;
+      const x = (0.06 + 0.88 * b) * W + Math.sin(tm * 2 + a * 9) * 4, y = fy - p * (fy - sy - 6);
+      c.beginPath(); c.arc(x, y, q, 0, 7); c.fillStyle = "rgba(255,255,255,0.10)"; c.fill(); c.strokeStyle = "rgba(255,255,255,0.55)"; c.stroke();
+      A.blob(c, x - q * 0.35, y - q * 0.35, q * 0.25, q * 0.25, "rgba(255,255,255,0.8)");
+    }
+    c.restore();
+
+    // the surface itself
+    for (const pass of [[0, "rgba(255,255,255,0.85)", 2.5], [5, "rgba(255,255,255,0.3)", 2]]) {
+      c.strokeStyle = pass[1]; c.lineWidth = pass[2]; c.beginPath();
+      for (let x = 0; x <= W + 12; x += 12) c.lineTo(x, waveY(x, tm) + pass[0]);
+      c.stroke();
+    }
+    if (tideLevel > 0.05) {
+      for (let i = 0; i < 12; i++) {
+        const x = rnd(i * 3.3 + 1) * W, tw = Math.max(0, Math.sin(tm * 3 + i * 2.1));
+        A.blob(c, x, waveY(x, tm) + 1, 2.4 * tw * tideLevel * u, 2.4 * tw * tideLevel * u, "rgba(255,250,200,0.95)");
+      }
+    }
+    c.drawImage(scene.fore, 0, 0, W, H);
+
+    // things you tap, and what tapping gives back
     for (const d of drifts) {
-      const x = d.x * W + Math.sin(tm * 1.5 + d.x * 30) * 10, y = fy - (fy - sy - 20) * d.p, pulse = 1 + Math.sin(tm * 6) * 0.08;
+      const x = d.x * W + Math.sin(tm * 1.5 + d.x * 30) * 10, y = fy - (fy - sy - 24) * d.p, q = 13 * u * (1 + Math.sin(tm * 6) * 0.07);
       d.px = x; d.py = y;
-      c.beginPath(); c.arc(x, y, 17 * u * pulse, 0, 7); c.fillStyle = "rgba(255,236,150,0.35)"; c.fill();
-      c.beginPath(); c.arc(x, y, 11 * u * pulse, 0, 7); c.fillStyle = "rgba(255,244,190,0.9)"; c.fill();
-      c.beginPath(); c.arc(x - 3 * u, y - 3 * u, 3 * u, 0, 7); c.fillStyle = "#fff"; c.fill();
+      let g = c.createRadialGradient(x, y, q * 0.5, x, y, q * 2.4); g.addColorStop(0, "rgba(255,236,140,0.55)"); g.addColorStop(1, "rgba(255,236,140,0)");
+      c.fillStyle = g; c.fillRect(x - q * 2.5, y - q * 2.5, q * 5, q * 5);
+      g = c.createRadialGradient(x - q * 0.3, y - q * 0.3, 1, x, y, q); g.addColorStop(0, "#fffbe0"); g.addColorStop(1, "#ffd24f");
+      A.blob(c, x, y, q, q, g, "#c98a12", 1.5);
+      c.save(); c.translate(x, y); c.rotate(tm * 1.5); c.fillStyle = "rgba(255,255,255,0.95)"; c.beginPath();
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, k = i % 2 ? q * 0.14 : q * 0.55; c.lineTo(Math.cos(a) * k, Math.sin(a) * k); }
+      c.closePath(); c.fill(); c.restore();
     }
     c.lineWidth = 2;
-    for (const p of ripples) { c.strokeStyle = `rgba(255,255,255,${0.6 * (1 - p.a)})`; c.beginPath(); c.arc(p.x, p.y, 6 + p.a * 26, 0, 7); c.stroke(); }
-    c.font = "800 15px system-ui, sans-serif"; c.textAlign = "center";
-    for (const f of floats) { c.fillStyle = `rgba(255,255,255,${1 - f.a})`; c.fillText(f.text, f.x, f.y - f.a * 34); }
+    for (const p of ripples) { c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - p.a)})`; c.beginPath(); c.arc(p.x, p.y, 6 + p.a * 28, 0, 7); c.stroke(); }
+    for (const p of sparks) A.blob(c, p.x, p.y, p.q * (1 - p.a * 0.5), p.q * (1 - p.a * 0.5), `rgba(${p.gold ? "255,232,130" : "255,255,255"},${0.9 * (1 - p.a)})`);
+    c.textAlign = "center"; c.lineJoin = "round";
+    for (const f of floats) {
+      const y = f.y - f.a * 38, al = 1 - f.a * f.a;
+      c.font = `800 ${f.big ? 22 : 16}px ${FONT}`;
+      c.lineWidth = 4; c.strokeStyle = `rgba(10,50,70,${0.75 * al})`; c.strokeText(f.text, f.x, y);
+      c.fillStyle = f.big ? `rgba(255,236,150,${al})` : `rgba(255,255,255,${al})`; c.fillText(f.text, f.x, y);
+    }
+
+    if (washT >= 0) { // the spring tide sweeping the pool clean
+      const k = washT / 1.3, x = -W * 0.7 + k * W * 2.4;
+      const g = c.createLinearGradient(x, 0, x + W * 0.7, 0);
+      g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.5, "rgba(255,255,255,0.95)"); g.addColorStop(1, "rgba(160,230,240,0)");
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+    }
   }
 
-  function pulse(x, y, amount) {
+  function pulse(x, y, amount, big) {
     S.tick(st, 0); st.n += amount; st.life += amount;
-    floats.push({ x, y, a: 0, text: "+" + S.fmt(amount) });
+    floats.push({ x, y, a: 0, big, text: "+" + S.fmt(amount) });
     ripples.push({ x, y, a: 0 });
+    for (let i = 0; i < (big ? 14 : 5); i++) {
+      const ang = Math.random() * 6.28, v = (big ? 90 : 45) * (0.4 + Math.random());
+      sparks.push({ x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 30, a: 0, q: 1.5 + Math.random() * 2.5, gold: big });
+    }
     if (floats.length > 30) floats.shift();
+    if (big) { const n = $("n"); n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); }
   }
   cv.addEventListener("pointerdown", e => {
     const b = cv.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
     const hit = drifts.findIndex(d => Math.hypot(d.px - x, d.py - y) < 36);
-    if (hit >= 0) { drifts.splice(hit, 1); pulse(x, y, S.driftValue(st)); beep(880, 0.25, 0.08); beep(1320, 0.3, 0.05); return; }
+    if (hit >= 0) { drifts.splice(hit, 1); pulse(x, y, S.driftValue(st), true); beep(880, 0.25, 0.08); beep(1320, 0.3, 0.05); return; }
     if (y < surfaceY() - 6) return;
-    pulse(x, y, S.tapValue(st)); beep(520 + Math.random() * 80, 0.08, 0.04);
+    pulse(x, y, S.tapValue(st), false); beep(520 + Math.random() * 80, 0.08, 0.04);
   });
 
   // ---------- panel ----------
@@ -274,19 +282,22 @@
       const name = document.createElement("span"); name.className = "name";
       const cost = document.createElement("span"); cost.className = "cost";
       const info = document.createElement("span"); info.className = "info";
-      b.append(ic, name, cost, info); box.appendChild(b);
+      const bar = document.createElement("span"); bar.className = "bar"; const barIn = document.createElement("i"); bar.appendChild(barIn);
+      b.append(ic, name, cost, info, bar); box.appendChild(b);
       const c = ic.getContext("2d");
-      put(c, sp.id, 44, sp.id === "goby" ? 44 : sp.id === "octopus" ? 36 : sp.id === "barnacle" ? 62 : 68, sp.id === "barnacle" ? 4 : 2.2, 1, 0, 0.3, 1);
+      const at = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4] }[sp.id];
+      A.put(c, sp.id, at[0], at[1], at[2], 1, 0.5, 0.3, 1, false);
       b.onclick = () => {
         const { k } = bulk(sp.id);
         if (!S.unlocked(st, sp.id) || !k) { beep(160, 0.08, 0.04); return; }
         const firstEver = st.counts[sp.id] === 0;
         for (let i = 0; i < k; i++) S.buy(st, sp.id);
         beep(firstEver ? 990 : 660, 0.12, 0.06);
+        b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
         if (firstEver) Platform.happyTime();
         refresh(); save();
       };
-      cards[sp.id] = { b, name, cost, info };
+      cards[sp.id] = { b, name, cost, info, barIn };
     }
     fill($("btnLang"), t("lang"));
     fill($("btnMute"), muted ? "♪✕" : "♪");
@@ -307,11 +318,12 @@
     for (let i = 0; i < S.SPECIES.length; i++) {
       const sp = S.SPECIES[i], cd = cards[sp.id], own = st.counts[sp.id];
       if (!S.unlocked(st, sp.id)) {
-        cd.b.className = "card locked"; fill(cd.name, "???"); fill(cd.cost, ""); fill(cd.info, t("locked", t(S.SPECIES[i - 1].id)));
+        cd.b.className = "card locked"; cd.barIn.style.width = "0%"; fill(cd.name, "???"); fill(cd.cost, ""); fill(cd.info, t("locked", t(S.SPECIES[i - 1].id)));
         continue;
       }
       const { k, sum } = bulk(sp.id);
-      cd.b.className = "card " + (k ? "can" : "cant");
+      cd.b.className = "card " + (k ? "can" : "cant") + (cd.b.classList.contains("pop") ? " pop" : "");
+      { const nx = S.nextMilestone(own), pv = [0].concat(S.MILESTONES).filter(m => m <= own).pop(); cd.barIn.style.width = (nx ? Math.round((own - pv) / (nx - pv) * 100) : 100) + "%"; }
       fill(cd.name, t(sp.id) + (own ? " ×" + own : ""));
       fill(cd.cost, (k > 1 ? "×" + k + " " : "") + S.fmt(sum));
       const bits = [t("each", S.fmt(sp.prod * S.milestoneMult(own)))];
@@ -362,7 +374,7 @@
   $("btnExpand").onclick = () => { if (S.expand(st)) { beep(440, 0.2, 0.06); refresh(); save(); } else beep(160, 0.08, 0.04); };
   $("btnSpring").onclick = () => dialog(t("springTitle"), t("springBody", S.pearlsOnReset(st)), [
     { label: t("cancel") },
-    { label: t("go"), primary: true, run() { S.springTide(st); drifts.length = 0; beep(330, 0.5, 0.07); beep(660, 0.7, 0.05); Platform.happyTime(); refresh(); save(); } },
+    { label: t("go"), primary: true, run() { S.springTide(st); drifts.length = 0; washT = 0; beep(330, 0.5, 0.07); beep(660, 0.7, 0.05); Platform.happyTime(); refresh(); save(); } },
   ]);
   $("btnReset").onclick = () => dialog(t("resetTitle"), t("resetBody"), [
     { label: t("cancel"), primary: true },
@@ -387,6 +399,9 @@
     for (let i = drifts.length - 1; i >= 0; i--) if (drifts[i].p >= 1) drifts.splice(i, 1);
     for (const f of floats) f.a += dt * 1.2;
     for (const p of ripples) p.a += dt * 2;
+    for (const p of sparks) { p.a += dt * 1.6; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 40 * dt; }
+    for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].a >= 1) sparks.splice(i, 1);
+    if (washT >= 0) { washT += dt; if (washT > 1.3) washT = -1; }
     while (floats.length && floats[0].a >= 1) floats.shift();
     while (ripples.length && ripples[0].a >= 1) ripples.shift();
     tideLevel += ((S.isHighTide(st) ? 1 : 0) - tideLevel) * Math.min(1, dt * 0.8);
