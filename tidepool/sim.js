@@ -57,6 +57,9 @@
     { id: "offline", max: 5, base: 2, grow: 2 },  // four more hours of time away
     { id: "start", max: 4, base: 2, grow: 4 },    // a new pool starts with nutrients in hand
     { id: "auto", max: 1, base: 25, grow: 1 },    // drifting bubbles collect themselves
+    { id: "guests", max: 3, base: 40, grow: 2 },  // visitors come a fifth sooner
+    { id: "bloom", max: 3, base: 50, grow: 2 },   // a pool in bloom gives half as much again
+    { id: "shells", max: 2, base: 80, grow: 3 },  // every visitor leaves one more shell
   ];
   // Visitors pass through on their own. Greeting one pays `gain` glowing bubbles' worth; some bring more.
   const VISITORS = [
@@ -90,11 +93,11 @@
     return {
       n: 10, life: 0, counts, level: 0, tideT: 0, last: now || 0, bloom: 0,
       // these outlive a spring tide
-      hab: "tide", away: {}, habs: {}, shells: 0,
+      hab: "tide", away: {}, habs: {}, shells: 0, daily: { day: 0, streak: 0 },
       pearls: 0, spent: 0, up: {}, ach: {}, best: {}, tides: 0, taps: 0, driftsHit: 0, blooms: 0, springs: 0, allTime: 0, visits: {}, decor: [],
     };
   }
-  const KEPT = ["pearls", "spent", "up", "ach", "best", "tides", "taps", "driftsHit", "blooms", "springs", "allTime", "visits", "decor", "hab", "away", "habs", "shells"];
+  const KEPT = ["pearls", "spent", "up", "ach", "best", "tides", "taps", "driftsHit", "blooms", "springs", "allTime", "visits", "decor", "hab", "away", "habs", "shells", "daily"];
   const upLevel = (st, id) => (st.up && st.up[id]) || 0;
   const upCost = (id, level) => UP_BY_ID[id].base * Math.pow(UP_BY_ID[id].grow, level);
   const pearlsFree = st => st.pearls - (st.spent || 0);
@@ -151,7 +154,7 @@
     const harmonyMult = 1 + harmony * (0.1 + 0.05 * upLevel(st, "harmony")) * Math.max(0, kinds - 1);
     const pearlMult = 1 + Math.min(st.pearls, pearlMax(st)) * 0.1;
     const tideMult = isHighTide(st) ? TIDE_BONUS + 0.25 * upLevel(st, "tide") : 1;
-    const bloomMult = st.bloom >= 1 ? BLOOM_BONUS : 1;
+    const bloomMult = st.bloom >= 1 ? BLOOM_BONUS + 0.5 * upLevel(st, "bloom") : 1;
     const achMult = 1 + ACH_BONUS * achCount(st);
 
     const per = {};
@@ -217,14 +220,23 @@
     for (let i = st.decor.length - 1; i >= 0; i--) if (st.decor[i].id === id) { st.decor.splice(i, 1); return true; }
     return false;
   }
+  // Once a day there are shells waiting, more for each day in a row up to a week. `day` is a count of days.
+  function claimDaily(st, day) {
+    const d = st.daily || { day: 0, streak: 0 };
+    if (day <= d.day) return null;
+    const streak = day === d.day + 1 ? Math.min(7, d.streak + 1) : 1, shells = 1 + streak;
+    st.daily = { day, streak }; st.shells = (st.shells || 0) + shells;
+    return { streak, shells };
+  }
   function visit(st, id) {
     const v = VISITORS.find(q => q.id === id), n = driftValue(st) * v.gain;
     earn(st, n);
     if (v.pearl) st.pearls = Math.min(pearlMax(st), st.pearls + v.pearl);
-    st.shells = (st.shells || 0) + v.shells;
+    const shells = v.shells + upLevel(st, "shells");
+    st.shells = (st.shells || 0) + shells;
     if (v.bloom && rates(st).kinds >= 2) { if (st.bloom < 1) st.blooms = (st.blooms || 0) + 1; st.bloom = 1; }
     st.visits = st.visits || {}; st.visits[id] = (st.visits[id] || 0) + 1;
-    return { n, pearl: v.pearl || 0, bloom: !!v.bloom, shells: v.shells };
+    return { n, pearl: v.pearl || 0, bloom: !!v.bloom, shells };
   }
   function canUpgrade(st, id) { const l = upLevel(st, id); return l < UP_BY_ID[id].max && pearlsFree(st) >= upCost(id, l); }
   function upgrade(st, id) {
@@ -312,7 +324,7 @@
 
   const api = {
     SPECIES, BY_ID, MILESTONES, TIDE_PERIOD, TIDE_HIGH_FROM, MAX_LEVEL, PRESTIGE_AT,
-    UPGRADES, ACHIEVEMENTS, VISITORS, visit, DECOR, DECOR_MAX, decorOwned, decorPrice, canDecorate, decorate, undecorate, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
+    UPGRADES, ACHIEVEMENTS, VISITORS, visit, claimDaily, DECOR, DECOR_MAX, decorOwned, decorPrice, canDecorate, decorate, undecorate, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
     newState, total, capacity, cap, expandCost, cost, price, milestoneMult, nextMilestone, isHighTide, unlocked,
     rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, tap, collect, earn, pearlsOnReset, pearlCap, pearlMax, HABITATS, habOf, habOpen, openHabitats, speciesOf, phase, switchTo, springTide, offline, fmt,
     food, demandOn, upLevel, upCost, pearlsFree, canUpgrade, upgrade, achCount, achValue, checkAchievements,

@@ -33,6 +33,10 @@
       up_tide: "Higher tides", upd_tide: "High tide gives +0.25× more", up_harmony: "Close neighbours", upd_harmony: "+5% more per kind when all are fed",
       up_offline: "Long nights", upd_offline: "+4 h of earning while away", up_start: "Head start", upd_start: "A new pool begins with far more nutrients",
       up_auto: "Helpful current", upd_auto: "Glowing bubbles collect themselves",
+      up_guests: "A welcoming shore", upd_guests: "Visitors come a fifth sooner", up_bloom: "Deep bloom", upd_bloom: "A pool in bloom gives +0.5× more", up_shells: "Generous guests", upd_shells: "Every visitor leaves one more shell",
+      dailyTitle: "Today's gift", dailyBody: "Day {0} in a row.\nThe tide left {1} shells on the sand for you.\nCome back tomorrow for more (up to 8 a day).",
+      setTitle: "Your save", setBody: "The game saves itself in this browser. Copy the save to keep it safe or move it to another device.", copySave: "Copy save", loadSave: "Load a save", doLoad: "Load it",
+      copied: "Save copied. Keep it somewhere safe.", copyHint: "Select all of this and copy it:", pasteHint: "Paste a save here:", badSave: "That is not a save from this game.",
       f_algae: "Makes its food from sunlight. Everything here starts with it.", f_barnacle: "Glued to the rock for life, it combs the water with feathery legs.",
       f_snail: "Scrapes algae off the rock with a tongue covered in tiny teeth.", f_crab: "Walks sideways because its knees only bend that way.",
       f_anemone: "Looks like a flower, but it is an animal with stinging arms.", f_goby: "Can remember the layout of its pool and jump to the next one.",
@@ -104,6 +108,10 @@
       up_tide: "更高的潮水", upd_tide: "漲潮加成再 +0.25 倍", up_harmony: "好鄰居", upd_harmony: "全員吃飽時每種生物多 +5%",
       up_offline: "漫長的夜", upd_offline: "離開時多累積 4 小時", up_start: "搶先起步", upd_start: "新潮池一開始就有更多養分",
       up_auto: "貼心的海流", upd_auto: "發亮泡泡會自己收下",
+      up_guests: "好客的海岸", upd_guests: "訪客快兩成出現", up_bloom: "深度盛放", upd_bloom: "盛放加成再 +0.5 倍", up_shells: "大方的客人", upd_shells: "每位訪客多留一枚貝殼",
+      dailyTitle: "今天的禮物", dailyBody: "連續第 {0} 天。\n潮水在沙灘上留了 {1} 枚貝殼給你。\n明天再來會更多（每天最多 8 枚）。",
+      setTitle: "你的存檔", setBody: "遊戲會自動存在這個瀏覽器裡。把存檔複製起來可以備份，或搬到另一台裝置。", copySave: "複製存檔", loadSave: "讀取存檔", doLoad: "讀取",
+      copied: "存檔已複製，找個地方收好。", copyHint: "全選這段文字並複製：", pasteHint: "把存檔貼在這裡：", badSave: "這不是這個遊戲的存檔。",
       f_algae: "靠陽光自己製造養分，這裡的一切都從它開始。", f_barnacle: "一輩子黏在岩石上，用羽毛般的腳撈水裡的食物。",
       f_snail: "用長滿小牙齒的舌頭把岩石上的海藻刮下來。", f_crab: "橫著走，是因為牠的膝蓋只能往那邊彎。",
       f_anemone: "看起來像花，其實是有刺絲觸手的動物。", f_goby: "記得住潮池的地形，能準確跳到隔壁的池子。",
@@ -162,7 +170,9 @@
   let awayPending = 0;
 
   const lean = map => Object.fromEntries(Object.entries(map).filter(e => !/^d\d+$/.test(e[0])).map(e => [e[0], { dx: e[1].dx, dy: e[1].dy, lx: 0, ly: 0, swim: e[1].swim }]));
+  let stopSaving = false; // set while a loaded save is waiting for the page to restart
   function save() {
+    if (stopSaving) return;
     st.last = Date.now();
     try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, muted, musicOff, lang, moved: lean(moved), movedAway })); } catch (e) { /* storage may be blocked in an iframe */ }
   }
@@ -855,7 +865,12 @@
     try { Music.setMusic(!muted && !musicOff); } catch (e) { /* no audio is fine */ }
     Platform.gameplayStart();
     if (awayPending >= 60) welcomeBack(awayPending);
+    whenFree(() => { // the day's shells, once nothing else is being said
+      const now = new Date(), gift = S.claimDaily(st, Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 864e5));
+      if (gift) { dialog(t("dailyTitle"), t("dailyBody", gift.streak, gift.shells), [{ label: t("ok"), primary: true }], "spring"); save(); }
+    });
   }
+  function whenFree(fn) { if ($("modal").hidden) fn(); else setTimeout(() => whenFree(fn), 300); }
   $("btnPlay").onclick = start;
 
   // ---------- dialogs ----------
@@ -873,7 +888,7 @@
     },
   };
   function dialog(title, body, buttons, art) {
-    fill($("modalTitle"), title); fill($("modalBody"), body);
+    fill($("modalTitle"), title); fill($("modalBody"), body); $("modalText").hidden = true;
     const pic = $("modalArt"), pc = pic.getContext("2d"); pc.clearRect(0, 0, 240, 120); pic.hidden = !art; if (art) DIALOG_ART[art](pc);
     const row = $("modalBtns"); row.textContent = "";
     for (const bt of buttons) {
@@ -980,9 +995,28 @@
     { label: t("cancel") },
     { label: t("go"), primary: true, run() { S.springTide(st); drifts.length = 0; for (const k in moved) delete moved[k]; washT = 0; beep(330, 0.5, 0.07); beep(660, 0.7, 0.05); Platform.happyTime(); refresh(); save(); } },
   ], "spring");
-  $("btnReset").onclick = () => dialog(t("resetTitle"), t("resetBody"), [
+  const pack = () => { save(); return btoa(unescape(encodeURIComponent(localStorage.getItem(SAVE_KEY) || "{}"))); };
+  function showText(hint, value) { const box = $("modalText"); box.hidden = false; box.value = value; box.placeholder = hint; box.focus(); box.select(); }
+  $("btnReset").onclick = () => dialog(t("setTitle"), t("setBody"), [
+    { label: t("copySave"), primary: true, run() {
+      const text = pack(), done = () => toast(t("copied"), true);
+      const byHand = () => { dialog(t("setTitle"), t("copyHint"), [{ label: t("ok"), primary: true }]); showText("", text); };
+      try { navigator.clipboard.writeText(text).then(done, byHand); } catch (e) { byHand(); }
+    } },
+    { label: t("loadSave"), run() {
+      dialog(t("setTitle"), t("pasteHint"), [{ label: t("cancel") }, { label: t("doLoad"), primary: true, run() {
+        try {
+          const raw = JSON.parse(decodeURIComponent(escape(atob($("modalText").value.trim()))));
+          if (!raw || !raw.st || typeof raw.st.n !== "number") throw 0;
+          localStorage.setItem(SAVE_KEY, JSON.stringify(raw)); window.removeEventListener("pagehide", save); stopSaving = true; location.reload();
+        } catch (e) { toast(t("badSave"), false); beep(160, 0.1, 0.05); }
+      } }]); showText(t("pasteHint"), "");
+    } },
+    { label: t("reset"), run: () => dialog(t("resetTitle"), t("resetBody"), [
     { label: t("cancel"), primary: true },
     { label: t("reset"), run() { st = S.newState(Date.now()); drifts.length = 0; for (const k in moved) delete moved[k]; for (const k in movedAway) delete movedAway[k]; buildPanel(); refresh(); save(); } },
+  ]) },
+    { label: t("cancel") },
   ]);
   $("btnFold").onclick = () => { document.body.classList.toggle("folded"); buildPanel(); };
   $("btnLang").onclick = () => { lang = lang === "zh" ? "en" : "zh"; buildPanel(); refresh(); save(); };
@@ -1015,7 +1049,7 @@
     }
     if (started && $("modal").hidden) {
       if (!vis) { visTimer -= dt; if (visTimer <= 0 && S.total(st) >= 5) callVisitor(); }
-      else { vis.a += dt / vis.span; if (vis.caught) vis.out += dt * 1.5; if (vis.a >= 1 || vis.out >= 1) { vis = null; visTimer = 50 + Math.random() * 50; } }
+      else { vis.a += dt / vis.span; if (vis.caught) vis.out += dt * 1.5; if (vis.a >= 1 || vis.out >= 1) { vis = null; visTimer = (50 + Math.random() * 50) * (1 - 0.2 * S.upLevel(st, "guests")); } }
     }
     for (const d of drifts) d.p += dt / 8;
     if (S.upLevel(st, "auto")) { const ripe = drifts.find(d => d.p > 0.55 && d.px > 0); if (ripe) collectDrift(ripe); }

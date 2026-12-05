@@ -83,4 +83,7 @@ const st = () => S.newState(0);
   const back = S.switchTo(s, "tide", 1000 + 3600e3); assert.ok(back > 0); assert.strictEqual(s.counts.algae, 20); assert.strictEqual(s.level, 2); assert.strictEqual(s.decor.length, 1); assert.strictEqual(s.away.reef.counts.coral, 1);
   s.life = S.PRESTIGE_AT; S.springTide(s); assert.strictEqual(s.away.reef.counts.coral, 1); assert.strictEqual(s.hab, "tide"); assert.strictEqual(s.shells, 0);
   S.visit(s, "turtle"); assert.strictEqual(s.shells, 2); }
+// a gift of shells once a day, growing with the days in a row
+{ const s = S.newState(0); assert.deepStrictEqual(S.claimDaily(s, 100), { streak: 1, shells: 2 }); assert.strictEqual(S.claimDaily(s, 100), null); assert.strictEqual(S.claimDaily(s, 101).shells, 3);
+  assert.strictEqual(S.claimDaily(s, 105).streak, 1); for (let d = 106; d < 120; d++) S.claimDaily(s, d); assert.strictEqual(s.daily.streak, 7); s.pearls = 999; S.upgrade(s, "shells"); const b = s.shells; S.visit(s, "hermit"); assert.strictEqual(s.shells, b + 2); }
 console.log("sim tests passed");
