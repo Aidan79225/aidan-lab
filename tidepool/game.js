@@ -38,8 +38,9 @@
       harmony: "Harmony {0}%", low: "Low tide {0}s", high: "High tide ×1.5 · {0}s", cap: "Pool {0}/{1}", pearls: "Pearls {0} (+{1}%)",
       each: "+{0}/s each", eats: "eats {0} {1}", fed: "{0}% fed", nextAt: "×2 at {0}", locked: "Own a {0} to discover", max: "Max",
       expand: "Expand the pool (+25 room) — {0}", expandMax: "The pool is as big as it gets",
-      spring: "Spring tide: start over with +{0} pearls",
-      springTitle: "Spring tide", springBody: "A great tide washes the pool clean.\nYou start again, with {0} new pearls.\nEach pearl adds +10% to everything, forever,\nand can be spent in the book.",
+      spring: "Spring tide: start over with +{0} pearls", springFull: "Spring tide: +{0} pearls — the shell is full!",
+      hintFull2: "The shell can hold no more pearls this time. Let the spring tide come.",
+      springTitle: "Spring tide", springBody: "A great tide washes the pool clean.\nYou start again, with {0} new pearls.\nEach pearl adds +10% to everything, forever,\nand can be spent in the book.\nThe shell holds {1} at most this time, and 10 more after each tide.",
       go: "Let it come", cancel: "Not yet", ok: "OK",
       backTitle: "While you were away", backBody: "The pool kept living for {0}.\nIt gathered {1} nutrients.",
       resetTitle: "Start from nothing?", resetBody: "This erases the pool and your pearls.", reset: "Erase",
@@ -83,8 +84,9 @@
       harmony: "平衡 {0}%", low: "退潮 {0}秒", high: "漲潮 ×1.5 · {0}秒", cap: "潮池 {0}/{1}", pearls: "珍珠 {0}（+{1}%）",
       each: "每隻 +{0}/秒", eats: "吃 {0} 個{1}", fed: "吃飽 {0}%", nextAt: "滿 {0} 隻 ×2", locked: "先養一隻{0}才會出現", max: "最多",
       expand: "擴大潮池（多 25 格）— {0}", expandMax: "潮池已經最大了",
-      spring: "大潮：帶著 +{0} 顆珍珠重新開始",
-      springTitle: "大潮", springBody: "一場大潮把潮池沖刷乾淨。\n你會重新開始，並得到 {0} 顆新珍珠。\n每顆珍珠讓所有產量永久 +10%，\n還能在圖鑑裡拿來升級。",
+      spring: "大潮：帶著 +{0} 顆珍珠重新開始", springFull: "大潮：+{0} 顆珍珠 — 貝殼裝滿了！",
+      hintFull2: "這一輪貝殼裝不下更多珍珠了，讓大潮來吧。",
+      springTitle: "大潮", springBody: "一場大潮把潮池沖刷乾淨。\n你會重新開始，並得到 {0} 顆新珍珠。\n每顆珍珠讓所有產量永久 +10%，\n還能在圖鑑裡拿來升級。\n這一輪貝殼最多裝 {1} 顆，每次大潮後多 10 顆。",
       go: "讓它來", cancel: "再等等", ok: "好",
       backTitle: "你不在的時候", backBody: "潮池自己過了 {0}。\n累積了 {1} 養分。",
       resetTitle: "全部重來？", resetBody: "這會清空潮池和珍珠。", reset: "清空",
@@ -266,7 +268,9 @@
     const place = (id, i, x, y, swim) => {
       const key = id + i, m = moved[key], bx = x, by = y;
       if (held && held.key === key) { x = held.x; y = held.y; }
-      else if (m) { x = clamp(x + m.dx * W, 16 * u, W - 16 * u); y = swim ? clamp(y + m.dy * H, sy + 20 * u, fy - 8 * u) : clamp(y + m.dy * H, fy + 8, H - 6 * u); }
+      else if (m) { // still drifting down from where it was let go, if it has not settled yet
+        x = clamp(x + m.dx * W, 16 * u, W - 16 * u) + m.lx + Math.sin(m.ly * 0.07) * 3 * u; y = (swim ? clamp(y + m.dy * H, sy + 20 * u, fy - 8 * u) : clamp(y + m.dy * H, fy + 8, H - 6 * u)) + m.ly;
+      }
       things.push({ key, id, x, y, bx, by, swim });
       return [x, y];
     };
@@ -557,11 +561,11 @@
     if (!held) return;
     const h = held, [x, y] = point(e); held = null; cv.style.cursor = "";
     if (h.far && h.key) { // set down where you let go; whoever lives on the sand sinks back to it
-      const fy = scene.fy, u = scene.u, th = h.th;
+      const fy = scene.fy, u = scene.u, th = things.find(q => q.key === h.key) || h.th; // its own path has moved on while it was held
       const tx = Math.max(16 * u, Math.min(W - 16 * u, h.x)), ty = th.swim ? Math.max(surfaceY() + 20 * u, Math.min(fy - 8 * u, h.y)) : Math.max(fy + 8, Math.min(H - 6 * u, h.y));
-      moved[h.key] = { dx: (tx - th.bx) / W, dy: (ty - th.by) / H };
-      ripples.push({ x: tx, y: ty, a: 0 }); beep(392, 0.12, 0.05);
-      for (let i = 0; i < 6; i++) sparks.push({ x: tx, y: ty, vx: (Math.random() - 0.5) * 70, vy: -20 - Math.random() * 50, a: 0, q: 1.5 + Math.random() * 2, gold: false });
+      moved[h.key] = { dx: (tx - th.bx) / W, dy: (ty - th.by) / H, lx: h.x - tx, ly: h.y - ty, swim: th.swim };
+      ripples.push({ x: h.x, y: h.y, a: 0 }); beep(392, 0.12, 0.05);
+      for (let i = 0; i < 6; i++) sparks.push({ x: h.x, y: h.y, vx: (Math.random() - 0.5) * 70, vy: -20 - Math.random() * 50, a: 0, q: 1.5 + Math.random() * 2, gold: false });
       return;
     }
     // a pat on the head
@@ -683,13 +687,15 @@
     fill(ex, st.level >= S.MAX_LEVEL ? t("expandMax") : t("expand", S.fmt(S.expandCost(st.level))));
     ex.className = "wide" + (S.canExpand(st) ? " can" : "");
     const gain = S.pearlsOnReset(st), sp = $("btnSpring");
-    sp.hidden = gain < 1; if (gain >= 1) fill(sp, t("spring", gain));
+    const shellFull = gain >= S.pearlCap(st);
+    sp.hidden = gain < 1; if (gain >= 1) fill(sp, t(shellFull ? "springFull" : "spring", gain));
 
     let hint;
     if (S.total(st) === 0) hint = t("hintFirst");
     else if (hungriest) hint = t("hintHungry", t(hungriest.sp.id), Math.round(hungriest.fed * 100), t(hungriest.sp.eats));
     else if (full && st.level < S.MAX_LEVEL) hint = t("hintFull");
     else if (drifts.length) hint = t("hintHigh");
+    else if (shellFull) hint = t("hintFull2");
     else if (gain >= 3 && st.pearls === 0) hint = t("hintSpring");
     else if (S.total(st) > 3 && Math.floor(st.tideT / 20) % 2) hint = t("hintDrag");
     else hint = t("hintTap");
@@ -799,7 +805,7 @@
   $("book").onclick = e => { if (e.target === $("book")) $("book").hidden = true; };
 
   $("btnExpand").onclick = () => { if (S.expand(st)) { beep(440, 0.2, 0.06); toast(t("toastExpand"), false); burst(24, false); shake(); refresh(); save(); } else beep(160, 0.08, 0.04); };
-  $("btnSpring").onclick = () => dialog(t("springTitle"), t("springBody", S.pearlsOnReset(st)), [
+  $("btnSpring").onclick = () => dialog(t("springTitle"), t("springBody", S.pearlsOnReset(st), S.pearlCap(st)), [
     { label: t("cancel") },
     { label: t("go"), primary: true, run() { S.springTide(st); drifts.length = 0; for (const k in moved) delete moved[k]; washT = 0; beep(330, 0.5, 0.07); beep(660, 0.7, 0.05); Platform.happyTime(); refresh(); save(); } },
   ], "spring");
@@ -825,6 +831,15 @@
       if (S.isHighTide(st)) {
         driftTimer -= dt;
         if (driftTimer <= 0 && drifts.length < 3) { drifts.push({ x: 0.1 + Math.random() * 0.8, p: 0, px: -99, py: -99 }); driftTimer = 3.5 + Math.random() * 3; }
+      }
+    }
+    for (const k in moved) { // whatever was let go sinks, or swims, the rest of the way
+      const m = moved[k]; if (!m.lx && !m.ly) continue;
+      m.lx *= Math.exp(-dt * 4); if (Math.abs(m.lx) < 0.4) m.lx = 0;
+      if (m.swim || m.ly > 0) { m.ly *= Math.exp(-dt * 3); if (Math.abs(m.ly) < 0.4) m.ly = 0; }
+      else {
+        m.ly = Math.min(0, m.ly + 75 * scene.u * dt);
+        if (m.ly === 0) { const th = things.find(q => q.key === k); if (th) { for (let i = 0; i < 7; i++) sparks.push({ x: th.x, y: th.y, vx: (Math.random() - 0.5) * 80, vy: -10 - Math.random() * 30, a: 0, q: 2 + Math.random() * 2, gold: false }); beep(196, 0.08, 0.04); } }
       }
     }
     for (const d of drifts) d.p += dt / 8;

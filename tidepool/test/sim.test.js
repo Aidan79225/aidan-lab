@@ -60,4 +60,7 @@ const st = () => S.newState(0);
   assert.deepStrictEqual(got, ["algae_50", "total_50"]); assert.strictEqual(S.checkAchievements(s).length, 0);
   assert.ok(Math.abs(S.rates(s).total - base * 1.04) < 1e-6); s.life = S.PRESTIGE_AT; S.springTide(s); S.checkAchievements(s); assert.strictEqual(S.achCount(s), 3); } // the spring tide itself is one more
 
+
+// the shell holds 20 new pearls at first, and ten more after every spring tide
+{ const s = S.newState(0); s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 20); S.springTide(s); assert.strictEqual(s.pearls, 20); s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 30); }
 console.log("sim tests passed");

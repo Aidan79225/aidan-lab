@@ -186,7 +186,9 @@
     return fresh;
   }
 
-  const pearlsOnReset = st => (st.life >= PRESTIGE_AT ? Math.floor(Math.sqrt(st.life / PRESTIGE_AT)) : 0);
+  // The shell only holds so many new pearls at a time; each spring tide you ride lets it hold ten more.
+  const pearlCap = st => 20 + 10 * (st.springs || 0);
+  const pearlsOnReset = st => (st.life >= PRESTIGE_AT ? Math.min(pearlCap(st), Math.floor(Math.sqrt(st.life / PRESTIGE_AT))) : 0);
   function springTide(st) {
     const gain = pearlsOnReset(st);
     if (gain < 1) return 0;
@@ -222,7 +224,7 @@
     SPECIES, BY_ID, MILESTONES, TIDE_PERIOD, TIDE_HIGH_FROM, MAX_LEVEL, PRESTIGE_AT,
     UPGRADES, ACHIEVEMENTS, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
     newState, total, capacity, cap, expandCost, cost, price, milestoneMult, nextMilestone, isHighTide, unlocked,
-    rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, tap, collect, earn, pearlsOnReset, springTide, offline, fmt,
+    rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, tap, collect, earn, pearlsOnReset, pearlCap, springTide, offline, fmt,
     food, demandOn, upLevel, upCost, pearlsFree, canUpgrade, upgrade, achCount, achValue, checkAchievements,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
