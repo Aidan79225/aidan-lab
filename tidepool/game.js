@@ -18,7 +18,7 @@
       book: "Book", tabDex: "Creatures {0}/{1}", tabAch: "Deeds {0}/{1}", tabPearl: "Pearls {0}", close: "Close",
       dexBest: "Most kept: {0}", dexUnknown: "Not seen yet.",
       achHead: "Each deed done adds +2% to everything, for good. Now +{0}%.",
-      pearlHead: "{0} of {1} pearls left to spend. Spent pearls still give their +10%.", pearlNone: "Pearls come with a spring tide. Grow the pool until one is ready.",
+      pearlHead: "{0} of {1} pearls left to spend. Spent pearls still give their +10%. A pool can own {2} pearls at most.", pearlNone: "Pearls come with a spring tide. Grow the pool until one is ready.",
       lvl: "{0}/{1}", maxed: "Done",
       ach_algae: "Keep {0} algae", ach_total: "{0} creatures in the pool", ach_fed: "{0} kinds, every one fed", ach_bloom: "Bring the pool into bloom {0}×", ach_tides: "See {0} tides",
       ach_taps: "Tap {0} times", ach_drift: "Catch {0} glowing bubbles", ach_spring: "Ride {0} spring tides", ach_pearls: "Own {0} pearls", ach_level: "Expand the pool {0}×",
@@ -34,8 +34,16 @@
       f_starfish: "Has no brain and no blood, and can regrow a lost arm.", f_octopus: "Three hearts, blue blood, and it can taste with its arms.",
       f_lobster: "Never stops growing, and about one in two million is blue.", f_eel: "Has a second set of jaws in its throat.",
       f_otter: "Keeps a favourite stone in a pocket of skin under its arm.", f_seal: "Can sleep underwater and hold its breath for half an hour.",
+      hermit: "Hermit crab", puffer: "Pufferfish", turtle: "Sea turtle", jelly: "Jellyfish", seahorse: "Seahorse",
+      f_hermit: "Has no shell of its own, so it moves into empty ones and trades up as it grows.", f_puffer: "Gulps water to swell to three times its size when startled.",
+      f_turtle: "Decades later it finds its way back to the beach where it hatched.", f_jelly: "No brain, no heart, no bones, and it has drifted the seas for 500 million years.",
+      f_seahorse: "It swims standing up, and it is the father who carries the young.",
+      g_hermit: "Leaves nutrients behind.", g_puffer: "Leaves a good deal of nutrients.", g_turtle: "Leaves a great pile of nutrients.", g_jelly: "Comes only at night. Brings the pool straight into bloom.", g_seahorse: "Very rare. Carries a pearl.",
+      guestHead: "Visitors come and go as they please. Tap one to greet it.", guestMet: "Greeted: {0}",
+      toastGuest: "{0} came by!", toastGuestPearl: "{0} left a pearl!", toastGuestBloom: "{0} made the pool bloom!", hintGuest: "A visitor is passing through — tap it!",
+      ach_visit: "Greet {0} visitors", ach_guests: "Meet all {0} kinds of visitor",
       hintDrag: "Drag a creature to move it. Tap one to pet it.",
-      harmony: "Harmony {0}%", low: "Low tide {0}s", high: "High tide ×1.5 · {0}s", cap: "Pool {0}/{1}", pearls: "Pearls {0} (+{1}%)",
+      harmony: "Harmony {0}%", low: "Low tide {0}s", high: "High tide ×1.5 · {0}s", cap: "Pool {0}/{1}", pearls: "Pearls {0}/{2} (+{1}%)",
       each: "+{0}/s each", eats: "eats {0} {1}", fed: "{0}% fed", nextAt: "×2 at {0}", locked: "Own a {0} to discover", max: "Max",
       expand: "Expand the pool (+25 room) — {0}", expandMax: "The pool is as big as it gets",
       spring: "Spring tide: start over with +{0} pearls", springFull: "Spring tide: +{0} pearls — the shell is full!",
@@ -64,7 +72,7 @@
       book: "圖鑑", tabDex: "生物 {0}/{1}", tabAch: "成就 {0}/{1}", tabPearl: "珍珠 {0}", close: "關閉",
       dexBest: "最多養過：{0}", dexUnknown: "還沒見過。",
       achHead: "每完成一項，所有產量永久 +2%。目前 +{0}%。",
-      pearlHead: "還有 {0} / {1} 顆珍珠可以花。花掉的珍珠仍然保有 +10%。", pearlNone: "珍珠要靠大潮取得。把潮池養大，等大潮準備好。",
+      pearlHead: "還有 {0} / {1} 顆珍珠可以花。花掉的珍珠仍然保有 +10%。一個潮池最多擁有 {2} 顆珍珠。", pearlNone: "珍珠要靠大潮取得。把潮池養大，等大潮準備好。",
       lvl: "{0}/{1}", maxed: "已滿",
       ach_algae: "養 {0} 株海藻", ach_total: "潮池裡有 {0} 隻生物", ach_fed: "{0} 種生物全部吃飽", ach_bloom: "讓潮池盛放 {0} 次", ach_tides: "看過 {0} 次潮汐",
       ach_taps: "點擊 {0} 次", ach_drift: "接到 {0} 顆發亮泡泡", ach_spring: "經歷 {0} 次大潮", ach_pearls: "擁有 {0} 顆珍珠", ach_level: "擴大潮池 {0} 次",
@@ -80,8 +88,16 @@
       f_starfish: "沒有腦也沒有血，斷掉的腕還能再長回來。", f_octopus: "三顆心臟、藍色的血，還能用腕足嚐味道。",
       f_lobster: "一生都在長大，大約兩百萬隻才有一隻藍色的。", f_eel: "喉嚨裡還藏著第二副顎。",
       f_otter: "會把最喜歡的石頭收在腋下的皮囊裡。", f_seal: "能在水裡睡覺，憋氣可以超過半小時。",
+      hermit: "寄居蟹", puffer: "河豚", turtle: "海龜", jelly: "水母", seahorse: "海馬",
+      f_hermit: "自己沒有殼，住在撿來的空殼裡，長大了就換一個。", f_puffer: "受驚時會吞水，把自己脹成三倍大。",
+      f_turtle: "幾十年後還找得到自己出生的那片沙灘。", f_jelly: "沒有腦、沒有心臟、沒有骨頭，卻在海裡漂了五億年。",
+      f_seahorse: "站著游泳，而且是由爸爸懷小孩。",
+      g_hermit: "會留下一些養分。", g_puffer: "會留下不少養分。", g_turtle: "會留下一大堆養分。", g_jelly: "只在晚上出現，能讓潮池立刻盛放。", g_seahorse: "非常稀有，身上帶著一顆珍珠。",
+      guestHead: "訪客來去自如，看到就點一下打招呼。", guestMet: "打過招呼：{0} 次",
+      toastGuest: "{0}來作客了！", toastGuestPearl: "{0}留下一顆珍珠！", toastGuestBloom: "{0}讓潮池盛放了！", hintGuest: "有訪客經過 — 快點牠！",
+      ach_visit: "招呼 {0} 位訪客", ach_guests: "見過全部 {0} 種訪客",
       hintDrag: "可以把生物抓起來換位置，輕點則是摸摸牠。",
-      harmony: "平衡 {0}%", low: "退潮 {0}秒", high: "漲潮 ×1.5 · {0}秒", cap: "潮池 {0}/{1}", pearls: "珍珠 {0}（+{1}%）",
+      harmony: "平衡 {0}%", low: "退潮 {0}秒", high: "漲潮 ×1.5 · {0}秒", cap: "潮池 {0}/{1}", pearls: "珍珠 {0}/{2}（+{1}%）",
       each: "每隻 +{0}/秒", eats: "吃 {0} 個{1}", fed: "吃飽 {0}%", nextAt: "滿 {0} 隻 ×2", locked: "先養一隻{0}才會出現", max: "最多",
       expand: "擴大潮池（多 25 格）— {0}", expandMax: "潮池已經最大了",
       spring: "大潮：帶著 +{0} 顆珍珠重新開始", springFull: "大潮：+{0} 顆珍珠 — 貝殼裝滿了！",
@@ -123,6 +139,7 @@
     st = Object.assign(fresh, raw.st, { counts: Object.assign(fresh.counts, raw.st.counts) });
     muted = !!raw.muted; musicOff = !!raw.musicOff;
     if (TEXT[raw.lang]) lang = raw.lang;
+    st.pearls = Math.min(st.pearls, S.PEARL_MAX); // saves from before there was a limit
     awayPending = (Date.now() - st.last) / 1000;
   }
 
@@ -143,7 +160,8 @@
   // ---------- pool canvas (the shapes themselves are in art.js) ----------
   const A = window.Art, rnd = A.rnd;
   const SHOWN = { algae: 26, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8, lobster: 8, eel: 6, otter: 4, seal: 4 };
-  const ICON_AT = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4], lobster: [46, 64, 1.75], eel: [58, 46, 1.75], otter: [46, 58, 1.5], seal: [48, 46, 1.6] };
+  const ICON_AT = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4], lobster: [46, 64, 1.75], eel: [58, 46, 1.75], otter: [46, 58, 1.5], seal: [48, 46, 1.6],
+    hermit: [42, 70, 2.3], puffer: [44, 46, 2.3], turtle: [42, 48, 1.75], jelly: [44, 36, 2], seahorse: [46, 50, 2.1] };
   const icon88 = (c, id) => { const a = ICON_AT[id]; A.put(c, id, a[0], a[1], a[2], 1, 0.5, A.ICON, 1, false); };
   const FONT = 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "PingFang TC", system-ui, sans-serif';
   const cv = $("pool"), cx = cv.getContext("2d");
@@ -152,6 +170,7 @@
   const seen = {}, born = {};
   let driftTimer = 2;
   const tap = { x: 0, y: 0, t: -9 };
+  let vis = null, visTimer = 35; // whoever is passing through, and how long until the next
   const moved = {}, things = []; let held = null; // creatures you have carried somewhere, and the one in your hand
   const hearts = []; let nextHeart = 0, combo = 0, lastTap = -9, reveal = null, wasHigh = false, wasBloom = false;
 
@@ -366,6 +385,21 @@
       A.put(c, "octopus", x, y - hop(x, y), u * 1.35 * p * grip("octopus", i), 1, tm, a, mood("octopus"), false, 1 - Math.cos(tm * 0.9 + a * 9) * 0.05);
     });
 
+    if (vis) { // a visitor, with a little light of its own so it is noticed
+      const v = vis, cross = (v.dir > 0 ? -0.12 + 1.24 * v.a : 1.12 - 1.24 * v.a) * W, age = v.a * v.span, popIn = Math.min(1, age / 0.5), popOut = Math.min(1, (v.span - age) / 0.5);
+      let x = cross, y, sc = 1.5, dir = v.dir, shadow = false;
+      if (v.id === "turtle") { y = sy + (0.25 + 0.4 * v.y) * (fy - sy) + Math.sin(tm * 1.1) * 8 * u; sc = 1.8; }
+      else if (v.id === "puffer") { y = sy + (0.3 + 0.4 * v.y) * (fy - sy) + Math.sin(tm * 2.3) * 6 * u; sc = v.caught ? 2.1 : 1.45; }
+      else if (v.id === "hermit") { y = sand(0.3 + 0.5 * v.y); sc = 1.45; shadow = true; }
+      else if (v.id === "jelly") { x = (0.15 + 0.7 * v.x) * W + Math.sin(tm * 0.8) * 12 * u; y = fy - 10 * u - v.a * (fy - sy - 50 * u); dir = 1; sc = 1.6 * Math.min(popIn, popOut); }
+      else { x = (0.15 + 0.7 * v.x) * W; y = fy - 50 * u - v.y * 60 * u + Math.sin(tm * 1.5) * 5 * u; sc = 1.6 * Math.min(popIn, popOut); }
+      y -= v.out * 46 * u; sc *= 1 - v.out * 0.85; v.px = x; v.py = y - (shadow ? 10 * u : 0);
+      c.globalCompositeOperation = "lighter";
+      const gl = (30 + Math.sin(tm * 4) * 4) * u, g = c.createRadialGradient(x, v.py, 3, x, v.py, gl); g.addColorStop(0, "rgba(255,240,160,0.34)"); g.addColorStop(1, "rgba(255,240,160,0)");
+      c.fillStyle = g; c.fillRect(x - gl, v.py - gl, gl * 2, gl * 2); c.globalCompositeOperation = "source-over";
+      A.put(c, v.id, x, y, Math.max(0.01, u * sc), dir, tm, 0.37, 1, shadow);
+      for (let i = 0; i < 3; i++) { const a = tm * 1.6 + i * 2.1, tw = Math.max(0, Math.sin(tm * 3 + i * 2)); A.blob(c, x + Math.cos(a) * 26 * u, v.py + Math.sin(a) * 18 * u, 2.2 * u * tw, 2.2 * u * tw, "#fff3a8"); }
+    }
     if (reveal && reveal.t0 === 0) reveal.t0 = tm;
     if (reveal && tm - reveal.t0 < 1.8 && spot[reveal.id]) { // a newcomer gets a moment in the light
       const k = (tm - reveal.t0) / 1.8, fade = Math.sin(Math.min(1, k * 1.15) * Math.PI), x = spot[reveal.id][0], y = spot[reveal.id][1] + 22 * u;
@@ -535,11 +569,29 @@
   function collectDrift(d) {
     drifts.splice(drifts.indexOf(d), 1); pulse(d.px, d.py, S.collect(st), true); beep(880, 0.25, 0.08); beep(1320, 0.3, 0.05);
   }
+  function callVisitor(id) {
+    const p = (st.tideT % 360) / 360, dark = p > 0.62 && p < 0.92;
+    if (!id) {
+      const pool = S.VISITORS.filter(v => !v.night || dark); let k = Math.random() * pool.reduce((a, v) => a + v.weight, 0);
+      id = pool.find(v => (k -= v.weight) < 0).id;
+    }
+    vis = { id, a: 0, span: { turtle: 22, puffer: 16, hermit: 24, jelly: 18, seahorse: 12 }[id], dir: Math.random() < 0.5 ? -1 : 1, x: Math.random(), y: Math.random(), caught: false, out: 0, px: -99, py: -99 };
+    beep(1047, 0.18, 0.05); setTimeout(() => beep(1319, 0.18, 0.05), 120); setTimeout(() => beep(1568, 0.3, 0.05), 240);
+  }
+  function greet() {
+    const v = vis, res = S.visit(st, v.id); v.caught = true;
+    pulse(v.px, v.py, res.n, true); hearts.push({ x: v.px, y: v.py - 20 * scene.u, a: 0, q: 6 * scene.u }); burst(24, true);
+    toast(t(res.pearl ? "toastGuestPearl" : res.bloom && st.bloom >= 1 ? "toastGuestBloom" : "toastGuest", t(v.id)), true);
+    beep(784, 0.15, 0.07); setTimeout(() => beep(988, 0.15, 0.07), 100); setTimeout(() => beep(1319, 0.35, 0.07), 200);
+    if (res.bloom) wasBloom = st.bloom >= 1; // the jellyfish has already said so
+    Platform.happyTime(); refresh(); save();
+  }
   const point = e => { const b = cv.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
   cv.addEventListener("pointerdown", e => {
     const [x, y] = point(e);
     const hit = drifts.find(d => Math.hypot(d.px - x, d.py - y) < 36);
     if (hit) { collectDrift(hit); return; }
+    if (vis && !vis.caught && Math.hypot(vis.px - x, vis.py - y) < 40 * scene.u) { greet(); return; }
     // a creature under the finger is picked up; a short touch only pets it
     let got = null, best = 30 * scene.u;
     for (const th of things) { const d = Math.hypot(th.x - x, th.y - (th.swim ? 0 : 10 * scene.u) - y); if (d < best) { best = d; got = th; } }
@@ -656,7 +708,7 @@
     td.style.setProperty("--p", Math.round((st.tideT % S.TIDE_PERIOD) / S.TIDE_PERIOD * 100) + "%");
     const full = S.total(st) >= S.cap(st);
     const cp = $("chipCap"); fill(cp, t("cap", S.total(st), S.cap(st))); cp.className = full ? "warn" : "";
-    fill($("chipPearls"), st.pearls ? t("pearls", st.pearls, st.pearls * 10) : "");
+    fill($("chipPearls"), st.pearls ? t("pearls", st.pearls, st.pearls * 10, S.PEARL_MAX) : "");
 
     let hungriest = null;
     for (let i = 0; i < S.SPECIES.length; i++) {
@@ -692,6 +744,7 @@
 
     let hint;
     if (S.total(st) === 0) hint = t("hintFirst");
+    else if (vis && !vis.caught) hint = t("hintGuest");
     else if (hungriest) hint = t("hintHungry", t(hungriest.sp.id), Math.round(hungriest.fed * 100), t(hungriest.sp.eats));
     else if (full && st.level < S.MAX_LEVEL) hint = t("hintFull");
     else if (drifts.length) hint = t("hintHigh");
@@ -764,8 +817,8 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   function renderBook() {
     const tabs = $("bookTabs"), body = $("bookBody"); tabs.textContent = ""; body.textContent = "";
-    const met = S.SPECIES.filter(sp => (st.best[sp.id] || 0) > 0).length;
-    for (const [id, label] of [["dex", t("tabDex", met, S.SPECIES.length)], ["ach", t("tabAch", S.achCount(st), S.ACHIEVEMENTS.length)], ["pearl", t("tabPearl", S.pearlsFree(st))]]) {
+    const met = S.SPECIES.filter(sp => (st.best[sp.id] || 0) > 0).length + Object.keys(st.visits).length;
+    for (const [id, label] of [["dex", t("tabDex", met, S.SPECIES.length + S.VISITORS.length)], ["ach", t("tabAch", S.achCount(st), S.ACHIEVEMENTS.length)], ["pearl", t("tabPearl", S.pearlsFree(st))]]) {
       const b = el("button", id === bookTab ? "on" : "", label); b.type = "button"; b.onclick = () => { bookTab = id; renderBook(); body.scrollTop = 0; beep(600, 0.06, 0.04); }; tabs.appendChild(b);
     }
     if (bookTab === "dex") for (const sp of S.SPECIES) {
@@ -774,6 +827,16 @@
       const text = el("div", "text"); text.append(el("b", "", known ? t(sp.id) : "???"), el("span", "", known ? t("f_" + sp.id) : t("dexUnknown")));
       if (known) text.appendChild(el("small", "", t("dexBest", st.best[sp.id])));
       row.append(pic, text); body.appendChild(row);
+    }
+    if (bookTab === "dex") {
+      body.appendChild(el("p", "note guests", t("guestHead")));
+      for (const v of S.VISITORS) {
+        const n = st.visits[v.id] || 0, row = el("div", "row dex" + (n ? "" : " unknown"));
+        const pic = el("canvas"); pic.width = pic.height = 88; icon88(pic.getContext("2d"), v.id);
+        const text = el("div", "text"); text.append(el("b", "", n ? t(v.id) : "???"), el("span", "", n ? t("f_" + v.id) : t("dexUnknown")));
+        if (n) text.append(el("span", "gift", t("g_" + v.id)), el("small", "", t("guestMet", n)));
+        row.append(pic, text); body.appendChild(row);
+      }
     }
     if (bookTab === "ach") {
       body.appendChild(el("p", "note", t("achHead", Math.round(S.achCount(st) * S.ACH_BONUS * 100))));
@@ -786,7 +849,7 @@
       }
     }
     if (bookTab === "pearl") {
-      body.appendChild(el("p", "note", st.pearls ? t("pearlHead", S.pearlsFree(st), st.pearls) : t("pearlNone")));
+      body.appendChild(el("p", "note", st.pearls ? t("pearlHead", S.pearlsFree(st), st.pearls, S.PEARL_MAX) : t("pearlNone")));
       for (const up of S.UPGRADES) {
         const lv = S.upLevel(st, up.id), maxed = lv >= up.max, row = el("div", "row up");
         const text = el("div", "text"); text.append(el("b", "", t("up_" + up.id)), el("span", "", t("upd_" + up.id)));
@@ -842,6 +905,10 @@
         if (m.ly === 0) { const th = things.find(q => q.key === k); if (th) { for (let i = 0; i < 7; i++) sparks.push({ x: th.x, y: th.y, vx: (Math.random() - 0.5) * 80, vy: -10 - Math.random() * 30, a: 0, q: 2 + Math.random() * 2, gold: false }); beep(196, 0.08, 0.04); } }
       }
     }
+    if (started && $("modal").hidden) {
+      if (!vis) { visTimer -= dt; if (visTimer <= 0 && S.total(st) >= 5) callVisitor(); }
+      else { vis.a += dt / vis.span; if (vis.caught) vis.out += dt * 1.5; if (vis.a >= 1 || vis.out >= 1) { vis = null; visTimer = 50 + Math.random() * 50; } }
+    }
     for (const d of drifts) d.p += dt / 8;
     if (S.upLevel(st, "auto")) { const ripe = drifts.find(d => d.p > 0.55 && d.px > 0); if (ripe) collectDrift(ripe); }
     if (st.bloom >= 1 && !wasBloom && started) { toast(t("toastBloom"), true); burst(50, true); beep(523, 0.25, 0.06); setTimeout(() => beep(659, 0.25, 0.06), 130); setTimeout(() => beep(784, 0.45, 0.06), 260); Platform.happyTime(); }
@@ -882,5 +949,5 @@
   load(); buildPanel(); resize(); refresh();
   requestAnimationFrame(frame);
 
-  window.__tidepool = { get st() { return st; }, save, start, things: () => things.slice() }; // for automated checks
+  window.__tidepool = { get st() { return st; }, save, start, things: () => things.slice(), callVisitor, get vis() { return vis; } }; // for automated checks
 })();

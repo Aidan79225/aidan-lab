@@ -63,4 +63,11 @@ const st = () => S.newState(0);
 
 // the shell holds 20 new pearls at first, and ten more after every spring tide
 { const s = S.newState(0); s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 20); S.springTide(s); assert.strictEqual(s.pearls, 20); s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 30); }
+// visitors: a gift of nutrients, a pearl from the seahorse, bloom from the jellyfish; kept through a spring tide
+{ const s = S.newState(0); s.counts.algae = 9; s.counts.barnacle = 1; const n0 = s.n; const a = S.visit(s, "turtle"); assert.ok(a.n > 0 && s.n === n0 + a.n);
+  S.visit(s, "seahorse"); assert.strictEqual(s.pearls, 1); S.visit(s, "jelly"); assert.strictEqual(s.bloom, 1); assert.strictEqual(s.blooms, 1);
+  assert.strictEqual(S.achValue(s, "visit"), 3); assert.strictEqual(S.achValue(s, "guests"), 3); s.life = S.PRESTIGE_AT; S.springTide(s); assert.strictEqual(s.visits.turtle, 1); }
+// a pool never owns more than PEARL_MAX pearls
+{ const s = S.newState(0); s.pearls = S.PEARL_MAX - 5; s.springs = 50; s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 5); S.springTide(s); assert.strictEqual(s.pearls, S.PEARL_MAX);
+  s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 0); S.visit(s, "seahorse"); assert.strictEqual(s.pearls, S.PEARL_MAX); }
 console.log("sim tests passed");

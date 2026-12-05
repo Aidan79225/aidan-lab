@@ -180,3 +180,5 @@ body.folded #panel { flex-basis: 46px; overflow: hidden; }
 #bookBody .buy.maxed::before { display: none; }
 #bookClose { padding: 11px; border-radius: 12px; font-weight: 800; background: linear-gradient(#52c4d8, #2f9bb5); box-shadow: 0 3px 0 #0e4d63, inset 0 1px 0 rgba(255, 255, 255, .4); }
 #tools button { white-space: nowrap; padding: 0 8px; }
+#bookBody .note.guests { margin-top: 16px; font-weight: 800; color: #fff3a8; }
+#bookBody .text .gift { color: #c9f5d8; }

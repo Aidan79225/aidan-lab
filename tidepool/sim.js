@@ -39,6 +39,11 @@
     { id: "start", max: 4, base: 2, grow: 4 },    // a new pool starts with nutrients in hand
     { id: "auto", max: 1, base: 25, grow: 1 },    // drifting bubbles collect themselves
   ];
+  // Visitors pass through on their own. Greeting one pays `gain` glowing bubbles' worth; some bring more.
+  const VISITORS = [
+    { id: "hermit", weight: 30, gain: 3 }, { id: "puffer", weight: 25, gain: 4 }, { id: "turtle", weight: 20, gain: 6 },
+    { id: "jelly", weight: 20, gain: 2, night: true, bloom: true }, { id: "seahorse", weight: 5, gain: 2, pearl: 1 },
+  ];
   const UP_BY_ID = Object.fromEntries(UPGRADES.map(u => [u.id, u]));
 
   // Things to have done: [what is counted, how much of it]. Each one adds ACH_BONUS to all output, for good.
@@ -48,7 +53,7 @@
     ["taps", 100], ["taps", 1000], ["taps", 10000], ["drift", 10], ["drift", 100], ["drift", 500],
     ["spring", 1], ["spring", 5], ["spring", 20], ["pearls", 10], ["pearls", 100], ["pearls", 1000],
     ["level", 5], ["level", 10], ["level", 14], ["all", 1e9], ["all", 1e12], ["all", 1e15], ["all", 1e18],
-    ["mile", 100], ["mile", 200], ["dex", 12],
+    ["mile", 100], ["mile", 200], ["dex", 12], ["visit", 1], ["visit", 25], ["visit", 100], ["guests", 5],
   ].map(a => ({ id: a[0] + "_" + a[1], kind: a[0], n: a[1] }));
 
   function newState(now) {
@@ -57,10 +62,10 @@
     return {
       n: 10, life: 0, counts, level: 0, tideT: 0, last: now || 0, bloom: 0,
       // these outlive a spring tide
-      pearls: 0, spent: 0, up: {}, ach: {}, best: {}, tides: 0, taps: 0, driftsHit: 0, blooms: 0, springs: 0, allTime: 0,
+      pearls: 0, spent: 0, up: {}, ach: {}, best: {}, tides: 0, taps: 0, driftsHit: 0, blooms: 0, springs: 0, allTime: 0, visits: {},
     };
   }
-  const KEPT = ["pearls", "spent", "up", "ach", "best", "tides", "taps", "driftsHit", "blooms", "springs", "allTime"];
+  const KEPT = ["pearls", "spent", "up", "ach", "best", "tides", "taps", "driftsHit", "blooms", "springs", "allTime", "visits"];
   const upLevel = (st, id) => (st.up && st.up[id]) || 0;
   const upCost = (id, level) => UP_BY_ID[id].base * Math.pow(UP_BY_ID[id].grow, level);
   const pearlsFree = st => st.pearls - (st.spent || 0);
@@ -99,7 +104,7 @@
     }
     // A varied pool that is fully fed is worth more than the sum of its parts.
     const harmonyMult = 1 + harmony * (0.1 + 0.05 * upLevel(st, "harmony")) * Math.max(0, kinds - 1);
-    const pearlMult = 1 + st.pearls * 0.1;
+    const pearlMult = 1 + Math.min(st.pearls, PEARL_MAX) * 0.1;
     const tideMult = isHighTide(st) ? TIDE_BONUS + 0.25 * upLevel(st, "tide") : 1;
     const bloomMult = st.bloom >= 1 ? BLOOM_BONUS : 1;
     const achMult = 1 + ACH_BONUS * achCount(st);
@@ -153,6 +158,14 @@
   function tap(st) { const v = tapValue(st); earn(st, v); st.taps = (st.taps || 0) + 1; return v; }
   function collect(st) { const v = driftValue(st); earn(st, v); st.driftsHit = (st.driftsHit || 0) + 1; return v; }
 
+  function visit(st, id) {
+    const v = VISITORS.find(q => q.id === id), n = driftValue(st) * v.gain;
+    earn(st, n);
+    if (v.pearl) st.pearls = Math.min(PEARL_MAX, st.pearls + v.pearl);
+    if (v.bloom && rates(st).kinds >= 2) { if (st.bloom < 1) st.blooms = (st.blooms || 0) + 1; st.bloom = 1; }
+    st.visits = st.visits || {}; st.visits[id] = (st.visits[id] || 0) + 1;
+    return { n, pearl: v.pearl || 0, bloom: !!v.bloom };
+  }
   function canUpgrade(st, id) { const l = upLevel(st, id); return l < UP_BY_ID[id].max && pearlsFree(st) >= upCost(id, l); }
   function upgrade(st, id) {
     if (!canUpgrade(st, id)) return false;
@@ -175,6 +188,8 @@
       case "level": return st.level;
       case "all": return st.allTime || 0;
       case "mile": return Math.max(...SPECIES.map(s => st.counts[s.id]));
+      case "visit": return Object.values(st.visits || {}).reduce((a, b) => a + b, 0);
+      case "guests": return Object.keys(st.visits || {}).length;
       case "dex": return SPECIES.filter(s => (st.best[s.id] || 0) > 0).length;
     }
     return 0;
@@ -187,8 +202,9 @@
   }
 
   // The shell only holds so many new pearls at a time; each spring tide you ride lets it hold ten more.
+  const PEARL_MAX = 1200; // all the pearls one pool can ever own, spent ones included
   const pearlCap = st => 20 + 10 * (st.springs || 0);
-  const pearlsOnReset = st => (st.life >= PRESTIGE_AT ? Math.min(pearlCap(st), Math.floor(Math.sqrt(st.life / PRESTIGE_AT))) : 0);
+  const pearlsOnReset = st => (st.life >= PRESTIGE_AT ? Math.max(0, Math.min(pearlCap(st), PEARL_MAX - st.pearls, Math.floor(Math.sqrt(st.life / PRESTIGE_AT)))) : 0);
   function springTide(st) {
     const gain = pearlsOnReset(st);
     if (gain < 1) return 0;
@@ -222,9 +238,9 @@
 
   const api = {
     SPECIES, BY_ID, MILESTONES, TIDE_PERIOD, TIDE_HIGH_FROM, MAX_LEVEL, PRESTIGE_AT,
-    UPGRADES, ACHIEVEMENTS, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
+    UPGRADES, ACHIEVEMENTS, VISITORS, visit, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
     newState, total, capacity, cap, expandCost, cost, price, milestoneMult, nextMilestone, isHighTide, unlocked,
-    rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, tap, collect, earn, pearlsOnReset, pearlCap, springTide, offline, fmt,
+    rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, tap, collect, earn, pearlsOnReset, pearlCap, PEARL_MAX, springTide, offline, fmt,
     food, demandOn, upLevel, upCost, pearlsFree, canUpgrade, upgrade, achCount, achValue, checkAchievements,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
