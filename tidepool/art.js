@@ -245,7 +245,7 @@
     const [sky, s] = layer(W, H, dpr);
     s.fillStyle = grad(s, 0, 0, 0, H * 0.36, "#6fc0ee", "#e2f5f4"); s.fillRect(0, 0, W, H * 0.4);
     let g = s.createRadialGradient(W * 0.72, H * 0.1, 2, W * 0.72, H * 0.1, H * 0.3);
-    g.addColorStop(0, "rgba(255,250,215,0.95)"); g.addColorStop(0.25, "rgba(255,244,190,0.5)"); g.addColorStop(1, "rgba(255,244,190,0)");
+    g.addColorStop(0, "rgba(255,250,215,0.25)"); g.addColorStop(1, "rgba(255,244,190,0)");
     s.fillStyle = g; s.fillRect(0, 0, W, H * 0.4);
     for (let i = 0; i < 4; i++) {
       const x = W * (0.1 + rnd(i * 3.3) * 0.8), y = H * (0.05 + rnd(i * 5.1) * 0.12), q = (18 + rnd(i) * 16) * u;
@@ -285,6 +285,11 @@
       blob(c, x, y, q, q * 0.68, ["#8d9aa0", "#b7a58a", "#6f7f87", "#d2c3a4"][i % 4], "rgba(40,50,56,0.5)", 1);
       blob(c, x - q * 0.3, y - q * 0.25, q * 0.35, q * 0.18, "rgba(255,255,255,0.35)");
     }
+    for (let i = 0; i < 9; i++) { // worm holes with their little heaps, and a few casts
+      const x = rnd(i * 6.1 + 3) * W, y = fy + (0.2 + rnd(i * 2.9 + 1) * 0.75) * (H - fy), q = (1.6 + rnd(i) * 1.4) * u;
+      blob(c, x + q * 1.6, y + q * 0.3, q * 2.2, q * 1, "rgba(255,246,214,0.6)"); blob(c, x, y, q, q * 0.6, "rgba(90,66,30,0.55)");
+      if (i % 3 === 0) { c.strokeStyle = "rgba(150,118,62,0.6)"; c.lineWidth = 1.6 * u; c.lineCap = "round"; c.beginPath(); c.moveTo(x - 9 * u, y + 6 * u); c.bezierCurveTo(x - 6 * u, y + 2 * u, x - 4 * u, y + 10 * u, x - 1 * u, y + 6 * u); c.stroke(); }
+    }
     for (let i = 0; i < 3; i++) { // scallop shells
       const x = W * (0.3 + i * 0.27 + rnd(i * 9.1) * 0.06), y = fy + (0.5 + rnd(i * 2.7) * 0.4) * (H - fy), q = 7 * u;
       c.save(); c.translate(x, y); c.rotate((rnd(i * 6.3) - 0.5) * 1.2);
@@ -308,7 +313,20 @@
       c.save(); c.clip();
       blob(c, x - rw * 0.3, by - rh * 0.72, rw * 0.5, rh * 0.26, "rgba(255,255,255,0.14)");
       blob(c, x + rw * 0.5, by - rh * 0.1, rw * 0.6, rh * 0.5, "rgba(20,30,40,0.18)");
-      c.strokeStyle = "rgba(40,52,60,0.5)"; c.lineWidth = 1.3; c.lineCap = "round";
+      for (let j = 0; j < 4; j++) { // flat facets, lit from the upper left
+        const fx = x + (rnd(i * 4 + j * 2.9) - 0.5) * rw * 1.5, fyy = by - rh * (0.15 + rnd(i + j * 5.1) * 0.6), fw = rw * (0.2 + rnd(j * 1.3 + i) * 0.25), fh = rh * (0.18 + rnd(j * 2.1) * 0.2);
+        c.beginPath(); c.moveTo(fx - fw, fyy); c.lineTo(fx - fw * 0.2, fyy - fh); c.lineTo(fx + fw, fyy - fh * 0.5); c.lineTo(fx + fw * 0.5, fyy + fh * 0.6); c.closePath();
+        c.fillStyle = j % 2 ? "rgba(255,255,255,0.07)" : "rgba(15,25,35,0.10)"; c.fill();
+      }
+      c.fillStyle = grad(c, 0, by - rh, 0, by - rh * 0.55, "rgba(255,255,255,0.22)", "rgba(255,255,255,0)"); c.fillRect(x - rw * 1.2, by - rh * 1.2, rw * 2.4, rh * 0.7);
+      c.fillStyle = grad(c, 0, by - rh * 0.22, 0, by, "rgba(20,35,45,0)", "rgba(20,35,45,0.35)"); c.fillRect(x - rw * 1.2, by - rh * 0.22, rw * 2.4, rh * 0.3);
+      for (let j = 0; j < 22; j++) blob(c, x + (rnd(j * 1.7 + i * 9) - 0.5) * rw * 2, by - rh * 0.2 + (rnd(j * 3.1 + i) - 0.5) * 6 * u, 1.3 * u, 1 * u, "rgba(235,228,205,0.5)");
+      c.lineCap = "round";
+      for (let j = 0; j < 4; j++) { // each crack has a lit lip beside it
+        const a = Math.PI * (1.2 + rnd(i * 5 + j * 2.3) * 0.6), q = 0.35 + rnd(j * 3.3 + i) * 0.4, px = x + Math.cos(a) * rw * q, py = by + Math.sin(a) * rh * q;
+        c.strokeStyle = "rgba(255,255,255,0.2)"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(px + 1.6, py + 0.6); c.lineTo(px + 1.6 + (rnd(j + i) - 0.5) * 16 * u, py + 0.6 + 9 * u); c.lineTo(px + 1.6 + (rnd(j * 7 + i) - 0.5) * 22 * u, py + 0.6 + 17 * u); c.stroke();
+      }
+      c.strokeStyle = "rgba(30,42,50,0.6)"; c.lineWidth = 1.5;
       for (let j = 0; j < 4; j++) {
         const a = Math.PI * (1.2 + rnd(i * 5 + j * 2.3) * 0.6), q = 0.35 + rnd(j * 3.3 + i) * 0.4, px = x + Math.cos(a) * rw * q, py = by + Math.sin(a) * rh * q;
         c.beginPath(); c.moveTo(px, py); c.lineTo(px + (rnd(j + i) - 0.5) * 16 * u, py + 9 * u); c.lineTo(px + (rnd(j * 7 + i) - 0.5) * 22 * u, py + 17 * u); c.stroke();

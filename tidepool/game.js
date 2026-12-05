@@ -140,6 +140,14 @@
       seen[sp.id] = n;
     }
     c.drawImage(scene.sky, 0, 0, W, H);
+    // the sun crosses the sky by day and sinks, large and orange, at dusk
+    const sunK = Math.min(1, dayP / 0.6), sunX = W * (0.14 + 0.72 * sunK), sunY = H * (0.135 - Math.sin(sunK * Math.PI) * 0.085), sunUp = 1 - ramp(0.56, 0.64, dayP) + ramp(0.93, 1, dayP) * 0;
+    if (sunUp > 0.01) {
+      const low = 1 - Math.sin(sunK * Math.PI), sr = (11 + low * 6) * u, warm = Math.round(250 - low * 70);
+      const g = c.createRadialGradient(sunX, sunY, sr * 0.5, sunX, sunY, sr * 5); g.addColorStop(0, `rgba(255,${warm},${Math.round(200 - low * 120)},${0.6 * sunUp})`); g.addColorStop(1, "rgba(255,240,190,0)");
+      c.fillStyle = g; c.fillRect(sunX - sr * 5, sunY - sr * 5, sr * 10, sr * 10);
+      c.fillStyle = `rgba(255,${warm},${Math.round(215 - low * 110)},${sunUp})`; c.beginPath(); c.arc(sunX, sunY, sr, 0, 7); c.fill();
+    }
     if (bow > 0.01) {
       const cols = ["255,90,90", "255,170,70", "255,235,90", "110,220,120", "90,170,255", "170,120,240"];
       c.lineWidth = 5 * u;
@@ -178,12 +186,13 @@
     c.drawImage(scene.under, 0, 0, W, H);
 
     // light: shafts from the surface, a moving net of caustics on the sand
+    const lean = (0.5 - (0.14 + 0.72 * Math.min(1, dayP / 0.6))) * 260 * u; // shafts lean away from the sun
     c.globalCompositeOperation = "lighter";
     for (let i = 0; i < 5; i++) {
       const x = W * (0.08 + i * 0.21) + Math.sin(tm * 0.25 + i * 1.7) * 26, w = (34 + (i % 2) * 30) * u;
       const g = c.createLinearGradient(0, sy, 0, fy);
       g.addColorStop(0, `rgba(255,255,220,${(0.13 + 0.09 * tideLevel) * (1 - night * 0.6)})`); g.addColorStop(1, "rgba(255,255,220,0)");
-      c.fillStyle = g; c.beginPath(); c.moveTo(x, sy - 6); c.lineTo(x + w, sy - 6); c.lineTo(x + w * 1.5 - 90 * u, fy + 10); c.lineTo(x - 90 * u - w * 0.5, fy + 10); c.closePath(); c.fill();
+      c.fillStyle = g; c.beginPath(); c.moveTo(x, sy - 6); c.lineTo(x + w, sy - 6); c.lineTo(x + w * 1.5 + lean, fy + 10); c.lineTo(x + lean - w * 0.5, fy + 10); c.closePath(); c.fill();
     }
     c.lineWidth = 2.4 * u; c.strokeStyle = "rgba(255,255,215,0.11)";
     for (let k = 0; k < 6; k++) {
@@ -218,9 +227,12 @@
       c.beginPath(); c.moveTo(x - q * 0.8, y); c.lineTo(x - q * 1.6, y - q * 0.5); c.lineTo(x - q * 1.6, y + q * 0.5); c.closePath(); c.fill();
     }
 
+    let firstBarnacle = null;
     each("barnacle", (a, b, p) => {
       const k = A.ROCKS[Math.floor(a * 2.999)], ang = Math.PI * (1.14 + 0.72 * rnd(a * 91)), d = 0.5 + 0.38 * b;
-      A.put(c, "barnacle", k.x * W + Math.cos(ang) * k.w * W * d, fy + 6 + Math.sin(ang) * k.h * H * d, u * 0.9 * p, 1, tm, a, mood("barnacle"), false);
+      const bx = k.x * W + Math.cos(ang) * k.w * W * d, by = fy + 6 + Math.sin(ang) * k.h * H * d;
+      if (!firstBarnacle) firstBarnacle = [bx, by - 14 * u];
+      A.put(c, "barnacle", bx, by, u * 0.9 * p, 1, tm, a, mood("barnacle"), false);
     });
 
     // everything on the sand is drawn back to front
@@ -238,6 +250,14 @@
       const ph = tm * 0.45 + a * 6;
       lay("crab", (0.15 + 0.7 * a) * W + Math.sin(ph) * 34 * u, sand(0.1 + b * 0.85) - Math.abs(Math.sin(tm * 8 + a * 9)) * 1.5 * u * Math.abs(Math.cos(ph)), u * 1.1 * near(b) * p, 1, a, true, true);
     });
+    c.lineCap = "round"; c.lineWidth = 3 * u;
+    for (const f of floor) if (f[0] === "snail") { // a snail leaves a damp trail behind it
+      const back = f[4] > 0 ? -1 : 1, g = c.createLinearGradient(f[1], 0, f[1] + back * 46 * u, 0);
+      g.addColorStop(0, "rgba(120,92,48,0.32)"); g.addColorStop(1, "rgba(120,92,48,0)");
+      c.strokeStyle = g; c.beginPath(); c.moveTo(f[1] + back * 6 * u, f[2] + 1); c.lineTo(f[1] + back * 46 * u, f[2] + 1); c.stroke();
+    }
+    const spot = {}; if (firstBarnacle) spot.barnacle = firstBarnacle;
+    for (const f of floor) if (!spot[f[0]]) spot[f[0]] = [f[1], f[2] - 30 * f[3]];
     floor.sort((p, q) => p[2] - q[2]);
     if (r.harmony >= 0.999 && r.kinds > 1 && tm > nextHeart && floor.length) { // a well-fed pool is a happy one
       const f = floor[Math.floor(Math.random() * floor.length)];
@@ -248,12 +268,25 @@
     each("goby", (a, b, p) => {
       const ph = tm * (0.25 + b * 0.2) + a * 6, x = (0.5 + Math.sin(ph) * 0.36) * W, y = sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5;
       const dart = hop(x, y), dir = turn(Math.cos(ph));
+      if (!spot.goby) spot.goby = [x, y - 12 * u];
       A.put(c, "goby", x + dir * dart * 2.5, y, u * 1.2 * near(b) * p, dir, tm, a, mood("goby"), false, 1 + dart * 0.012);
     });
     each("octopus", (a, b, p) => {
       const x = (0.16 + 0.68 * a) * W + Math.sin(tm * 0.2 + a * 6) * 30 * u, bob = Math.sin(tm * 0.9 + a * 9), y = sy + 44 * u + b * (fy - sy - 96 * u) + bob * 8;
+      if (!spot.octopus) spot.octopus = [x, y - 30 * u];
       A.put(c, "octopus", x, y - hop(x, y), u * 1.35 * p, 1, tm, a, mood("octopus"), false, 1 - Math.cos(tm * 0.9 + a * 9) * 0.05);
     });
+
+    // the hungriest kind says what it is missing
+    let wants = null;
+    for (const sp of S.SPECIES) if (sp.eats && st.counts[sp.id] && r.per[sp.id].fed < 0.999 && (!wants || r.per[sp.id].fed < r.per[wants.id].fed)) wants = sp;
+    if (wants && spot[wants.id]) {
+      const bx = spot[wants.id][0], by = spot[wants.id][1] - 16 * u + Math.sin(tm * 2.2) * 2, q = 15 * u;
+      c.fillStyle = "rgba(255,255,255,0.95)"; c.strokeStyle = "#1d566d"; c.lineWidth = 1.6;
+      c.beginPath(); c.arc(bx, by, q, 0.62 * Math.PI, 0.38 * Math.PI); c.lineTo(bx, by + q * 1.45); c.closePath(); c.fill(); c.stroke();
+      const icon = { algae: [0, 9, 0.62], barnacle: [-1, 6, 0.95], snail: [-2, 8, 0.8], crab: [0, 9, 0.62], anemone: [0, 10, 0.62], goby: [1, 0, 0.75] }[wants.eats];
+      A.put(c, wants.eats, bx + icon[0] * u, by + icon[1] * u, icon[2] * u, 1, 0.5, 0.3, 1, false);
+    }
 
     // drifting specks and bubbles
     for (let i = 0; i < 30; i++) {
@@ -414,12 +447,19 @@
     for (const sp of S.SPECIES) {
       const b = document.createElement("button"); b.type = "button"; b.className = "card";
       const ic = document.createElement("canvas"); ic.width = ic.height = 88;
-      const name = document.createElement("span"); name.className = "name";
+      const nameBox = document.createElement("span"); nameBox.className = "name";
+      const name = document.createElement("span"); nameBox.appendChild(name);
+      if (sp.eats) { // the same picture as its prey's card, so the chain reads at a glance
+        const eat = document.createElement("span"); eat.className = "eat"; const pc = document.createElement("canvas"); pc.width = pc.height = 44;
+        const pa = { algae: [22, 40, 0.95], barnacle: [18, 34, 1.5], snail: [20, 34, 1.2], crab: [22, 36, 0.95], anemone: [22, 38, 1], goby: [24, 22, 1.2] }[sp.eats];
+        A.put(pc.getContext("2d"), sp.eats, pa[0], pa[1], pa[2], 1, 0.5, 0.3, 1, false);
+        eat.append(pc, document.createTextNode("×" + sp.need)); nameBox.appendChild(eat);
+      }
       const cost = document.createElement("span"); cost.className = "cost";
       const info = document.createElement("span"); info.className = "info";
       const bar = document.createElement("span"); bar.className = "bar"; const barIn = document.createElement("i"); bar.appendChild(barIn);
       const own = document.createElement("span"); own.className = "own";
-      b.append(ic, name, cost, info, bar, own); box.appendChild(b);
+      b.append(ic, nameBox, cost, info, bar, own); box.appendChild(b);
       const c = ic.getContext("2d");
       const at = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4] }[sp.id];
       A.put(c, sp.id, at[0], at[1], at[2], 1, 0.5, 0.3, 1, false);
@@ -471,7 +511,6 @@
       fill(cd.cost, (k > 1 ? "×" + k + " " : "") + S.fmt(sum));
       cd.cost.style.setProperty("--p", (k ? 100 : Math.floor(Math.min(1, st.n / sum) * 100)) + "%");
       const bits = [t("each", S.fmt(sp.prod * S.milestoneMult(own)))];
-      if (sp.eats) bits.push(t("eats", sp.need, t(sp.eats)));
       const nm = S.nextMilestone(own); if (nm) bits.push(t("nextAt", nm));
       const fed = r.per[sp.id].fed;
       cd.info.textContent = bits.join(" · ");
