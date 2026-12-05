@@ -7,7 +7,7 @@
 
   function paint(c, fill, stroke, lw) {
     c.fillStyle = fill; c.fill();
-    if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw || 1.4; c.stroke(); }
+    if (stroke) { c.strokeStyle = stroke; c.lineWidth = (lw || 1.4) + 0.3; c.stroke(); }
   }
   function blob(c, x, y, rx, ry, fill, stroke, lw) { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, TAU); paint(c, fill, stroke, lw); }
   function grad(c, x0, y0, x1, y1, a, b) { const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; }
@@ -40,7 +40,7 @@
         c.beginPath(); c.moveTo(bx - w, 0);
         c.quadraticCurveTo(bx - w + sway * 0.2, -h * 0.55, bx + sway, -h);
         c.quadraticCurveTo(bx + w + sway * 0.5, -h * 0.5, bx + w, 0); c.closePath();
-        paint(c, k % 2 ? "#3fae5f" : "#6fd486", "#1f7a43", 1.1);
+        paint(c, k % 2 ? "#2f9a52" : "#55bd75", "#1b6b3b", 1.1);
         c.strokeStyle = "rgba(255,255,255,0.28)"; c.lineWidth = 0.9;
         c.beginPath(); c.moveTo(bx, -1); c.quadraticCurveTo(bx + sway * 0.3, -h * 0.5, bx + sway * 0.9, -h + 4); c.stroke();
       }
@@ -83,9 +83,11 @@
           c.beginPath(); c.moveTo(s * 8, -6 + j * 1.5);
           c.quadraticCurveTo(s * (14 + j), -9 + j * 2, s * (15 + j * 1.5), -1 + Math.sin(tm * 8 + j * 2 + r * 9) * 1.5); c.stroke();
         }
-        c.lineWidth = 3; c.beginPath(); c.moveTo(s * 8, -11); c.lineTo(s * 13, -16); c.stroke();
-        blob(c, s * 14, -18 + Math.sin(tm * 2 + r * 9 + s) * 0.8, 4.8, 4.4, "#ff7257", "#8f2618", 1.2);
-        c.strokeStyle = "#8f2618"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(s * 14, -18); c.lineTo(s * 17, -22); c.stroke();
+        // now and then a crab lifts one claw and waves it
+        const wave = s > 0 ? Math.max(0, Math.sin(tm * 0.6 + r * 40) - 0.8) / 0.2 : 0, cy = -18 + Math.sin(tm * 2 + r * 9 + s) * 0.8 - wave * 5, cxx = s * 14 + Math.sin(tm * 12) * wave * 2;
+        c.lineWidth = 3; c.beginPath(); c.moveTo(s * 8, -11); c.lineTo(cxx - s, cy + 2); c.stroke();
+        blob(c, cxx, cy, 4.8, 4.4, "#ff7257", "#8f2618", 1.2);
+        c.strokeStyle = "#8f2618"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(cxx, cy); c.lineTo(cxx + s * 3, cy - 4); c.stroke();
       }
       blob(c, 0, -8, 11.5, 7.5, grad(c, 0, -15, 0, -1, "#ff8366", "#dc4630"), "#8f2618", 1.4);
       blob(c, -3.5, -11.8, 4.5, 1.8, "rgba(255,255,255,0.32)");
@@ -163,7 +165,7 @@
   function put(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
     c.save(); c.translate(x, y);
     if (shadow) blob(c, 0, 1.5 * scale, 11 * scale, 2.6 * scale, "rgba(40,30,10,0.16)");
-    c.globalAlpha = 0.55 + 0.45 * mood; c.scale(scale * dir, scale);
+    c.globalAlpha = 0.72 + 0.28 * mood; c.scale(scale * dir, scale);
     const breath = STILL[id] ? 0 : Math.sin(tm * 2.4 + r * 20) * 0.035, k = stretch || 1;
     c.scale(k * (1 + breath), (1 - breath) / k);
     DRAW[id](c, tm, r, mood); c.restore();
@@ -302,7 +304,7 @@
       const x = k.x * W, rw = k.w * W, rh = k.h * H, by = fy + 6;
       blob(c, x, by + 2, rw * 1.08, 7 * u, "rgba(50,40,15,0.2)");
       lumpArc(c, x, by, rw, rh, 5 + i * 17, 0.14);
-      paint(c, grad(c, x - rw, by - rh, x + rw * 0.6, by, "#9fb0b7", "#4b5a63"), "#33414a", 2);
+      paint(c, grad(c, x - rw, by - rh, x + rw * 0.6, by, "#8ea3b0", "#3c4f5c"), "#2c3b46", 2);
       c.save(); c.clip();
       blob(c, x - rw * 0.3, by - rh * 0.72, rw * 0.5, rh * 0.26, "rgba(255,255,255,0.14)");
       blob(c, x + rw * 0.5, by - rh * 0.1, rw * 0.6, rh * 0.5, "rgba(20,30,40,0.18)");

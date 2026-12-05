@@ -25,6 +25,7 @@
       hintHungry: "{0} is only {1}% fed — add more {2}.",
       hintFull: "The pool is full. Expand it to make room.",
       hintHigh: "High tide! Tap the glowing bubbles.",
+      fold: "Shop",
       hintTap: "Tap the water for a few extra nutrients.",
       play: "Play", tagline: "Keep every mouth fed.", logo: ["Little", "Tide Pool"],
       toastMile: "{0} ×{1} — output doubled!", toastNew: "New arrival: {0}!", toastExpand: "The pool grew!",
@@ -46,6 +47,7 @@
       hintHungry: "{0}只吃到 {1}% — 多養一些{2}。",
       hintFull: "潮池滿了，擴大它才有空位。",
       hintHigh: "漲潮了！點發亮的泡泡。",
+      fold: "商店",
       hintTap: "點水面可以多拿一點養分。",
       play: "開始", tagline: "讓每一張嘴都吃飽。", logo: ["小潮池"],
       toastMile: "{0}滿 {1} 隻 — 產量翻倍！", toastNew: "新住民：{0}！", toastExpand: "潮池變大了！",
@@ -129,12 +131,34 @@
     const dayP = (st.tideT % 360) / 360, ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
     const night = ramp(0.55, 0.66, dayP) - ramp(0.9, 1, dayP);
     const dusk = Math.max(0, 1 - Math.abs(dayP - 0.56) / 0.09) + Math.max(0, 1 - Math.abs(dayP - 0.96) / 0.06);
+    // a shower passes once a day, and leaves a rainbow
+    const rain = Math.min(ramp(0.27, 0.3, dayP), 1 - ramp(0.37, 0.4, dayP)), bow = Math.min(ramp(0.39, 0.42, dayP), 1 - ramp(0.48, 0.52, dayP));
+    const turn = v => { const k = Math.max(-1, Math.min(1, v * 5)); return Math.abs(k) < 0.18 ? (k < 0 ? -0.18 : 0.18) : k; }; // turning round takes a moment
     for (const sp of S.SPECIES) {
       const n = st.counts[sp.id], was = seen[sp.id] || 0;
       if (n > was) born[sp.id] = { from: was, t: tm };
       seen[sp.id] = n;
     }
     c.drawImage(scene.sky, 0, 0, W, H);
+    if (bow > 0.01) {
+      const cols = ["255,90,90", "255,170,70", "255,235,90", "110,220,120", "90,170,255", "170,120,240"];
+      c.lineWidth = 5 * u;
+      cols.forEach((col, i) => { c.strokeStyle = `rgba(${col},${0.5 * bow})`; c.beginPath(); c.arc(W * 0.42, sy + H * 0.1, H * 0.34 - i * 5 * u, Math.PI, 0); c.stroke(); });
+    }
+    for (let k = 0; k < 3; k++) { // clouds that drift, grey when it rains
+      const x = (((tm * (0.006 + k * 0.002) + k * 0.41) % 1.4) - 0.2) * W, y = H * (0.045 + k * 0.035), q = (20 + k * 7) * u, shade = Math.round(255 - rain * 70);
+      c.fillStyle = `rgba(${shade},${shade},${Math.min(255, shade + 8)},${0.85})`;
+      for (let j = -1; j <= 1; j++) { c.beginPath(); c.ellipse(x + j * q * 0.8, y + Math.abs(j) * q * 0.2, q * 0.78, q * 0.38, 0, 0, 7); c.fill(); }
+    }
+    if (rain > 0.01) {
+      c.fillStyle = `rgba(70,90,120,${0.3 * rain})`; c.fillRect(0, 0, W, sy + 6);
+      c.strokeStyle = `rgba(225,240,255,${0.6 * rain})`; c.lineWidth = 1.3 * u; c.beginPath();
+      for (let i = 0; i < 70; i++) {
+        const x = rnd(i * 1.9 + 4) * W * 1.1, y = ((rnd(i * 5.3) + tm * (1.6 + rnd(i) * 0.8)) % 1) * (sy + 10);
+        c.moveTo(x - y * 0.12, y); c.lineTo(x - y * 0.12 - 2 * u, y + 11 * u);
+      }
+      c.stroke();
+    }
     { // far off: a little boat on the horizon, gulls overhead by day
       const bx = (((tm * 0.004 + 0.35) % 1.2) - 0.1) * W, by = H * 0.152 + Math.sin(tm * 1.2) * 1, q = 7 * u;
       c.fillStyle = "#7a4a3a"; c.beginPath(); c.moveTo(bx - q, by - q * 0.35); c.lineTo(bx + q, by - q * 0.35); c.lineTo(bx + q * 0.6, by); c.lineTo(bx - q * 0.7, by); c.closePath(); c.fill();
@@ -203,11 +227,12 @@
     const floor = [];
     const lay = (id, x, y, sc, dir, a, shadow, jumps) => floor.push([id, x, y, sc, dir, a, shadow, jumps]);
     each("algae", (a, b, p) => lay("algae", (0.06 + 0.88 * a) * W, sand(b * b * 0.75) - 4, u * near(b * b * 0.75) * 1.1 * p, 1, a, false, false));
-    each("anemone", (a, b, p) => lay("anemone", (0.08 + 0.84 * a) * W, sand(b * 0.6), u * 1.2 * near(b * 0.6) * p, 1, a, true, false));
+    // an alarmed anemone pulls itself in
+    each("anemone", (a, b, p) => { const x = (0.08 + 0.84 * a) * W, y = sand(b * 0.6); lay("anemone", x, y, u * 1.2 * near(b * 0.6) * p * (1 - hop(x, y - 10 * u) / (15 * u) * 0.4), 1, a, true, false); });
     each("starfish", (a, b, p) => lay("starfish", (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * near(b) * p, 1, a, true, true));
     each("snail", (a, b, p) => {
       const ph = tm * 0.12 + a * 6;
-      lay("snail", (0.13 + 0.74 * a) * W + Math.sin(ph) * 26 * u, sand(b), u * near(b) * p, Math.cos(ph) >= 0 ? 1 : -1, a, true, true);
+      lay("snail", (0.13 + 0.74 * a) * W + Math.sin(ph) * 26 * u, sand(b), u * near(b) * p, turn(Math.cos(ph)), a, true, true);
     });
     each("crab", (a, b, p) => {
       const ph = tm * 0.45 + a * 6;
@@ -222,12 +247,12 @@
 
     each("goby", (a, b, p) => {
       const ph = tm * (0.25 + b * 0.2) + a * 6, x = (0.5 + Math.sin(ph) * 0.36) * W, y = sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5;
-      const dart = hop(x, y), dir = Math.cos(ph) >= 0 ? 1 : -1;
+      const dart = hop(x, y), dir = turn(Math.cos(ph));
       A.put(c, "goby", x + dir * dart * 2.5, y, u * 1.2 * near(b) * p, dir, tm, a, mood("goby"), false, 1 + dart * 0.012);
     });
     each("octopus", (a, b, p) => {
       const x = (0.16 + 0.68 * a) * W + Math.sin(tm * 0.2 + a * 6) * 30 * u, bob = Math.sin(tm * 0.9 + a * 9), y = sy + 44 * u + b * (fy - sy - 96 * u) + bob * 8;
-      A.put(c, "octopus", x, y - hop(x, y), u * 1.5 * p, 1, tm, a, mood("octopus"), false, 1 - Math.cos(tm * 0.9 + a * 9) * 0.05);
+      A.put(c, "octopus", x, y - hop(x, y), u * 1.35 * p, 1, tm, a, mood("octopus"), false, 1 - Math.cos(tm * 0.9 + a * 9) * 0.05);
     });
 
     // drifting specks and bubbles
@@ -249,6 +274,14 @@
       c.strokeStyle = pass[1]; c.lineWidth = pass[2]; c.beginPath();
       for (let x = 0; x <= W + 12; x += 12) c.lineTo(x, waveY(x, tm) + pass[0]);
       c.stroke();
+    }
+    if (rain > 0.01) { // rings where the drops land
+      c.strokeStyle = `rgba(255,255,255,${0.75 * rain})`; c.lineWidth = 1.3;
+      for (let i = 0; i < 16; i++) {
+        const k = (tm * 1.4 + rnd(i * 3.3)) % 1, x = rnd(i * 7.1 + Math.floor(tm * 1.4 + rnd(i * 3.3))) * W;
+        c.beginPath(); c.ellipse(x, waveY(x, tm) + 2, (3 + k * 9) * u, (1 + k * 2.5) * u, 0, 0, 7); c.globalAlpha = 1 - k; c.stroke();
+      }
+      c.globalAlpha = 1;
     }
     // patches of foam drifting along the surface, thicker when the tide is in
     c.fillStyle = "rgba(255,255,255,0.9)";
@@ -406,6 +439,7 @@
       };
       cards[sp.id] = { b, name, cost, info, barIn, own };
     }
+    fill($("btnFold"), (document.body.classList.contains("folded") ? "▲ " : "▼ ") + t("fold"));
     fill($("btnLang"), t("lang"));
     fill($("btnMute"), muted ? "♪✕" : "♪");
     drawTitle();
@@ -514,6 +548,7 @@
     { label: t("cancel"), primary: true },
     { label: t("reset"), run() { st = S.newState(Date.now()); drifts.length = 0; refresh(); save(); } },
   ]);
+  $("btnFold").onclick = () => { document.body.classList.toggle("folded"); buildPanel(); };
   $("btnLang").onclick = () => { lang = lang === "zh" ? "en" : "zh"; buildPanel(); refresh(); save(); };
   $("btnMute").onclick = () => { muted = !muted; buildPanel(); save(); };
 
