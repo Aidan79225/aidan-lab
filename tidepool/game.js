@@ -26,6 +26,7 @@
       hintFull: "The pool is full. Expand it to make room.",
       hintHigh: "High tide! Tap the glowing bubbles.",
       hintTap: "Tap the water for a few extra nutrients.",
+      play: "Play", tagline: "Keep every mouth fed.", logo: ["Little", "Tide Pool"],
       toastMile: "{0} ×{1} — output doubled!", toastNew: "New arrival: {0}!", toastExpand: "The pool grew!",
       hintSpring: "A spring tide is ready: start over with permanent pearls.",
       h: "h", m: "m",
@@ -46,6 +47,7 @@
       hintFull: "潮池滿了，擴大它才有空位。",
       hintHigh: "漲潮了！點發亮的泡泡。",
       hintTap: "點水面可以多拿一點養分。",
+      play: "開始", tagline: "讓每一張嘴都吃飽。", logo: ["小潮池"],
       toastMile: "{0}滿 {1} 隻 — 產量翻倍！", toastNew: "新住民：{0}！", toastExpand: "潮池變大了！",
       hintSpring: "大潮準備好了：重新開始可以拿到永久的珍珠。",
       h: "小時", m: "分",
@@ -406,6 +408,7 @@
     }
     fill($("btnLang"), t("lang"));
     fill($("btnMute"), muted ? "♪✕" : "♪");
+    drawTitle();
     document.title = t("title"); document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
   }
 
@@ -459,6 +462,30 @@
     else hint = t("hintTap");
     fill($("hint"), hint);
   }
+
+  // ---------- title screen ----------
+  function drawTitle() {
+    const lines = TEXT[lang].logo, big = lines.length === 1;
+    const text = (y, size, str, extra) => `<text x="300" y="${y}" font-size="${size}" ${extra}>${str}</text>`;
+    const rows = big ? [[200, 168, lines[0]]] : [[112, 92, lines[0]], [232, 128, lines[1]]];
+    const layer = extra => rows.map(r => text(r[0], r[1], r[2], extra)).join("");
+    $("logo").innerHTML = `<svg viewBox="0 0 600 280" role="img" aria-label="${t("title")}"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.55" stop-color="#fff3a8"/><stop offset="1" stop-color="#ffc24f"/></linearGradient></defs>
+      <g text-anchor="middle" font-weight="900" stroke-linejoin="round" style="font-family:inherit">
+      <g transform="translate(0,12)">${layer('fill="#06324a" stroke="#06324a" stroke-width="26"')}</g>
+      ${layer('fill="#0e5f80" stroke="#0e5f80" stroke-width="26"')}${layer('fill="url(#lg)" stroke="#ffffff" stroke-width="5" paint-order="stroke"')}</g></svg>`;
+    fill($("btnPlay"), t("play")); fill($("tagline"), t("tagline"));
+    const mc = $("mascots"), c = mc.getContext("2d"); c.clearRect(0, 0, mc.width, mc.height);
+    A.put(c, "starfish", 76, 176, 4.2, 1, 0.5, 0.35, 1, false); A.put(c, "octopus", 236, 92, 4.6, 1, 0.5, 0.3, 1, false); A.put(c, "crab", 384, 180, 4.2, 1, 0.5, 0.3, 1, false);
+  }
+  let started = false;
+  function start() {
+    if (started) return;
+    started = true; document.body.classList.remove("intro"); beep(660, 0.15, 0.06);
+    Platform.gameplayStart();
+    if (awayPending >= 60) welcomeBack(awayPending);
+  }
+  $("btnPlay").onclick = start;
 
   // ---------- dialogs ----------
   function dialog(title, body, buttons) {
@@ -530,9 +557,7 @@
   if (window.ResizeObserver) new ResizeObserver(resize).observe(cv);
 
   load(); buildPanel(); resize(); refresh();
-  if (awayPending >= 60) welcomeBack(awayPending);
-  Platform.gameplayStart();
   requestAnimationFrame(frame);
 
-  window.__tidepool = { get st() { return st; }, save }; // for automated checks
+  window.__tidepool = { get st() { return st; }, save, start }; // for automated checks
 })();
