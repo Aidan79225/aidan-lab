@@ -39,7 +39,10 @@
       f_starfish: "Has no brain and no blood, and can regrow a lost arm.", f_octopus: "Three hearts, blue blood, and it can taste with its arms.",
       f_lobster: "Never stops growing, and about one in two million is blue.", f_eel: "Has a second set of jaws in its throat.",
       f_otter: "Keeps a favourite stone in a pocket of skin under its arm.", f_seal: "Can sleep underwater and hold its breath for half an hour.",
-      coral: "Coral", urchin: "Sea urchin", shrimp: "Cleaner shrimp", clown: "Clownfish", trigger: "Triggerfish", shark: "Reef shark",
+      coral: "Coral", urchin: "Sea urchin", shrimp: "Cleaner shrimp", clown: "Clownfish", trigger: "Triggerfish", shark: "Reef shark", lion: "Lionfish", mantis: "Mantis shrimp", ray: "Spotted ray", grouper: "Grouper", dolphin: "Dolphin", orca: "Orca",
+      f_lion: "Its striped fins are a warning: every spine carries venom.", f_mantis: "Punches as fast as a bullet, and sees colours we have no names for.",
+      f_ray: "A flat cousin of the sharks that finds buried prey by its electricity.", f_grouper: "Swallows its meal whole, and can change from female to male.",
+      f_dolphin: "Sleeps with half its brain at a time, and calls its friends by name.", f_orca: "The largest dolphin of all. Families pass their hunting tricks down the generations.",
       f_coral: "A colony of tiny animals that farm algae inside their own bodies.", f_urchin: "Walks on hundreds of tube feet and chews rock with five teeth.",
       f_shrimp: "Runs a cleaning station: fish queue up to have their teeth picked.", f_clown: "Every one is born male, and the biggest of a group becomes the female.",
       f_trigger: "Blows jets of water at urchins to flip them over.", f_shark: "A blacktip reef shark keeps to the same small patch of reef for years.",
@@ -107,7 +110,10 @@
       f_starfish: "沒有腦也沒有血，斷掉的腕還能再長回來。", f_octopus: "三顆心臟、藍色的血，還能用腕足嚐味道。",
       f_lobster: "一生都在長大，大約兩百萬隻才有一隻藍色的。", f_eel: "喉嚨裡還藏著第二副顎。",
       f_otter: "會把最喜歡的石頭收在腋下的皮囊裡。", f_seal: "能在水裡睡覺，憋氣可以超過半小時。",
-      coral: "珊瑚", urchin: "海膽", shrimp: "清潔蝦", clown: "小丑魚", trigger: "砲彈魚", shark: "黑鰭礁鯊",
+      coral: "珊瑚", urchin: "海膽", shrimp: "清潔蝦", clown: "小丑魚", trigger: "砲彈魚", shark: "黑鰭礁鯊", lion: "獅子魚", mantis: "螳螂蝦", ray: "藍斑魟", grouper: "石斑", dolphin: "海豚", orca: "虎鯨",
+      f_lion: "條紋魚鰭是警告：每一根棘刺都有毒。", f_mantis: "出拳快得像子彈，還看得見我們叫不出名字的顏色。",
+      f_ray: "鯊魚的扁平親戚，靠電感應找出埋在沙裡的獵物。", f_grouper: "一口把食物整個吞下，還能從母的變成公的。",
+      f_dolphin: "睡覺時一次只睡半邊腦，還會用名字呼喚朋友。", f_orca: "其實是最大的海豚，一家人會把獵食的技巧一代代傳下去。",
       f_coral: "是一大群小動物，在自己體內養藻類當糧食。", f_urchin: "靠幾百隻管足走路，用五顆牙啃岩石。",
       f_shrimp: "開清潔站營業，魚會排隊讓牠剔牙。", f_clown: "出生時全是公的，群體裡最大的那隻會變成母的。",
       f_trigger: "會對著海膽噴水，把牠翻過來吃。", f_shark: "黑鰭礁鯊會好幾年都守在同一小片礁區。",
@@ -191,10 +197,11 @@
 
   // ---------- pool canvas (the shapes themselves are in art.js) ----------
   const A = window.Art, rnd = A.rnd;
-  const SHOWN = { algae: 26, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8, lobster: 8, eel: 6, otter: 4, seal: 4, coral: 24, urchin: 18, shrimp: 16, clown: 14, trigger: 10, shark: 6 };
+  const SHOWN = { algae: 26, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8, lobster: 8, eel: 6, otter: 4, seal: 4, coral: 24, urchin: 18, shrimp: 16, clown: 14, trigger: 10, shark: 5, lion: 8, mantis: 8, ray: 5, grouper: 5, dolphin: 4, orca: 3 };
   const ICON_AT = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4], lobster: [46, 64, 1.75], eel: [58, 46, 1.75], otter: [46, 58, 1.5], seal: [48, 46, 1.6],
     d_carpet: [44, 56, 2.1], d_red: [44, 80, 2], d_seiryu: [44, 74, 2.3], d_wood: [46, 76, 2.1], d_brain: [44, 60, 2.3], d_stag: [44, 78, 2.2], d_fan: [44, 76, 2.3],
     d_amphora: [42, 64, 2.1], d_air: [44, 78, 1.6], d_arch: [44, 76, 1.6], d_chest: [44, 66, 2.3], d_wreck: [46, 74, 1.25],
+    lion: [46, 48, 2.1], mantis: [44, 68, 1.9], ray: [52, 46, 1.6], grouper: [46, 46, 1.75], dolphin: [44, 48, 1.3], orca: [46, 52, 1.25],
     coral: [44, 78, 2.2], urchin: [44, 66, 2.1], shrimp: [40, 70, 1.9], clown: [46, 44, 2.3], trigger: [44, 44, 2], shark: [48, 48, 1.5],
     hermit: [42, 70, 2.3], puffer: [44, 46, 2.3], turtle: [42, 48, 1.75], jelly: [44, 36, 2], seahorse: [46, 50, 2.1] };
   const icon88 = (c, id) => { const a = ICON_AT[id]; A.put(c, id, a[0], a[1], a[2], 1, 0.5, A.ICON, 1, false); };
@@ -368,6 +375,10 @@
       const ph = tm * 0.3 + a * 6;
       lay("shrimp", i, (0.15 + 0.7 * a) * W + Math.sin(ph) * 30 * u, sand(0.1 + b * 0.85), u * 1.1 * near(b) * p, turn(Math.cos(ph)), a, true, true);
     });
+    each("mantis", (a, b, p, i) => {
+      const ph = tm * 0.22 + a * 6;
+      lay("mantis", i, (0.16 + 0.68 * a) * W + Math.sin(ph) * 30 * u, sand(0.2 + b * 0.75), u * 1.25 * near(b) * p, turn(Math.cos(ph)), a, true, true);
+    });
     each("anemone", (a, b, p, i) => { const x = (0.08 + 0.84 * a) * W, y = sand(b * 0.6); lay("anemone", i, x, y, u * 1.2 * near(b * 0.6) * p * (1 - hop(x, y - 10 * u) / (15 * u) * 0.4), 1, a, true, false); });
     each("starfish", (a, b, p, i) => lay("starfish", i, (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * near(b) * p, 1, a, true, true));
     each("snail", (a, b, p, i) => {
@@ -399,9 +410,10 @@
     for (const f of floor) A.put(c, f[0], f[1], f[2] - (f[7] ? hop(f[1], f[2]) : 0), f[3], f[4], tm, f[5], mood(f[0]), f[6]);
 
     if (st.pearls > 0) A.put(c, "oyster", W * 0.66, sand(0.6), u * 1.45, 1, tm, 0.2, 1, true);
-    for (const [id, speed, reach, sc, top, room] of [["clown", 0.28, 0.34, 1.2, 40, 90], ["trigger", 0.18, 0.36, 1.45, 46, 110], ["shark", 0.14, 0.4, 1.9, 54, 130]]) each(id, (a, b, p, i) => {
+    for (const [id, speed, reach, sc, top, room] of [["ray", 0.12, 0.38, 1.4, 9000, 0], ["clown", 0.28, 0.34, 1.2, 40, 90], ["lion", 0.16, 0.3, 1.35, 60, 130], ["trigger", 0.18, 0.36, 1.45, 46, 110], ["grouper", 0.11, 0.34, 1.7, 80, 150], ["shark", 0.14, 0.4, 1.9, 54, 130], ["dolphin", 0.22, 0.42, 1.9, 34, 150], ["orca", 0.1, 0.36, 2.5, 60, 170]]) each(id, (a, b, p, i) => {
       const ph = tm * (speed + b * 0.08) + a * 6, dir = turn(Math.cos(ph));
-      const [x, y] = place(id, i, (0.5 + Math.sin(ph) * reach) * W, sy + top * u + b * Math.max(10, fy - sy - room * u) + Math.sin(tm * 0.8 + a * 9) * 5, true);
+      const low = top > 999; // the ray keeps close to the sand
+      const [x, y] = place(id, i, (0.5 + Math.sin(ph) * reach) * W, (low ? fy - (18 + b * 34) * u : sy + top * u + b * Math.max(10, fy - sy - room * u)) + Math.sin(tm * 0.8 + a * 9) * 5, true);
       if (!spot[id]) spot[id] = [x, y - 16 * u * sc];
       const dart = hop(x, y);
       A.put(c, id, x + dir * dart * 2, y, u * sc * near(b) * p * grip(id, i), dir, tm, a, mood(id), false, 1 + dart * 0.01);

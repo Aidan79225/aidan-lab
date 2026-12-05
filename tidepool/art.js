@@ -323,6 +323,93 @@
       c.save(); c.translate(4, 4); c.rotate(0.5 + Math.sin(tm * 3 + r * 9) * 0.2); c.beginPath(); c.moveTo(1, 0); c.quadraticCurveTo(-3, 8, -10, 10); c.quadraticCurveTo(-8, 3, -5, 0); c.closePath(); paint(c, "#7f97aa", "#3a4c5c", 1.2); c.restore();
       eye(c, 16, -2.6, 2.8, tm, r, mood, "#a9bdcc"); smile(c, 18.6, 2, 2.2, mood); blush(c, 13.6, 2.4, 1.6);
     },
+    lion(c, tm, r, mood) {
+      c.lineJoin = "round"; c.lineCap = "round";
+      const wag = Math.sin(tm * 5 + r * 9) * 2, fan = Math.sin(tm * 2 + r * 9) * 0.12;
+      for (const pass of [["#7a2418", 2.2], ["#fff1e0", 1]]) { c.strokeStyle = pass[0]; c.lineWidth = pass[1]; for (let i = 0; i < 9; i++) { const a = Math.PI * (1.12 + i * 0.085) + fan; c.beginPath(); c.moveTo(-6 + i * 1.8, -6); c.lineTo(-6 + i * 1.8 + Math.cos(a) * 13, -6 + Math.sin(a) * 13); c.stroke(); } }
+      c.beginPath(); c.moveTo(-10, 0); c.lineTo(-17, -6 + wag); c.quadraticCurveTo(-15, wag, -17, 6 + wag); c.closePath(); paint(c, "#ffd9c2", "#7a2418", 1.1);
+      const body = () => { c.beginPath(); c.moveTo(13, 0.5); c.bezierCurveTo(10, -8, -5, -8.4, -11, -1.6); c.lineTo(-11, 1.6); c.bezierCurveTo(-5, 8, 10, 7.4, 13, 0.5); c.closePath(); };
+      body(); c.fillStyle = "#fff1e0"; c.fill();
+      c.save(); body(); c.clip(); c.fillStyle = "#c0392b"; for (let x = -11; x < 14; x += 4.6) { c.beginPath(); c.moveTo(x, -9); c.quadraticCurveTo(x - 1.6, 0, x, 9); c.lineTo(x + 2.3, 9); c.quadraticCurveTo(x + 0.7, 0, x + 2.3, -9); c.closePath(); c.fill(); } c.restore();
+      body(); c.strokeStyle = "#7a2418"; c.lineWidth = 1.5; c.stroke();
+      for (const pass of [["#7a2418", 2.2], ["#ffb38a", 1]]) { c.strokeStyle = pass[0]; c.lineWidth = pass[1]; for (let i = 0; i < 7; i++) { const a = Math.PI * (0.2 + i * 0.1) - fan; c.beginPath(); c.moveTo(3, 3); c.lineTo(3 + Math.cos(a) * 13, 3 + Math.sin(a) * 12); c.stroke(); } } // the great fan of a fin
+      eye(c, 8.6, -1.8, 2.8, tm, r, mood, "#fff1e0"); smile(c, 11, 2.4, 1.4, mood);
+    },
+    mantis(c, tm, r, mood) {
+      c.lineCap = "round"; c.lineJoin = "round";
+      c.strokeStyle = "#c2472a"; c.lineWidth = 1.7;
+      for (let j = 0; j < 4; j++) { const x = -6 + j * 3.4, w = Math.sin(tm * 9 + j * 1.6 + r * 9) * 1.4; c.beginPath(); c.moveTo(x, -4); c.lineTo(x + w, 0); c.stroke(); }
+      const cols = ["#ffd24f", "#ff8a4a", "#e8507a"]; // the tail fan, every colour at once
+      for (let i = 0; i < 3; i++) { c.save(); c.translate(-17, -6); c.rotate(-0.6 + i * 0.6 + Math.sin(tm * 1.5 + r * 9) * 0.08); blob(c, -5, 0, 5.5, 2.3, cols[i], "#7a2a3a", 1); c.restore(); }
+      const seg = [[-14, -6, 3.6], [-10.4, -6.6, 4.3], [-6.4, -7, 4.8], [-2, -7.2, 5.2], [3, -7.4, 5.6]];
+      for (const p of seg) blob(c, p[0], p[1], p[2] + 1.2, p[2] + 1.2, "#1c5c4c");
+      seg.forEach((p, i) => blob(c, p[0], p[1], p[2], p[2], i % 2 ? "#3fb48c" : "#2e9a7c"));
+      for (const p of seg) blob(c, p[0], p[1] - p[2] * 0.45, p[2] * 0.55, p[2] * 0.3, "rgba(255,255,255,0.3)");
+      blob(c, 8, -8, 5.6, 5, grad(c, 0, -13, 0, -3, "#5ad0a8", "#2e9a7c"), "#1c5c4c", 1.4);
+      const punch = Math.max(0, Math.sin(tm * 0.9 + r * 30) - 0.9) * 10; // it throws a punch now and then
+      c.strokeStyle = "#1c5c4c"; c.lineWidth = 2.4; c.beginPath(); c.moveTo(9, -5); c.lineTo(13 + punch * 4, -3.4); c.stroke();
+      blob(c, 14.4 + punch * 5, -3.2, 3.2, 2.6, "#ff8a4a", "#a8401c", 1.1);
+      c.strokeStyle = "#ff6a8a"; c.lineWidth = 1; for (const s of [0, 1]) { c.beginPath(); c.moveTo(10, -12); c.quadraticCurveTo(15, -18 - s * 3, 20 + Math.sin(tm * 2 + s * 2) * 2, -15 - s * 5); c.stroke(); }
+      c.strokeStyle = "#1c5c4c"; c.lineWidth = 1.5; c.beginPath(); c.moveTo(6, -12.4); c.lineTo(5.6, -15); c.moveTo(10.4, -12.4); c.lineTo(11, -15); c.stroke();
+      eye(c, 5.4, -16.6, 2.9, tm, r, mood, "#b08ef2"); eye(c, 11.2, -16.6, 2.9, tm, r, mood, "#b08ef2");
+      smile(c, 9.6, -6.4, 1.7, mood); blush(c, 6, -5.4, 1.4);
+    },
+    ray(c, tm, r, mood) {
+      c.lineJoin = "round"; c.lineCap = "round";
+      const flap = Math.sin(tm * 2.6 + r * 9);
+      c.strokeStyle = "#7a5a34"; c.lineWidth = 3; c.beginPath(); c.moveTo(-12, 0); c.quadraticCurveTo(-22, 1 + flap, -32, -1 - flap * 2); c.stroke();
+      c.strokeStyle = "#d9b98a"; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-12, 0); c.quadraticCurveTo(-22, 1 + flap, -32, -1 - flap * 2); c.stroke();
+      c.beginPath(); c.moveTo(16, 0); c.quadraticCurveTo(8, -6, 0, -12 - flap * 5); c.quadraticCurveTo(-8, -6, -14, 0); c.quadraticCurveTo(-8, 5, 0, 9 + flap * 4); c.quadraticCurveTo(8, 5, 16, 0); c.closePath();
+      paint(c, grad(c, 0, -12, 0, 9, "#e9cfa0", "#c9a66e"), "#7a5a34", 1.5);
+      for (const p of [[-6, -4, 1.5], [-1, -7, 1.2], [-8, 1.6, 1.2], [-2, 3.4, 1.4], [3, -3, 1.1], [-3, -1, 1]]) blob(c, p[0], p[1], p[2], p[2], "#4aa6e0", "#2a6aa8", 0.7); // a bluespotted ray
+      blob(c, 2, -5, 4.4, 1.3, "rgba(255,255,255,0.3)");
+      eye(c, 8.4, -2.8, 2.3, tm, r, mood, "#e9cfa0"); eye(c, 8.4, 2.6, 2.3, tm, r, mood, "#e9cfa0"); smile(c, 12.6, 0, 1.4, mood); blush(c, 6, 0, 1.3);
+    },
+    grouper(c, tm, r, mood) {
+      c.lineJoin = "round"; c.lineCap = "round";
+      const wag = Math.sin(tm * 4 + r * 9) * 2;
+      c.beginPath(); c.moveTo(-14, 0); c.lineTo(-22, -7 + wag); c.quadraticCurveTo(-20, wag, -22, 7 + wag); c.closePath(); paint(c, "#a8744a", "#5a3a20", 1.3);
+      c.beginPath(); c.moveTo(-10, -8); c.quadraticCurveTo(-4, -17, 6, -9.6); c.closePath(); paint(c, "#a8744a", "#5a3a20", 1.3);
+      for (let i = 0; i < 5; i++) { c.strokeStyle = "#5a3a20"; c.lineWidth = 1; c.beginPath(); c.moveTo(-8 + i * 2.8, -9); c.lineTo(-7.4 + i * 2.6, -13.4 + Math.abs(i - 2) * 1.2); c.stroke(); }
+      c.beginPath(); c.moveTo(-4, 8); c.quadraticCurveTo(0, 14, 5, 8.4); c.closePath(); paint(c, "#a8744a", "#5a3a20", 1.2);
+      c.beginPath(); c.moveTo(18, 2); c.bezierCurveTo(16, -10, -6, -12, -15, -2); c.lineTo(-15, 2.6); c.bezierCurveTo(-6, 12, 14, 11, 18, 2); c.closePath();
+      paint(c, grad(c, 0, -11, 0, 11, "#d9a878", "#a8744a"), "#5a3a20", 1.6);
+      for (const p of [[-9, -3, 1.6], [-4, -6, 1.3], [-11, 2.4, 1.2], [-5, 1.6, 1.7], [0, -4, 1.2], [-1, 5, 1.3], [-7, 6, 1], [3, 1, 1]]) blob(c, p[0], p[1], p[2], p[2], "rgba(90,58,32,0.45)");
+      blob(c, 1, -7.6, 6, 1.6, "rgba(255,255,255,0.28)");
+      c.beginPath(); c.moveTo(18.6, 1); c.quadraticCurveTo(15, 3.4, 11, 4.6); c.quadraticCurveTo(15.6, 6.6, 18.4, 3.4); c.closePath(); paint(c, "#f0b0a0", "#5a3a20", 1); // big lips
+      c.save(); c.translate(2, 4); c.rotate(0.5 + Math.sin(tm * 6 + r * 9) * 0.25); blob(c, -3, 0, 4.2, 2.2, "#a8744a", "#5a3a20", 1); c.restore();
+      eye(c, 10.6, -3.4, 3.1, tm, r, mood, "#d9a878"); blush(c, 8, 2.6, 1.6);
+    },
+    dolphin(c, tm, r, mood) {
+      c.lineJoin = "round"; c.lineCap = "round";
+      const wag = Math.sin(tm * 4 + r * 9) * 3;
+      c.beginPath(); c.moveTo(-20, 1); c.quadraticCurveTo(-26, -3 + wag, -31, -7 + wag); c.quadraticCurveTo(-27, wag, -30, 7 + wag); c.quadraticCurveTo(-25, 4 + wag, -20, 2); c.closePath(); paint(c, "#6a9ac0", "#2f5576", 1.3);
+      c.beginPath(); c.moveTo(-5, -8); c.quadraticCurveTo(-5, -16, -11, -17.4); c.quadraticCurveTo(1, -15, 4, -8.4); c.closePath(); paint(c, "#6a9ac0", "#2f5576", 1.4);
+      const body = () => { c.beginPath(); c.moveTo(20, 1); c.quadraticCurveTo(27, 1, 28.4, 2.6); c.quadraticCurveTo(24, 5.6, 19, 5); c.bezierCurveTo(8, 9.4, -10, 7, -22, 1.6); c.lineTo(-22, -0.4); c.bezierCurveTo(-8, -10, 12, -10.6, 20, 1); c.closePath(); };
+      body(); c.fillStyle = grad(c, 0, -9, 0, 7, "#9cc4e2", "#6a9ac0"); c.fill();
+      c.save(); body(); c.clip(); c.beginPath(); c.moveTo(30, 3.6); c.bezierCurveTo(14, 4, -6, 4, -23, 1); c.lineTo(-23, 10); c.lineTo(30, 10); c.closePath(); c.fillStyle = "#f2f8fc"; c.fill(); c.restore();
+      body(); c.strokeStyle = "#2f5576"; c.lineWidth = 1.6; c.stroke();
+      blob(c, 2, -6.2, 8, 1.5, "rgba(255,255,255,0.35)");
+      c.save(); c.translate(6, 5); c.rotate(0.5 + Math.sin(tm * 3 + r * 9) * 0.2); c.beginPath(); c.moveTo(1, 0); c.quadraticCurveTo(-2, 7, -9, 9); c.quadraticCurveTo(-7, 3, -5, 0); c.closePath(); paint(c, "#6a9ac0", "#2f5576", 1.2); c.restore();
+      c.strokeStyle = "#2f5576"; c.lineWidth = 1.1; c.beginPath(); c.moveTo(27.6, 2.8); c.quadraticCurveTo(23, 3.6, 19.4, 2.4); c.stroke(); // it always seems to smile
+      eye(c, 15.4, -1.6, 2.7, tm, r, mood, "#9cc4e2"); blush(c, 13, 2.6, 1.6);
+    },
+    orca(c, tm, r, mood) {
+      c.lineJoin = "round"; c.lineCap = "round";
+      const wag = Math.sin(tm * 3.4 + r * 9) * 3;
+      c.beginPath(); c.moveTo(-21, 1); c.quadraticCurveTo(-27, -4 + wag, -33, -8 + wag); c.quadraticCurveTo(-28, wag, -32, 8 + wag); c.quadraticCurveTo(-26, 4 + wag, -21, 2.4); c.closePath(); paint(c, "#2a2f38", "#0c0e12", 1.3);
+      c.beginPath(); c.moveTo(-4, -9); c.quadraticCurveTo(-3, -22, -7, -25); c.quadraticCurveTo(3, -19, 5, -9.4); c.closePath(); paint(c, "#2a2f38", "#0c0e12", 1.4);
+      const body = () => { c.beginPath(); c.moveTo(25, 1); c.bezierCurveTo(21, -11, -8, -12, -23, -0.6); c.lineTo(-23, 2); c.bezierCurveTo(-9, 10, 19, 10.4, 25, 1); c.closePath(); };
+      body(); c.fillStyle = grad(c, 0, -11, 0, 9, "#3a404c", "#1c2026"); c.fill();
+      c.save(); body(); c.clip();
+      c.fillStyle = "#f4f8fa"; c.beginPath(); c.moveTo(27, 2.6); c.bezierCurveTo(16, 3.6, 0, 4.6, -12, 4); c.quadraticCurveTo(-17, 3.4, -20, 5); c.lineTo(-24, 12); c.lineTo(27, 12); c.closePath(); c.fill();
+      c.beginPath(); c.ellipse(11.5, -4.4, 4.4, 1.9, -0.2, 0, TAU); c.fill(); // the white patch behind the eye
+      c.fillStyle = "rgba(200,210,220,0.5)"; c.beginPath(); c.ellipse(-8, -6.4, 5, 1.6, 0.25, 0, TAU); c.fill();
+      c.restore(); body(); c.strokeStyle = "#0c0e12"; c.lineWidth = 1.6; c.stroke();
+      blob(c, 4, -8, 8, 1.5, "rgba(255,255,255,0.18)");
+      c.save(); c.translate(6, 5.6); c.rotate(0.5 + Math.sin(tm * 2.6 + r * 9) * 0.2); c.beginPath(); c.ellipse(-4, 4, 3.6, 6, 0.6, 0, TAU); paint(c, "#2a2f38", "#0c0e12", 1.2); c.restore();
+      eye(c, 17.6, -1.4, 2.5, tm, r, mood, "#3a404c"); smile(c, 21.4, 3, 1.9, mood); blush(c, 16, 3.4, 1.5);
+    },
     // ---- visitors: they are not part of the food chain, they only pass through ----
     turtle(c, tm, r, mood) {
       c.lineJoin = "round"; c.lineCap = "round";

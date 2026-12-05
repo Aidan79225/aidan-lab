@@ -22,7 +22,13 @@
     { id: "shrimp", hab: "reef", cost: 2e3, prod: 90, eats: "coral", need: 4 },
     { id: "clown", hab: "reef", cost: 3e4, prod: 800, eats: "shrimp", need: 2 },
     { id: "trigger", hab: "reef", cost: 5e5, prod: 8e3, eats: "urchin", need: 4 },
-    { id: "shark", hab: "reef", cost: 9e6, prod: 1e5, eats: "clown", need: 3 },
+    { id: "lion", hab: "reef", cost: 9e6, prod: 1e5, eats: "clown", need: 3 },
+    { id: "mantis", hab: "reef", cost: 1.6e8, prod: 1.3e6, eats: "urchin", need: 3 },
+    { id: "ray", hab: "reef", cost: 3.5e9, prod: 2e7, eats: "mantis", need: 2 },
+    { id: "grouper", hab: "reef", cost: 8e10, prod: 3.4e8, eats: "lion", need: 2 },
+    { id: "shark", hab: "reef", cost: 2e12, prod: 6e9, eats: "ray", need: 2 },
+    { id: "dolphin", hab: "reef", cost: 5e13, prod: 1.2e11, eats: "grouper", need: 3 },
+    { id: "orca", hab: "reef", cost: 1.5e15, prod: 2.6e12, eats: "shark", need: 2 },
   ];
   for (const s of SPECIES) s.hab = s.hab || "tide";
   // Each shore keeps its own nutrients, creatures, size and decorations; pearls and the book are shared.
@@ -75,7 +81,7 @@
     ["spring", 1], ["spring", 5], ["spring", 20], ["pearls", 10], ["pearls", 100], ["pearls", 1000],
     ["level", 5], ["level", 10], ["level", 14], ["level", 25], ["level", 39], ["all", 1e9], ["all", 1e12], ["all", 1e15], ["all", 1e18], ["all", 1e24], ["all", 1e30],
     ["total", 500], ["total", 800], ["mile", 400],
-    ["mile", 100], ["mile", 200], ["dex", 12], ["visit", 1], ["visit", 25], ["visit", 100], ["guests", 5], ["decor", 1], ["decor", 10], ["decor", 24], ["habs", 2], ["dex", 18],
+    ["mile", 100], ["mile", 200], ["dex", 12], ["visit", 1], ["visit", 25], ["visit", 100], ["guests", 5], ["decor", 1], ["decor", 10], ["decor", 24], ["habs", 2], ["dex", 18], ["dex", 24],
   ].map(a => ({ id: a[0] + "_" + a[1], kind: a[0], n: a[1] }));
 
   function newState(now) {
