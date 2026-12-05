@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Little Tide Pool</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stage">
+  <canvas id="pool"></canvas>
+  <div id="hud">
+    <div id="top">
+      <div id="bank"><span id="n">0</span><small id="rate"></small></div>
+      <div id="tools">
+        <button id="btnLang" type="button"></button>
+        <button id="btnMute" type="button"></button>
+        <button id="btnReset" type="button">⟲</button>
+      </div>
+    </div>
+    <div id="chips">
+      <span id="chipHarmony"></span><span id="chipTide"></span><span id="chipCap"></span><span id="chipPearls"></span>
+    </div>
+  </div>
+  <div id="hint"></div>
+</div>
+<div id="panel">
+  <div id="modes"></div>
+  <div id="cards"></div>
+  <button id="btnExpand" class="wide" type="button"></button>
+  <button id="btnSpring" class="wide spring" type="button"></button>
+</div>
+<div id="modal" hidden><div id="modalBox"><h2 id="modalTitle"></h2><p id="modalBody"></p><div id="modalBtns"></div></div></div>
+<script src="sim.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

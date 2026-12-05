@@ -1,0 +1,60 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b2a3a; color: #eaf6f7;
+  font: 15px/1.35 system-ui, -apple-system, "Segoe UI", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+body { display: flex; flex-direction: column; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; }
+
+#stage { position: relative; flex: 1 1 0; min-height: 0; }
+#pool { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#hud { position: absolute; left: 0; right: 0; top: 0; padding: 8px 10px; pointer-events: none; }
+#top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+#bank { text-shadow: 0 1px 3px rgba(0, 40, 60, .7); }
+#n { font-size: 30px; font-weight: 800; letter-spacing: .5px; }
+#rate { margin-left: 8px; font-size: 14px; opacity: .95; }
+#tools { display: flex; gap: 6px; pointer-events: auto; }
+#tools button { min-width: 38px; height: 34px; padding: 0 8px; border-radius: 9px; background: rgba(8, 40, 56, .55); font-weight: 700; }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+#chips span { padding: 2px 9px; border-radius: 99px; background: rgba(8, 40, 56, .55); font-size: 13px; white-space: nowrap; }
+#chips span:empty { display: none; }
+#chips .warn { background: rgba(190, 70, 40, .85); }
+#chips .good { background: rgba(30, 130, 90, .8); }
+#chips .high { background: rgba(230, 170, 40, .9); color: #2a1c00; font-weight: 700; }
+#hint { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); max-width: calc(100% - 16px); text-align: center;
+  pointer-events: none; font-size: 14px; padding: 3px 12px; border-radius: 99px; background: rgba(8, 40, 56, .72); }
+
+#panel { flex: 0 0 46%; overflow-y: auto; padding: 8px; background: #0e3447; border-top: 2px solid #1c5870; }
+#modes { display: flex; gap: 6px; margin-bottom: 8px; }
+#modes button { flex: 1; padding: 6px 0; border-radius: 8px; background: #164a61; font-weight: 700; }
+#modes button.on { background: #2f9bb5; }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
+.card { display: grid; grid-template-columns: 44px 1fr auto; gap: 2px 8px; align-items: center; text-align: left;
+  padding: 7px 9px; border-radius: 10px; background: #174b62; border: 2px solid transparent; min-height: 62px; }
+.card canvas { grid-row: span 2; width: 44px; height: 44px; border-radius: 8px; background: #2a7f9c; }
+.card .name { font-weight: 700; }
+.card .cost { font-weight: 800; white-space: nowrap; }
+.card .info { grid-column: 2 / 4; font-size: 12.5px; opacity: .9; }
+.card.can { border-color: #5fd3a2; background: #1b5f6f; }
+.card.cant .cost { color: #f3a08c; }
+.card.locked { opacity: .5; }
+.card .hungry { color: #ffb199; font-weight: 700; }
+.card:active.can, .wide:active { transform: scale(.98); }
+.wide { display: block; width: 100%; margin-top: 8px; padding: 11px; border-radius: 10px; background: #164a61; font-weight: 700; }
+.wide.can { background: #2f9bb5; }
+.wide.spring { background: linear-gradient(90deg, #7a5cc0, #c56aa8); }
+.wide[hidden] { display: none; }
+
+#modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(4, 20, 30, .7); z-index: 5; }
+#modal[hidden] { display: none; }
+#modalBox { width: min(360px, 88vw); padding: 18px; border-radius: 14px; background: #124256; border: 2px solid #2f9bb5; text-align: center; }
+#modalBox h2 { margin: 0 0 8px; font-size: 20px; }
+#modalBox p { margin: 0 0 14px; white-space: pre-line; }
+#modalBtns { display: flex; gap: 8px; }
+#modalBtns button { flex: 1; padding: 10px; border-radius: 9px; background: #1c5870; font-weight: 700; }
+#modalBtns button.primary { background: #2f9bb5; }
+
+@media (min-aspect-ratio: 11/10) {
+  body { flex-direction: row; }
+  #panel { flex: 0 0 min(360px, 42vw); border-top: 0; border-left: 2px solid #1c5870; }
+  #cards { grid-template-columns: 1fr; }
+}
