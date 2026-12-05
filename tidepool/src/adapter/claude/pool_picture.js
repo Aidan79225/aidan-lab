@@ -223,8 +223,11 @@ export function pictureKey(session, isCalm = false) {
     decor,
     sim.isHighTide(state),
     state.pearls > 0,
-    passing.visitor ? passing.visitor.id + passing.visitor.caught : '',
-    passing.drifts.length,
+    // with where each came in, which tells one passer from another like it
+    passing.visitor
+      ? ['id', 'caught', 'dir', 'x', 'y'].map(k => passing.visitor[k]).join('/')
+      : '',
+    passing.drifts.map(drift => drift.x).join('/'),
     state.bloom >= 1,
     session.isNight(),
   ].join('|');

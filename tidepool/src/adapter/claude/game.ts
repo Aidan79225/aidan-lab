@@ -15,10 +15,16 @@ import {isLanguage, makeTranslator} from '../../presenter/translator.js';
 import {creatureIcon, pictureKey, poolPicture} from './pool_picture.js';
 
 /**
- * What the store keeps, and what a copied save carries: the pool, the
- * language, and which sitting at the pool wrote it.
+ * What the store keeps: the pool, the language, which sitting at the pool
+ * wrote it and who was passing. A copied save carries the first two only.
  */
-type Save = {st: {last?: number} | null; lang: string; by?: string};
+type Save = {
+  st: {last?: number} | null;
+  lang: string;
+  by?: string;
+  /** Whoever was passing, for the other sessions to see the same. */
+  passing?: object;
+};
 
 /**
  * Where a save is kept. Every session keeps the one save there, so each
@@ -33,15 +39,28 @@ export type SaveStore = {
   ): Promise<{isKept: boolean; version: number}>;
 };
 
+/**
+ * A save signed within this many seconds is of a session still at the pool,
+ * which saves far more often than that.
+ */
+const JOIN_WITHIN = 60;
+
 /** How often a thing done to the pool is tried against other sessions. */
 const PLAY_TRIES = 4;
 
 /**
- * What time passing brings one sitting and no other, each with its own
- * visitors and bubbles: worth saving at once, before another's save is
- * taken up over it.
+ * What time passing brings that the other sessions should hear of at once:
+ * who came and went, and what the pool gained by it. Each session draws its
+ * own lots for these, and the first to save is the one the rest follow.
  */
-const OWN_GAINS = new Set(['driftCollected', 'achievement', 'habitatOpened']);
+const NEWS = new Set([
+  'driftSpawned',
+  'driftCollected',
+  'visitorArrived',
+  'visitorLeft',
+  'achievement',
+  'habitatOpened',
+]);
 
 /** @return A name for one sitting at the pool, unlike any other's. */
 function newSitting(): string {
@@ -107,8 +126,10 @@ export class Game {
   private version = 0;
   /** The last save taken up from the store. */
   private taken = '';
-  /** Whether time passing brought this sitting something of its own. */
-  private hasGain = false;
+  /** Whether the store has been read: until it has, nothing is saved. */
+  private hasRead = false;
+  /** Whether time passing brought something the other sessions await. */
+  private hasNews = false;
   private pictures = new Map<string, string>();
   private icons = new Map<string, string>();
 
@@ -124,9 +145,18 @@ export class Game {
     const save = kept.save as Save | null;
     this.version = kept.version;
     this.taken = stampOf(save);
+    this.hasRead = true;
     const state = restoreState(save?.st, now);
     if (!state) {
       return [];
+    }
+    if (save?.by && save.passing && secondsAway(state, now) < JOIN_WITHIN) {
+      // another session is at this pool now: sit down beside it, with
+      // whoever is passing, and let the moment since its save pass here too
+      this.session.share(state, save.passing);
+      this.setLanguage(save.lang);
+      this.lastTick = Math.min(now, save.st?.last ?? now);
+      return this.tick(now);
     }
     return this.adopt(state, save?.lang, now);
   }
@@ -137,6 +167,15 @@ export class Game {
    * @return Whether the pool was taken up afresh.
    */
   async sync(now: number): Promise<boolean> {
+    if (!this.hasRead) {
+      // the store could not be read when the session began: begin now
+      try {
+        await this.load(now);
+      } catch {
+        return false;
+      }
+      return true;
+    }
     let kept;
     try {
       kept = await this.store.read();
@@ -147,7 +186,9 @@ export class Game {
     const save = kept.save as Save | null;
     this.version = kept.version;
     const stamp = stampOf(save);
-    if (!save || save.by === this.sitting || stamp === this.taken) {
+    // a save nobody signed is from a version that never looked at the
+    // store, each session saving a pool of its own: it is not followed
+    if (!save?.by || save.by === this.sitting || stamp === this.taken) {
       return false;
     }
     const state = restoreState(save.st, now);
@@ -155,7 +196,7 @@ export class Game {
       return false;
     }
     this.taken = stamp;
-    this.session.share(state);
+    this.session.share(state, save.passing);
     this.setLanguage(save.lang);
     // the time since that save was made has still to pass here
     this.lastTick = Math.min(now, save.st?.last ?? now);
@@ -189,6 +230,10 @@ export class Game {
    *     saved since this one last looked, whose pool `sync` then takes up.
    */
   async save(now: number): Promise<boolean> {
+    if (!this.hasRead) {
+      // nothing is saved over a store that has not been read
+      return false;
+    }
     this.state.last = now;
     const written = await this.store.write(this.snapshot(), this.version);
     this.version = written.version;
@@ -202,40 +247,40 @@ export class Game {
    */
   async play(change: () => void, now: number): Promise<boolean> {
     await this.sync(now);
-    const shore = sim.habOf(this.state);
-    const passers = this.session.passers();
     change();
     for (let tries = 0; tries < PLAY_TRIES; tries++) {
       if (await this.save(now)) {
         return true;
       }
       // another session saved in that moment: do it to the pool as they left
-      // it, with whoever was passing as they were before it was first done
+      // it, to whoever is passing there
       if (await this.sync(now)) {
-        if (sim.habOf(this.state) === shore) {
-          this.session.bringBack(passers);
-        }
         change();
       }
     }
     return false;
   }
 
-  /** @return Whether the pool gained something no other session will. */
-  takeGain(): boolean {
-    const hadGain = this.hasGain;
-    this.hasGain = false;
-    return hadGain;
+  /** @return Whether something happened that the other sessions await. */
+  takeNews(): boolean {
+    const hadNews = this.hasNews;
+    this.hasNews = false;
+    return hadNews;
   }
 
   private snapshot(): Save {
-    return {st: this.state, lang: this.language, by: this.sitting};
+    return {
+      st: this.state,
+      lang: this.language,
+      by: this.sitting,
+      passing: this.session.passers(),
+    };
   }
 
   /** The save as text, to carry to the web game or another computer. */
   exportSave(now: number): string {
     this.state.last = now;
-    return encodeSave(this.snapshot());
+    return encodeSave({st: this.state, lang: this.language});
   }
 
   /** Takes up a save made here or by the web game. */
@@ -251,7 +296,7 @@ export class Game {
     this.lastTick = now;
     const notices: Notice[] = [];
     for (const event of this.session.advance(seconds)) {
-      this.hasGain ||= OWN_GAINS.has(event.type);
+      this.hasNews ||= NEWS.has(event.type);
       const text = this.describe(event);
       if (text) {
         notices.push({text});

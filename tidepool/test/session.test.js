@@ -84,6 +84,8 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.strictEqual(state.pearls, sim.pearlMax(state), 'pearls are capped');
   assert.strictEqual(state.habs.reef, true, 'the reef opens on loading');
   assert.strictEqual(decodeSave('not a save'), null);
+  const pasted = '<pasted_content id="b1">\n' + text + '\n</pasted_content>';
+  assert.strictEqual(decodeSave(pasted).note, '小潮池', 'a wrapped paste');
   assert.strictEqual(restoreState({}, 0), null);
 }
 
@@ -218,6 +220,21 @@ const fresh = () => new Session(sim.newState(0), seeded());
   sprung.springs = 1;
   session.share(sprung);
   assert.strictEqual(session.visitor, null, 'new water, nobody passing');
+  // a sitting that says who is passing is believed, timers and all
+  const other = fresh();
+  other.callVisitor('jelly');
+  other.drifts.push({x: 0.2, p: 0.5, span: 8});
+  session.share(sim.newState(0), JSON.parse(JSON.stringify(other.passers())));
+  assert.strictEqual(session.visitor.id, 'jelly');
+  assert.strictEqual(session.drifts.length, 1);
+  assert.deepStrictEqual(session.passers(), other.passers());
+  session.callVisitor('turtle');
+  const elsewhere = {...session.visitor, dir: -session.visitor.dir};
+  const here = pictureKey(session);
+  session.visitor = elsewhere;
+  assert.notStrictEqual(pictureKey(session), here, 'one turtle from another');
+  session.share(sim.newState(0), {visitor: null, drifts: []});
+  assert.ok(session.visitor === null && session.drifts.length === 0);
 }
 
 console.log('session tests passed');

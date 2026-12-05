@@ -88,6 +88,40 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     expect(saved.by).not.toBe('another');
     price = priceAfter(owned + 7);
     expect(await label()).toBe('Algae  ' + price);
+    // a visitor who came by in their session is here too, to be greeted once
+    saved.by = 'another';
+    saved.st.last += 1;
+    saved.passing = {
+      visitor: {
+        id: 'turtle',
+        a: 0.2,
+        span: 24,
+        dir: 1,
+        x: 0.5,
+        y: 0.5,
+        caught: false,
+        out: 0,
+      },
+      drifts: [],
+      driftIn: 999,
+      visitIn: 999,
+    };
+    version++;
+    await clock.advance(1100);
+    expect(await ui.find({key: 'greet'})).toBeTruthy();
+    await ui.press({key: 'greet'});
+    expect(saved.passing.visitor.caught).toBe(true);
+    expect(saved.by).not.toBe('another');
+    // a save nobody signed is of a version that shared nothing: not followed
+    delete saved.by;
+    saved.st.counts.algae = 0;
+    saved.st.last += 1;
+    version++;
+    await clock.advance(1100);
+    await ui.press({key: 'buy-algae'});
+    expect(saved.st.counts.algae).toBe(owned + 8);
+    price = priceAfter(owned + 8);
+    expect(await label()).toBe('Algae  ' + price);
     await ui.unmount();
   }
 });

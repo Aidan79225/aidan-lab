@@ -66,7 +66,19 @@ export function encodeSave(save) {
  * @return {?Object<string, *>} The save, or null when the text is not one.
  */
 export function decodeSave(text) {
-  const clean = String(text).replace(/[\s=]/g, '');
+  // a save pasted with something round it is the longest run of its letters
+  const runs = String(text)
+    .split(/[^A-Za-z0-9+/=\s]+/)
+    .map(run => run.replace(/[\s=]/g, ''))
+    .sort((a, b) => b.length - a.length);
+  return decodeRun(runs[0] || '');
+}
+
+/**
+ * @param {string} clean Nothing but the letters of a save.
+ * @return {?Object<string, *>} The save, or null when it is not one.
+ */
+function decodeRun(clean) {
   const bytes = [];
   let bits = 0;
   let held = 0;

@@ -51,8 +51,7 @@ session; `/tidepool` opens it again, `/tidepool save` prints your save and
 `/tidepool load <save>` takes one up, from here or from the web game.
 
 The pool saves itself, and every session plays the same one: what is done in
-one shows in the others within a second. Visitors and bubbles are each
-session's own.
+one shows in the others within a second, visitors and bubbles included.
 
 What differs from the web game: the pane has no canvas to touch, so everything
 is a button (tap the water, catch a bubble, greet a visitor), ornaments are set

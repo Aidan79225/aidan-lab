@@ -66,7 +66,7 @@ async function pass($: EngineInterface, playing: Game): Promise<void> {
   await playing.sync(at);
   tell($, playing.tick(at));
   const isDue = ++ticks % SAVE_EVERY_TICKS === 0;
-  if (playing.takeGain() || isDue) {
+  if (playing.takeNews() || isDue) {
     await playing.save(at);
   }
   await redraw($, playing);

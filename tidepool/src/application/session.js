@@ -35,6 +35,12 @@ const CHECK_EVERY = 0.2;
  *     achievement?: {kind: string, n: number}}} SessionEvent
  */
 
+/**
+ * Whoever is passing through a pool, and when the next are due.
+ * @typedef {{visitor: ?Object<string, *>, drifts: !Array<!Object>,
+ *     driftIn: number, visitIn: number}} Passers
+ */
+
 /** One sitting at the pool. */
 export class Session {
   /**
@@ -351,40 +357,52 @@ export class Session {
   }
 
   /**
-   * Takes the pool as another sitting at it left it. Whoever is passing
-   * stays, unless that sitting went to another shore.
+   * Takes the pool as another sitting at it left it, with whoever was
+   * passing there. A sitting that did not say who was keeps its own, unless
+   * the water is not the same water any more.
    * @param {!Object<string, *>} state
+   * @param {?Passers=} passers
    */
-  share(state) {
+  share(state, passers) {
     const isSameWater =
       sim.habOf(state) === sim.habOf(this.state) &&
       (state.springs || 0) === (this.state.springs || 0);
-    if (!isSameWater) {
-      this.adopt(state);
-      return;
-    }
     this.state = state;
+    if (!isSameWater) {
+      this.settle_();
+    }
+    if (passers) {
+      this.bringBack(passers);
+    }
   }
 
   /**
-   * @return {{visitor: ?Object<string, *>, drifts: !Array<!Object>}} Whoever
-   *     is passing as they are now, to bring back should what was done with
-   *     them have to be done over.
+   * @return {!Passers} Whoever is passing as they are now, and when the next
+   *     are due, for another sitting at the pool to see the same.
    */
   passers() {
     return {
       visitor: this.visitor && {...this.visitor},
       drifts: this.drifts.map(drift => ({...drift})),
+      driftIn: this.driftIn_,
+      visitIn: this.visitIn_,
     };
   }
 
   /**
-   * Brings back whoever was passing, as `passers` remembered them.
-   * @param {{visitor: ?Object<string, *>, drifts: !Array<!Object>}} passers
+   * Has pass whoever `passers` says, in place of whoever was.
+   * @param {!Passers} passers
    */
   bringBack(passers) {
-    this.visitor = passers.visitor && {...passers.visitor};
-    this.drifts = passers.drifts.map(drift => ({...drift}));
+    const drifts = Array.isArray(passers.drifts) ? passers.drifts : [];
+    this.visitor = passers.visitor ? {...passers.visitor} : null;
+    this.drifts = drifts.map(drift => ({...drift}));
+    if (Number.isFinite(passers.driftIn)) {
+      this.driftIn_ = passers.driftIn;
+    }
+    if (Number.isFinite(passers.visitIn)) {
+      this.visitIn_ = passers.visitIn;
+    }
   }
 
   /**
