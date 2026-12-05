@@ -1,46 +1,75 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<title>Little Tide Pool</title>
-<meta name="description" content="A calm idle game about a rock pool. Keep every creature fed and watch the food chain grow.">
-<meta name="theme-color" content="#0f4a62">
-<meta name="mobile-web-app-capable" content="yes">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232499b6'/%3E%3Cpath d='M32 8l7 16 17 2-13 11 4 17-15-9-15 9 4-17L8 26l17-2z' fill='%23ffb04a' stroke='%23b85a14' stroke-width='3' stroke-linejoin='round'/%3E%3Ccircle cx='27' cy='30' r='3' fill='%231b2228'/%3E%3Ccircle cx='37' cy='30' r='3' fill='%231b2228'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="src/adapter/web/style.css">
-</head>
-<body class="intro">
-<div id="stage">
-  <canvas id="pool"></canvas>
-  <div id="hud">
-    <div id="top">
-      <div id="bank"><span id="n">0</span><small id="rate"></small></div>
-      <div id="tools">
-        <button id="btnBook" type="button"></button>
-        <button id="btnLang" type="button"></button>
-        <button id="btnMute" type="button"></button>
-        <button id="btnReset" type="button">⟲</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, user-scalable=no"
+    />
+    <title>Little Tide Pool</title>
+    <meta
+      name="description"
+      content="A calm idle game about a rock pool. Keep every creature fed and watch the food chain grow."
+    />
+    <meta name="theme-color" content="#0f4a62" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232499b6'/%3E%3Cpath d='M32 8l7 16 17 2-13 11 4 17-15-9-15 9 4-17L8 26l17-2z' fill='%23ffb04a' stroke='%23b85a14' stroke-width='3' stroke-linejoin='round'/%3E%3Ccircle cx='27' cy='30' r='3' fill='%231b2228'/%3E%3Ccircle cx='37' cy='30' r='3' fill='%231b2228'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="src/adapter/web/style.css" />
+  </head>
+  <body class="intro">
+    <div id="stage">
+      <canvas id="pool"></canvas>
+      <div id="hud">
+        <div id="top">
+          <div id="bank"><span id="n">0</span><small id="rate"></small></div>
+          <div id="tools">
+            <button id="btnBook" type="button"></button>
+            <button id="btnLang" type="button"></button>
+            <button id="btnMute" type="button"></button>
+            <button id="btnReset" type="button">⟲</button>
+          </div>
+        </div>
+        <div id="chips">
+          <span id="chipHarmony"></span><span id="chipTide"></span
+          ><span id="chipCap"></span><span id="chipPearls"></span>
+        </div>
+      </div>
+      <div id="hint"></div>
+      <div id="toast"></div>
+    </div>
+    <div id="panel">
+      <button id="btnFold" type="button"></button>
+      <div id="habs" hidden></div>
+      <div id="modes"></div>
+      <div id="cards"></div>
+      <button id="btnExpand" class="wide" type="button"></button>
+      <button id="btnSpring" class="wide spring" type="button"></button>
+    </div>
+    <div id="title">
+      <canvas id="mascots" width="480" height="204"></canvas>
+      <div id="logo"></div>
+      <div id="tagline"></div>
+      <button id="btnPlay" type="button"></button>
+    </div>
+    <div id="modal" hidden>
+      <div id="modalBox">
+        <canvas id="modalArt" width="240" height="120" hidden></canvas>
+        <h2 id="modalTitle"></h2>
+        <p id="modalBody"></p>
+        <textarea id="modalText" hidden rows="4" spellcheck="false"></textarea>
+        <div id="modalBtns"></div>
       </div>
     </div>
-    <div id="chips">
-      <span id="chipHarmony"></span><span id="chipTide"></span><span id="chipCap"></span><span id="chipPearls"></span>
+    <div id="book" hidden>
+      <div id="bookBox">
+        <div id="bookTabs"></div>
+        <div id="bookBody"></div>
+        <button id="bookClose" type="button"></button>
+      </div>
     </div>
-  </div>
-  <div id="hint"></div>
-  <div id="toast"></div>
-</div>
-<div id="panel">
-  <button id="btnFold" type="button"></button>
-  <div id="habs" hidden></div>
-  <div id="modes"></div>
-  <div id="cards"></div>
-  <button id="btnExpand" class="wide" type="button"></button>
-  <button id="btnSpring" class="wide spring" type="button"></button>
-</div>
-<div id="title"><canvas id="mascots" width="480" height="204"></canvas><div id="logo"></div><div id="tagline"></div><button id="btnPlay" type="button"></button></div>
-<div id="modal" hidden><div id="modalBox"><canvas id="modalArt" width="240" height="120" hidden></canvas><h2 id="modalTitle"></h2><p id="modalBody"></p><textarea id="modalText" hidden rows="4" spellcheck="false"></textarea><div id="modalBtns"></div></div></div>
-<div id="book" hidden><div id="bookBox"><div id="bookTabs"></div><div id="bookBody"></div><button id="bookClose" type="button"></button></div></div>
-<script type="module" src="src/adapter/web/game.js"></script>
-</body>
+    <script type="module" src="src/adapter/web/game.js"></script>
+  </body>
 </html>

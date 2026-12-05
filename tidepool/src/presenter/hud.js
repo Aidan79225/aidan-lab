@@ -55,7 +55,10 @@ function presentCard(session, rates, t, mode, species, previous) {
   const owned = state.counts[id];
   const {count, sum} = session.quote(id, mode);
   const next = sim.nextMilestone(owned);
-  const reached = [0].concat(sim.MILESTONES).filter((m) => m <= owned).pop();
+  const reached = [0]
+    .concat(sim.MILESTONES)
+    .filter(m => m <= owned)
+    .pop();
   const each = species.prod * sim.milestoneMult(owned);
   const info = [t('each', sim.fmt(each))];
   if (next) {
@@ -92,7 +95,7 @@ function presentHint(session, t, cards, isFull, gain, isShellFull) {
   const state = session.state;
   const creatures = sim.total(state);
   const hungry = cards
-    .filter((card) => card.isHungry)
+    .filter(card => card.isHungry)
     .sort((a, b) => a.fed - b.fed)[0];
   if (creatures === 0) {
     return t('hintFirst');
@@ -126,7 +129,7 @@ function presentHint(session, t, cards, isFull, gain, isShellFull) {
  * @param {!Session} session
  * @param {function(string, ...*): string} t A translator.
  * @param {number} mode How many the shop buys at once.
- * @return {!Object} Everything the heads-up display says.
+ * @return {!Object<string, *>} Everything the heads-up display says.
  */
 export function presentHud(session, t, mode) {
   const state = session.state;
@@ -147,9 +150,7 @@ export function presentHud(session, t, mode) {
     harmony: presentHarmony(state, rates, t),
     cycle: presentCycle(state, rates, t),
     room: {text: t('cap', creatures, room), isFull},
-    pearls: pearls
-      ? t('pearls', pearls, pearls * 10, sim.pearlMax(state))
-      : '',
+    pearls: pearls ? t('pearls', pearls, pearls * 10, sim.pearlMax(state)) : '',
     cards,
     expand: {
       text:
@@ -162,7 +163,7 @@ export function presentHud(session, t, mode) {
       isReady: gain >= 1,
       text: gain >= 1 ? t(isShellFull ? 'springFull' : 'spring', gain) : '',
     },
-    canUpgrade: sim.UPGRADES.some((up) => sim.canUpgrade(state, up.id)),
+    canUpgrade: sim.UPGRADES.some(up => sim.canUpgrade(state, up.id)),
     hint: presentHint(session, t, cards, isFull, gain, isShellFull),
   };
 }

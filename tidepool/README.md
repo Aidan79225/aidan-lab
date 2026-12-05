@@ -1,0 +1,61 @@
+# Little Tide Pool 小潮池
+
+An idle game about keeping every mouth in a tide pool fed. It runs in two
+places from one codebase:
+
+- **In a browser** — `index.html`, plain HTML5 canvas, no build step.
+- **Inside Claude** — this folder is also a Claude mod: the game in a pane
+  beside the conversation, your own pool as the backdrop, sea colours and surf.
+
+Both run the same rules, the same game flow, the same words and the same
+drawings. A save copied from one loads in the other.
+
+## Layers
+
+Dependencies point inwards only: nothing in a layer knows the ones below it in
+this list.
+
+| Layer          | Folder                                    | What it holds                                                                                                                                                                                                         |
+| -------------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain         | `src/domain/`                             | The rules: species, prices, tides, pearls, visitors. Pure functions over a plain state object.                                                                                                                        |
+| Application    | `src/application/`                        | One sitting at the pool (`Session`): time passing, visitors and bubbles, buying, spring tides; and what a save is. No screen, sound or storage.                                                                       |
+| Presenter      | `src/presenter/`                          | What the player is told and shown, as plain values and as drawing calls on a 2D context: the words (`text.js`), the HUD and the book as view models, the creatures (`art.js`) and the whole pool (`pool_painter.js`). |
+| Adapter        | `src/adapter/web/`, `src/adapter/claude/` | One front end each. The web one owns the DOM, the canvas and the pointer. The Claude one owns the pane, and a 2D context that writes SVG, so the same painter draws there.                                            |
+| Infrastructure | `src/infrastructure/`                     | The outside world: `localStorage` and Web Audio for the web, Claude's store for the mod.                                                                                                                              |
+
+`hooks/register.tsx` is the mod's entry point and only wires the Claude
+adapter to Claude's events.
+
+## Run it
+
+```sh
+npm install          # only for the checks below; the game itself needs nothing
+npm start            # serves the web game at http://localhost:8765
+npm test             # the rules, the game flow, the save, the SVG picture
+npm run lint         # ESLint and Prettier
+npm run format       # fix what can be fixed
+claude plugin validate .   # the mod, as Claude will read it
+claude plugin test .       # plays the game through the pane
+```
+
+## Play it inside Claude
+
+In a Claude Code terminal session:
+
+```
+/plugin install little-tide-pool --marketplace Aidan79225/AutomaticEarnMoney
+```
+
+Answer `y` to add the marketplace and pick a scope. The pane opens with the
+session; `/tidepool` opens it again, `/tidepool save` prints your save and
+`/tidepool load <save>` takes one up, from here or from the web game.
+
+What differs from the web game: the pane has no canvas to touch, so everything
+is a button (tap the water, catch a bubble, greet a visitor), ornaments are set
+down for you instead of dragged, and the picture is a still that is repainted
+when the pool changes.
+
+## Style
+
+The code follows the Google JavaScript and TypeScript style guides. Prettier
+holds the layout (`.prettierrc.json`) and ESLint the rest (`eslint.config.js`).

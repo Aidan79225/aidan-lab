@@ -1,1 +1,20 @@
-{ "name": "little-tide-pool", "private": true, "type": "module" }
+{
+  "name": "little-tide-pool",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8765",
+    "test": "node test/sim.test.js && node test/session.test.js",
+    "lint": "eslint . && prettier --check .",
+    "format": "eslint --fix . ; prettier --write ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0",
+    "globals": "^15.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "^5.4.0",
+    "typescript-eslint": "^8.0.0"
+  }
+}

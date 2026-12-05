@@ -7,7 +7,13 @@
 import * as sim from '../domain/sim.js';
 
 /** How long each visitor takes to cross the pool, in seconds. */
-const VISIT_SECONDS = {turtle: 22, puffer: 16, hermit: 24, jelly: 18, seahorse: 12};
+const VISIT_SECONDS = {
+  turtle: 22,
+  puffer: 16,
+  hermit: 24,
+  jelly: 18,
+  seahorse: 12,
+};
 
 /** A day of the sky that visitors keep, whatever the shore, in seconds. */
 const SKY_PERIOD = 360;
@@ -25,24 +31,24 @@ const CHECK_EVERY = 0.2;
 
 /**
  * Something that happened while time passed, for whoever shows the game.
- * @typedef {{type: string, id?: string, drift?: !Object, amount?: number,
- *     achievement?: !Object}} SessionEvent
+ * @typedef {{type: string, id?: string, drift?: !Object<string, *>, amount?: number,
+ *     achievement?: {kind: string, n: number}}} SessionEvent
  */
 
 /** One sitting at the pool. */
 export class Session {
   /**
-   * @param {!Object} state A pool as the rules keep it.
+   * @param {!Object<string, *>} state A pool as the rules keep it.
    * @param {function(): number=} random A source of chance, 0 to 1.
    */
   constructor(state, random = Math.random) {
-    /** @type {!Object} */
+    /** @type {!Object<string, *>} */
     this.state = state;
     /** @private @const */
     this.random_ = random;
     /** @type {!Array<{x: number, p: number}>} Glowing bubbles on their way. */
     this.drifts = [];
-    /** @type {?Object} Whoever is passing through. */
+    /** @type {?Object<string, *>} Whoever is passing through. */
     this.visitor = null;
     /** @private */
     this.driftIn_ = FIRST_DRIFT_AFTER;
@@ -110,7 +116,7 @@ export class Session {
       drift.p += dt / DRIFT_SECONDS;
     }
     if (sim.upLevel(state, 'auto')) {
-      const ripe = this.drifts.find((drift) => drift.p > DRIFT_RIPE_AT);
+      const ripe = this.drifts.find(drift => drift.p > DRIFT_RIPE_AT);
       if (ripe) {
         events.push({
           type: 'driftCollected',
@@ -119,7 +125,7 @@ export class Session {
         });
       }
     }
-    this.drifts = this.drifts.filter((drift) => drift.p < 1);
+    this.drifts = this.drifts.filter(drift => drift.p < 1);
   }
 
   /** @private */
@@ -164,14 +170,14 @@ export class Session {
   /**
    * Brings a visitor in: the one named, or one drawn by lot.
    * @param {string=} id
-   * @return {!Object} The visitor.
+   * @return {!Object<string, *>} The visitor.
    */
   callVisitor(id) {
     if (!id) {
       const dark = this.isNight();
-      const pool = sim.VISITORS.filter((v) => !v.night || dark);
+      const pool = sim.VISITORS.filter(v => !v.night || dark);
       let lot = this.random_() * pool.reduce((sum, v) => sum + v.weight, 0);
-      id = (pool.find((v) => (lot -= v.weight) < 0) || pool[0]).id;
+      id = (pool.find(v => (lot -= v.weight) < 0) || pool[0]).id;
     }
     this.visitor = {
       id,
@@ -193,7 +199,7 @@ export class Session {
 
   /**
    * Greets the visitor.
-   * @return {?Object} What it left behind, or null with nobody to greet.
+   * @return {?Object<string, *>} What it left behind, or null with nobody to greet.
    */
   greet() {
     if (!this.canGreet()) {
@@ -210,7 +216,7 @@ export class Session {
 
   /**
    * Catches a glowing bubble.
-   * @param {!Object} drift One of `drifts`.
+   * @param {!Object<string, *>} drift One of `drifts`.
    * @return {number} What it was worth.
    */
   collectDrift(drift) {
@@ -271,7 +277,7 @@ export class Session {
     return {
       count,
       firstEver: owned === 0,
-      milestone: reached ? sim.MILESTONES.filter((m) => m <= now).pop() : null,
+      milestone: reached ? sim.MILESTONES.filter(m => m <= now).pop() : null,
     };
   }
 
@@ -333,7 +339,7 @@ export class Session {
 
   /**
    * Takes up another pool: a loaded save, or a new beginning.
-   * @param {!Object} state
+   * @param {!Object<string, *>} state
    */
   adopt(state) {
     this.state = state;

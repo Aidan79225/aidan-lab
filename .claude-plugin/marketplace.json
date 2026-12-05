@@ -1,0 +1,5 @@
+{
+  "name": "tide-pool",
+  "owner": { "name": "Aidan79225" },
+  "plugins": [{ "name": "little-tide-pool", "source": "./tidepool" }]
+}

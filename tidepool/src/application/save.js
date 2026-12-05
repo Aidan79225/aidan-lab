@@ -9,7 +9,7 @@ import * as sim from '../domain/sim.js';
  * Brings a stored pool up to date with the rules as they are now.
  * @param {*} stored Whatever came out of storage.
  * @param {number} now Milliseconds.
- * @return {?Object} A playable state, or null when it is not a save.
+ * @return {?Object<string, *>} A playable state, or null when it is not a save.
  */
 export function restoreState(stored, now) {
   if (!stored || typeof stored.n !== 'number') {
@@ -30,7 +30,7 @@ export function restoreState(stored, now) {
 }
 
 /**
- * @param {?Object} state
+ * @param {?Object<string, *>} state
  * @param {number} now Milliseconds.
  * @return {number} Seconds since the state was last saved.
  */
@@ -43,7 +43,7 @@ const BASE64 =
 
 /**
  * A save as text that survives being copied about.
- * @param {!Object} save
+ * @param {!Object<string, *>} save
  * @return {string}
  */
 export function encodeSave(save) {
@@ -63,7 +63,7 @@ export function encodeSave(save) {
 
 /**
  * @param {string} text What `encodeSave` made.
- * @return {?Object} The save, or null when the text is not one.
+ * @return {?Object<string, *>} The save, or null when the text is not one.
  */
 export function decodeSave(text) {
   const clean = String(text).replace(/[\s=]/g, '');
