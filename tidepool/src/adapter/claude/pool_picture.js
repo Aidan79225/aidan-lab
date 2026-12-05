@@ -1,11 +1,14 @@
 /**
  * @fileoverview The pool as one SVG picture, painted by the same painter the
- * web page uses, for a surface that shows markup and not a canvas.
+ * web page uses, for a surface that shows markup and not a canvas. The
+ * picture is painted once and then moves by itself: the painter says how each
+ * thing is moving, and that is written as CSS.
  */
 
 import * as sim from '../../domain/sim.js';
-import {ICON, buildScene, put} from '../../presenter/art.js';
+import {ICON, buildScene, icon88, put} from '../../presenter/art.js';
 import {SHOWN, paintPool} from '../../presenter/pool_painter.js';
+import {MOTION_STYLE, creatureMotion, sceneryMotion} from './svg_motion.js';
 import {ROOT_ATTRIBUTES, SvgContext} from './svg_context.js';
 
 /** The effects of the moment, none of which a still picture shows. */
@@ -17,41 +20,86 @@ const NOTHING_PASSING = {
   nextHeart: Infinity,
 };
 
+/** Who comes and goes; a calm picture shows none of them. */
+const NOBODY_PASSING = {visitor: null, drifts: []};
+
 /** Below this a creature looks worried, so it is a drawing of its own. */
 const CONTENT_FROM = 0.6;
 
-/** How many different rhythms the crowd bobs to. */
-const RHYTHMS = 4;
+/** The moment every kind's one drawing shows. */
+const POSE_TIME = 3;
 
-const MOTION = `<style>
-.b0,.b1,.b2,.b3{animation:bob 5s ease-in-out infinite alternate}
-.b1{animation-duration:6.5s;animation-delay:-2s}
-.b2{animation-duration:8s;animation-delay:-5s}
-.b3{animation-duration:4.2s;animation-delay:-1s}
-@keyframes bob{from{transform:translateY(-2px)}to{transform:translateY(3px)}}
-@media (prefers-reduced-motion: reduce){.b0,.b1,.b2,.b3{animation:none}}
-</style>`;
+/** The side of an icon, in the units `icon88` draws in. */
+const ICON_SIZE = 88;
 
 /**
  * Stands in for the painter's `put`: every creature of a kind is a stamp of
- * one drawing, which keeps a crowded pool a small picture.
- * @param {number} time The moment the one drawing shows.
+ * one drawing, which keeps a crowded pool a small picture, and moves as the
+ * painter says it does.
  * @return {function(...*)}
  */
-function makeStamp(time) {
-  let stamped = 0;
-  return (c, id, x, y, scale, dir, tm, seed, mood, shadow, stretch = 1) => {
+function makeStamp() {
+  return (c, id, x, y, scale, dir, tm, seed, mood, shadow, stretch, motion) => {
     const isContent = mood === undefined || mood >= CONTENT_FROM;
     const key = id + (isContent ? '' : '-sad');
     c.define(key, layer => {
-      put(layer, id, 0, 0, 1, 1, time, ICON, isContent ? 1 : 0.3, shadow);
+      put(layer, id, 0, 0, 1, 1, POSE_TIME, ICON, isContent ? 1 : 0.3, shadow);
     });
+    const long = stretch || 1;
+    const facing = dir < 0 ? -1 : 1;
+    // one that turns is drawn facing one way or the other, never mid-turn
+    const across = motion && motion.turns ? facing : dir;
+    const {around, own} = creatureMotion(motion, x, y, facing);
+    // each motion has a group of its own: the stamp itself is placed by a
+    // transform, which a turn or a lean about its foot would otherwise move
+    const groups = [around, own].filter(Boolean);
+    groups.forEach(group => c.open(group));
     c.save();
     c.translate(x, y);
-    c.scale(scale * dir * stretch, scale / stretch);
-    c.use(key, 'b' + (stamped++ % RHYTHMS));
+    c.scale(scale * across * long, scale / long);
+    c.use(key);
     c.restore();
+    groups.forEach(() => c.close());
   };
+}
+
+/**
+ * Stands in for the painter's `mark`: the scenery painted between a
+ * description and the null that ends it goes in groups that move so.
+ * @param {!SvgContext} context
+ * @return {function(?Object)}
+ */
+function makeMark(context) {
+  const opened = [];
+  return motion => {
+    if (motion) {
+      const groups = sceneryMotion(motion);
+      groups.forEach(group => context.open(group));
+      opened.push(groups.length);
+      return;
+    }
+    for (let left = opened.pop() || 0; left > 0; left--) {
+      context.close();
+    }
+  };
+}
+
+/**
+ * @param {string} frame The root's own attributes.
+ * @param {number} width The picture's width, in its own units.
+ * @param {number} height
+ * @param {!SvgContext} context What was painted.
+ * @param {string} style A style element, or nothing.
+ * @return {string} An SVG document.
+ */
+function write(frame, width, height, context, style) {
+  // the body first: writing it is what settles which shapes are shared
+  const body = context.body();
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"` +
+    ` ${frame} ${ROOT_ATTRIBUTES}>` +
+    `${style}<defs>${context.defs()}</defs>${body}</svg>`
+  );
 }
 
 /**
@@ -62,7 +110,8 @@ function makeStamp(time) {
  *     draw (1 for all the web page would), and how overgrown the scene is.
  * @return {string} An SVG document.
  */
-function paintPicture(session, {width, height, time, fill}, detail) {
+function paintPicture(session, options, detail) {
+  const {width, height, time, zoom = 1, isCalm = false} = options;
   const state = session.state;
   const context = new SvgContext();
   const layer = () => {
@@ -71,7 +120,7 @@ function paintPicture(session, {width, height, time, fill}, detail) {
   };
   const growth = Math.min(state.level, detail.growth);
   const habitat = sim.habOf(state);
-  const scene = buildScene(width, height, 1, growth, habitat, layer);
+  const scene = buildScene(width, height, 1, growth, habitat, layer, isCalm);
   // the painter rebuilds a scene that is not the pool's own; this one is
   scene.level = state.level;
   scene.hab = state.hab;
@@ -81,7 +130,7 @@ function paintPicture(session, {width, height, time, fill}, detail) {
     H: height,
     scene,
     st: state,
-    session,
+    session: isCalm ? NOBODY_PASSING : session,
     tideLevel: habitat === 'reef' ? 0.5 : sim.isHighTide(state) ? 1 : 0,
     things: [],
     seen: {...state.counts},
@@ -92,26 +141,23 @@ function paintPicture(session, {width, height, time, fill}, detail) {
     floats: [],
     moved: {},
     density: detail.density,
-    put: makeStamp(time),
+    put: makeStamp(),
+    mark: makeMark(context),
   };
   paintPool(context, view, time, sim.rates(state));
-  // the body first: writing it is what settles which shapes are shared
-  const body = context.body();
-  const frame = fill
+  const frame = isCalm
     ? 'preserveAspectRatio="xMidYMax slice"'
-    : `width="${width}" height="${height}"`;
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"` +
-    ` ${frame} ${ROOT_ATTRIBUTES}>` +
-    `${MOTION}<defs>${context.defs()}</defs>${body}</svg>`
-  );
+    : `width="${width * zoom}" height="${height * zoom}"`;
+  return write(frame, width, height, context, MOTION_STYLE);
 }
 
 /** From the whole picture down to a sketch of it. */
 const DETAILS = [
   {density: 1, growth: Infinity},
-  {density: 0.6, growth: 8},
-  {density: 0.35, growth: 2},
+  {density: 0.8, growth: 8},
+  {density: 0.6, growth: 4},
+  {density: 0.45, growth: 2},
+  {density: 0.35, growth: 0},
   {density: 0.2, growth: 0},
   {density: 0.08, growth: 0},
 ];
@@ -119,9 +165,12 @@ const DETAILS = [
 /**
  * @param {!Session} session
  * @param {{width: number, height: number, time: number, limit: number,
- *     fill: (boolean|undefined)}} options The picture's size, the moment it
- *     shows, the most characters it may run to, and whether it should fill
- *     whatever frame it is put in.
+ *     zoom: (number|undefined), isCalm: (boolean|undefined)}} options The
+ *     picture's size in its own units, the moment it shows and moves on from
+ *     (in seconds, on any clock that keeps running), the most characters it
+ *     may run to, how many pixels wide one of its units is shown where there
+ *     is room, and whether it is the calm picture: one that fills whatever
+ *     frame it is put in, plainly drawn, with nobody passing through.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */
@@ -137,11 +186,25 @@ export function poolPicture(session, options) {
 }
 
 /**
+ * @param {string} id A species, a visitor, or an ornament as `d_` and its id.
+ * @param {number} size The side of the icon, in pixels.
+ * @return {string} An SVG document: the same small portrait the web page
+ *     shows beside its name.
+ */
+export function creatureIcon(id, size) {
+  const context = new SvgContext();
+  icon88(context, id);
+  const frame = `width="${size}" height="${size}"`;
+  return write(frame, ICON_SIZE, ICON_SIZE, context, '');
+}
+
+/**
  * @param {!Session} session
+ * @param {boolean=} isCalm Whether it is the calm picture that is meant.
  * @return {string} Changes exactly when the picture would: a still picture
  *     is only painted again for a pool that looks different.
  */
-export function pictureKey(session) {
+export function pictureKey(session, isCalm = false) {
   const state = session.state;
   const rates = sim.rates(state);
   const crowd = sim
@@ -155,6 +218,7 @@ export function pictureKey(session) {
   const decor = (state.decor || [])
     .map(piece => piece.id + piece.x + piece.y)
     .join(',');
+  const passing = isCalm ? NOBODY_PASSING : session;
   return [
     sim.habOf(state),
     state.level,
@@ -162,8 +226,8 @@ export function pictureKey(session) {
     decor,
     sim.isHighTide(state),
     state.pearls > 0,
-    session.visitor ? session.visitor.id + session.visitor.caught : '',
-    session.drifts.length,
+    passing.visitor ? passing.visitor.id + passing.visitor.caught : '',
+    passing.drifts.length,
     state.bloom >= 1,
     session.isNight(),
   ].join('|');

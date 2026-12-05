@@ -2412,8 +2412,24 @@ const DECO = {
   },
 };
 
-// `layer(W, H, dpr)` answers [surface, context]: whoever shows the scene says what it is painted on.
-function buildScene(W, H, dpr, level, hab, layer) {
+/**
+ * Paints everything in the pool that never moves, once.
+ * @param {number} W The pool's width.
+ * @param {number} H Its height.
+ * @param {number} dpr Device pixels to each of those.
+ * @param {number} level How far the pool has been expanded.
+ * @param {string} hab The habitat: 'reef', or anything else for the tide pool.
+ * @param {function(number, number, number): !Array} layer `layer(W, H, dpr)`
+ *     answers [surface, context]: whoever shows the scene says what it is
+ *     painted on.
+ * @param {boolean=} plain Leaves out the fine still texture: the specks on
+ *     the sand and the rocks, the cracks in the rocks, the shadows and glints
+ *     of the pebbles, and the worm holes. For a picture seen small or blurred,
+ *     where they are many marks that nobody would miss.
+ * @return {{sky: *, under: *, fore: *, u: number, fy: number}} The three
+ *     layers, the size of one unit of drawing, and where the floor is.
+ */
+function buildScene(W, H, dpr, level, hab, layer, plain = false) {
   const fy = H * FLOOR;
   const u = Math.max(0.6, Math.min(1.7, Math.min(W, H) / 400));
 
@@ -2517,7 +2533,7 @@ function buildScene(W, H, dpr, level, hab, layer) {
   c.clip();
   c.fillStyle = 'rgba(255,255,255,0.35)';
   c.fillRect(0, fy - 4, W, 7 * u);
-  for (let i = 0; i < 170; i++) {
+  for (let i = 0; i < 170 && !plain; i++) {
     blob(
       c,
       rnd(i * 1.7) * W,
@@ -2544,7 +2560,9 @@ function buildScene(W, H, dpr, level, hab, layer) {
     const x = rnd(i * 5.3 + 1) * W;
     const y = fy + (0.15 + rnd(i * 3.9) * 0.8) * (H - fy);
     const q = (3 + rnd(i * 2.1) * 5) * u;
-    blob(c, x, y + q * 0.35, q * 1.1, q * 0.35, 'rgba(60,45,15,0.18)');
+    if (!plain) {
+      blob(c, x, y + q * 0.35, q * 1.1, q * 0.35, 'rgba(60,45,15,0.18)');
+    }
     blob(
       c,
       x,
@@ -2555,16 +2573,24 @@ function buildScene(W, H, dpr, level, hab, layer) {
       'rgba(40,50,56,0.5)',
       1,
     );
-    blob(
-      c,
-      x - q * 0.3,
-      y - q * 0.25,
-      q * 0.35,
-      q * 0.18,
-      'rgba(255,255,255,0.35)',
-    );
+    if (!plain) {
+      blob(
+        c,
+        x - q * 0.3,
+        y - q * 0.25,
+        q * 0.35,
+        q * 0.18,
+        'rgba(255,255,255,0.35)',
+      );
+    }
   }
-  for (let i = 0; i < 9; i++) {
+  if (plain) {
+    // what comes next takes up the pen as the worm casts would have left it
+    c.strokeStyle = 'rgba(150,118,62,0.6)';
+    c.lineWidth = 1.6 * u;
+    c.lineCap = 'round';
+  }
+  for (let i = 0; i < 9 && !plain; i++) {
     // worm holes with their little heaps, and a few casts
     const x = rnd(i * 6.1 + 3) * W;
     const y = fy + (0.2 + rnd(i * 2.9 + 1) * 0.75) * (H - fy);
@@ -2690,7 +2716,7 @@ function buildScene(W, H, dpr, level, hab, layer) {
       'rgba(20,35,45,0.35)',
     );
     c.fillRect(x - rw * 1.2, by - rh * 0.22, rw * 2.4, rh * 0.3);
-    for (let j = 0; j < 22; j++) {
+    for (let j = 0; j < 22 && !plain; j++) {
       blob(
         c,
         x + (rnd(j * 1.7 + i * 9) - 0.5) * rw * 2,
@@ -2701,7 +2727,7 @@ function buildScene(W, H, dpr, level, hab, layer) {
       );
     }
     c.lineCap = 'round';
-    for (let j = 0; j < 4; j++) {
+    for (let j = 0; j < 4 && !plain; j++) {
       // each crack has a lit lip beside it
       const a = Math.PI * (1.2 + rnd(i * 5 + j * 2.3) * 0.6);
       const q = 0.35 + rnd(j * 3.3 + i) * 0.4;
@@ -2717,7 +2743,7 @@ function buildScene(W, H, dpr, level, hab, layer) {
     }
     c.strokeStyle = 'rgba(30,42,50,0.6)';
     c.lineWidth = 1.5;
-    for (let j = 0; j < 4; j++) {
+    for (let j = 0; j < 4 && !plain; j++) {
       const a = Math.PI * (1.2 + rnd(i * 5 + j * 2.3) * 0.6);
       const q = 0.35 + rnd(j * 3.3 + i) * 0.4;
       const px = x + Math.cos(a) * rw * q;

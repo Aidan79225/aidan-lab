@@ -38,9 +38,30 @@ const waveYOf = (H, tideLevel, x, tm) =>
   Math.sin(x * 0.03 + tm * 1.5) * 3 +
   Math.sin(x * 0.011 - tm * 0.8) * 2;
 
+// How a thing is moving, said for a surface that cannot be painted again every frame and so has to carry the
+// motion on by itself. `put` is handed {x, y, lean, turns} for a creature; `view.mark`, given, is told the same
+// of the scenery painted between that call and the next one with null. x and y are each a swing or a sweep, lean
+// is a swing in radians about `pivot` (its own foot, for a creature), and turns says it faces the way it goes.
+const TAU = Math.PI * 2;
+// A swing goes `range` either side of its middle, round once in `period` seconds; it is at `angle` of the way
+// round now, which puts it `at` from the middle.
+const swing = (tm, speed, phase, range) => {
+  const angle = tm * speed + phase;
+  return {range, period: TAU / speed, angle, at: Math.sin(angle) * range};
+};
+// A sweep crosses `span` in `period` seconds and starts over; it is `done` of the way across now, so its ends
+// lie `from` and `to` away from where it is painted.
+const sweep = (span, period, done) => ({
+  from: -done * span,
+  to: (1 - done) * span,
+  period,
+  done,
+});
+
 // `view` holds the pool (st, session), the canvas size and scene layers, and the passing effects. `reveal` and
 // `nextHeart` are kept on it between frames. `density` thins the crowd for a picture that must stay small.
 // `put`, given, stands in for art.js's own: a surface that can stamp copies of one drawing passes it.
+// `mark`, given, hears how each piece of scenery is moving: a surface that animates by itself passes it.
 function paintPool(c, view, tm, r) {
   const {
     W,
@@ -64,6 +85,7 @@ function paintPool(c, view, tm, r) {
   } = view;
   let {reveal, nextHeart} = view;
   const put = view.put || A.put; // how one creature gets onto the picture: painted, unless the surface has a cheaper way
+  const mark = view.mark || (() => {});
   const surfaceY = () => surfaceYOf(H, tideLevel);
   const waveY = (x, t) => waveYOf(H, tideLevel, x, t);
   // A newly bought creature pops in with a little overshoot.
@@ -147,10 +169,13 @@ function paintPool(c, view, tm, r) {
   }
   for (let k = 0; k < 3; k++) {
     // clouds that drift, grey when it rains
-    const x = (((tm * (0.006 + k * 0.002) + k * 0.41) % 1.4) - 0.2) * W;
+    const pace = 0.006 + k * 0.002;
+    const way = (tm * pace + k * 0.41) % 1.4;
+    const x = (way - 0.2) * W;
     const y = H * (0.045 + k * 0.035);
     const q = (20 + k * 7) * u;
     const shade = Math.round(255 - rain * 70);
+    mark({x: sweep(1.4 * W, 1.4 / pace, way / 1.4)});
     c.fillStyle = `rgba(${shade},${shade},${Math.min(255, shade + 8)},${0.85})`;
     for (let j = -1; j <= 1; j++) {
       c.beginPath();
@@ -165,6 +190,7 @@ function paintPool(c, view, tm, r) {
       );
       c.fill();
     }
+    mark(null);
   }
   if (rain > 0.01) {
     c.fillStyle = `rgba(70,90,120,${0.3 * rain})`;
@@ -182,9 +208,11 @@ function paintPool(c, view, tm, r) {
   }
   {
     // far off: a little boat on the horizon, gulls overhead by day
-    const bx = (((tm * 0.004 + 0.35) % 1.2) - 0.1) * W;
+    const sail = (tm * 0.004 + 0.35) % 1.2;
+    const bx = (sail - 0.1) * W;
     const by = H * 0.152 + Math.sin(tm * 1.2) * 1;
     const q = 7 * u;
+    mark({x: sweep(1.2 * W, 1.2 / 0.004, sail / 1.2)});
     c.fillStyle = '#7a4a3a';
     c.beginPath();
     c.moveTo(bx - q, by - q * 0.35);
@@ -207,19 +235,25 @@ function paintPool(c, view, tm, r) {
     c.lineTo(bx - q * 0.7, by - q * 0.5);
     c.closePath();
     c.fill();
+    mark(null);
     c.strokeStyle = `rgba(60,70,90,${0.8 * (1 - night)})`;
     c.lineWidth = 1.6 * u;
     c.lineCap = 'round';
     for (let k = 0; k < 3; k++) {
-      const gx = (((tm * (0.022 + k * 0.006) + k * 0.47) % 1.4) - 0.2) * W;
-      const gy = H * (0.05 + k * 0.028) + Math.sin(tm * 0.8 + k * 2) * 5;
+      const pace = 0.022 + k * 0.006;
+      const way = (tm * pace + k * 0.47) % 1.4;
+      const soar = swing(tm, 0.8, k * 2, 5);
+      const gx = (way - 0.2) * W;
+      const gy = H * (0.05 + k * 0.028) + soar.at;
       const flap = Math.sin(tm * 7 + k * 2) * 3 * u;
       const g = (5 + k) * u;
+      mark({x: sweep(1.4 * W, 1.4 / pace, way / 1.4), y: soar});
       c.beginPath();
       c.moveTo(gx - g, gy - flap);
       c.quadraticCurveTo(gx - g * 0.4, gy - g * 0.5, gx, gy);
       c.quadraticCurveTo(gx + g * 0.4, gy - g * 0.5, gx + g, gy - flap);
       c.stroke();
+      mark(null);
     }
   }
 
@@ -238,8 +272,10 @@ function paintPool(c, view, tm, r) {
   const lean = (0.5 - (0.14 + 0.72 * Math.min(1, dayP / 0.6))) * 260 * u; // shafts lean away from the sun
   c.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 5; i++) {
-    const x = W * (0.08 + i * 0.21) + Math.sin(tm * 0.25 + i * 1.7) * 26;
+    const drift = swing(tm, 0.25, i * 1.7, 26);
+    const x = W * (0.08 + i * 0.21) + drift.at;
     const w = (34 + (i % 2) * 30) * u;
+    mark({x: drift});
     const g = c.createLinearGradient(0, sy, 0, fy);
     g.addColorStop(
       0,
@@ -254,6 +290,7 @@ function paintPool(c, view, tm, r) {
     c.lineTo(x + lean - w * 0.5, fy + 10);
     c.closePath();
     c.fill();
+    mark(null);
   }
   c.lineWidth = 2.4 * u;
   c.strokeStyle = 'rgba(255,255,215,0.11)';
@@ -330,11 +367,12 @@ function paintPool(c, view, tm, r) {
   // far away: a school of small fish, only silhouettes
   c.fillStyle = 'rgba(14,92,122,0.38)';
   for (let i = 0; i < 11; i++) {
-    const x =
-      (((tm * 0.018 + i * 0.045 + rnd(i * 2.2) * 0.05) % 1.3) - 0.15) * W;
+    const way = (tm * 0.018 + i * 0.045 + rnd(i * 2.2) * 0.05) % 1.3;
+    const x = (way - 0.15) * W;
     const y =
       sy + (fy - sy) * (0.32 + rnd(i * 3.7) * 0.16) + Math.sin(tm + i) * 4;
     const q = (4 + rnd(i) * 2.5) * u;
+    mark({x: sweep(1.3 * W, 1.3 / 0.018, way / 1.3)});
     c.beginPath();
     c.ellipse(x, y, q, q * 0.42, 0, 0, 7);
     c.fill();
@@ -344,6 +382,7 @@ function paintPool(c, view, tm, r) {
     c.lineTo(x - q * 1.6, y + q * 0.5);
     c.closePath();
     c.fill();
+    mark(null);
   }
 
   let firstBarnacle = null;
@@ -361,13 +400,17 @@ function paintPool(c, view, tm, r) {
 
   // everything on the sand is drawn back to front
   const floor = [];
-  const lay = (id, i, x, y, sc, dir, a, shadow, jumps) => {
+  const lay = (id, i, x, y, sc, dir, a, shadow, jumps, motion) => {
     if (i !== null) {
       [x, y] = place(id, i, x, y, false);
       sc *= grip(id, i);
     }
-    floor.push([id, x, y, sc, dir, a, shadow, jumps]);
+    floor.push([id, x, y, sc, dir, a, shadow, jumps, motion]);
   };
+  // what is rooted leans with the water, as its own drawing does
+  const rooted = a => ({lean: swing(tm, 1.2, a * 9, 0.05)});
+  // what walks the sand goes to and fro about its own patch
+  const walk = (speed, a, range) => swing(tm, speed, a * 6, range * u);
   each('algae', (a, b, p) =>
     lay(
       'algae',
@@ -379,6 +422,7 @@ function paintPool(c, view, tm, r) {
       a,
       false,
       false,
+      rooted(a),
     ),
   );
   // an alarmed anemone pulls itself in
@@ -407,47 +451,52 @@ function paintPool(c, view, tm, r) {
       a,
       false,
       false,
+      rooted(a),
     ),
   );
-  each('urchin', (a, b, p, i) =>
+  each('urchin', (a, b, p, i) => {
+    const go = walk(0.08, a, 12);
     lay(
       'urchin',
       i,
-      (0.08 + 0.84 * a) * W + Math.sin(tm * 0.08 + a * 6) * 12 * u,
+      (0.08 + 0.84 * a) * W + go.at,
       sand(0.15 + b * 0.8),
       u * 1.1 * near(b) * p,
       1,
       a,
       true,
       true,
-    ),
-  );
+      {x: go},
+    );
+  });
   each('shrimp', (a, b, p, i) => {
-    const ph = tm * 0.3 + a * 6;
+    const go = walk(0.3, a, 30);
     lay(
       'shrimp',
       i,
-      (0.15 + 0.7 * a) * W + Math.sin(ph) * 30 * u,
+      (0.15 + 0.7 * a) * W + go.at,
       sand(0.1 + b * 0.85),
       u * 1.1 * near(b) * p,
-      turn(Math.cos(ph)),
+      turn(Math.cos(go.angle)),
       a,
       true,
       true,
+      {x: go, turns: true},
     );
   });
   each('mantis', (a, b, p, i) => {
-    const ph = tm * 0.22 + a * 6;
+    const go = walk(0.22, a, 30);
     lay(
       'mantis',
       i,
-      (0.16 + 0.68 * a) * W + Math.sin(ph) * 30 * u,
+      (0.16 + 0.68 * a) * W + go.at,
       sand(0.2 + b * 0.75),
       u * 1.25 * near(b) * p,
-      turn(Math.cos(ph)),
+      turn(Math.cos(go.angle)),
       a,
       true,
       true,
+      {x: go, turns: true},
     );
   });
   each('anemone', (a, b, p, i) => {
@@ -463,6 +512,7 @@ function paintPool(c, view, tm, r) {
       a,
       true,
       false,
+      rooted(a),
     );
   });
   each('starfish', (a, b, p, i) =>
@@ -479,46 +529,52 @@ function paintPool(c, view, tm, r) {
     ),
   );
   each('snail', (a, b, p, i) => {
-    const ph = tm * 0.12 + a * 6;
+    const go = walk(0.12, a, 26);
     lay(
       'snail',
       i,
-      (0.13 + 0.74 * a) * W + Math.sin(ph) * 26 * u,
+      (0.13 + 0.74 * a) * W + go.at,
       sand(b),
       u * near(b) * p,
-      turn(Math.cos(ph)),
+      turn(Math.cos(go.angle)),
       a,
       true,
       true,
+      {x: go, turns: true},
     );
   });
   each('crab', (a, b, p, i) => {
-    const ph = tm * 0.45 + a * 6;
+    const go = walk(0.45, a, 34);
     lay(
       'crab',
       i,
-      (0.15 + 0.7 * a) * W + Math.sin(ph) * 34 * u,
+      (0.15 + 0.7 * a) * W + go.at,
       sand(0.1 + b * 0.85) -
-        Math.abs(Math.sin(tm * 8 + a * 9)) * 1.5 * u * Math.abs(Math.cos(ph)),
+        Math.abs(Math.sin(tm * 8 + a * 9)) *
+          1.5 *
+          u *
+          Math.abs(Math.cos(go.angle)),
       u * 1.1 * near(b) * p,
       1,
       a,
       true,
       true,
+      {x: go},
     );
   });
   each('lobster', (a, b, p, i) => {
-    const ph = tm * 0.2 + a * 6;
+    const go = walk(0.2, a, 30);
     lay(
       'lobster',
       i,
-      (0.16 + 0.68 * a) * W + Math.sin(ph) * 30 * u,
+      (0.16 + 0.68 * a) * W + go.at,
       sand(0.2 + b * 0.75),
       u * 1.25 * near(b) * p,
-      turn(Math.cos(ph)),
+      turn(Math.cos(go.angle)),
       a,
       true,
       true,
+      {x: go, turns: true},
     );
   });
   c.lineCap = 'round';
@@ -572,6 +628,8 @@ function paintPool(c, view, tm, r) {
       f[5],
       mood(f[0]),
       f[6],
+      1,
+      f[8],
     );
   }
 
@@ -589,17 +647,17 @@ function paintPool(c, view, tm, r) {
     ['orca', 0.1, 0.36, 2.5, 60, 170],
   ]) {
     each(id, (a, b, p, i) => {
-      const ph = tm * (speed + b * 0.08) + a * 6;
-      const dir = turn(Math.cos(ph));
+      const go = swing(tm, speed + b * 0.08, a * 6, reach * W);
+      const bob = swing(tm, 0.8, a * 9, 5);
+      const dir = turn(Math.cos(go.angle));
       const low = top > 999; // the ray keeps close to the sand
       const [x, y] = place(
         id,
         i,
-        (0.5 + Math.sin(ph) * reach) * W,
+        0.5 * W + go.at,
         (low
           ? fy - (18 + b * 34) * u
-          : sy + top * u + b * Math.max(10, fy - sy - room * u)) +
-          Math.sin(tm * 0.8 + a * 9) * 5,
+          : sy + top * u + b * Math.max(10, fy - sy - room * u)) + bob.at,
         true,
       );
       if (!spot[id]) {
@@ -618,17 +676,19 @@ function paintPool(c, view, tm, r) {
         mood(id),
         false,
         1 + dart * 0.01,
+        {x: go, y: bob, turns: true},
       );
     });
   }
   each('eel', (a, b, p, i) => {
-    const ph = tm * 0.2 + a * 6;
-    const dir = turn(Math.cos(ph));
+    const go = swing(tm, 0.2, a * 6, 0.34 * W);
+    const bob = swing(tm, 0.7, a * 9, 5);
+    const dir = turn(Math.cos(go.angle));
     const [x, y] = place(
       'eel',
       i,
-      (0.5 + Math.sin(ph) * 0.34) * W,
-      fy - 34 * u - b * (fy - sy) * 0.3 + Math.sin(tm * 0.7 + a * 9) * 5,
+      0.5 * W + go.at,
+      fy - 34 * u - b * (fy - sy) * 0.3 + bob.at,
       true,
     );
     if (!spot.eel) {
@@ -645,19 +705,22 @@ function paintPool(c, view, tm, r) {
       a,
       mood('eel'),
       false,
+      1,
+      {x: go, y: bob, turns: true},
     );
   });
   each('goby', (a, b, p, i) => {
-    const ph = tm * (0.25 + b * 0.2) + a * 6;
+    const go = swing(tm, 0.25 + b * 0.2, a * 6, 0.36 * W);
+    const bob = swing(tm, 1, a * 9, 5);
     const [x, y] = place(
       'goby',
       i,
-      (0.5 + Math.sin(ph) * 0.36) * W,
-      sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5,
+      0.5 * W + go.at,
+      sy + 30 * u + b * (fy - sy - 60 * u) + bob.at,
       true,
     );
     const dart = hop(x, y);
-    const dir = turn(Math.cos(ph));
+    const dir = turn(Math.cos(go.angle));
     if (!spot.goby) {
       spot.goby = [x, y - 12 * u];
     }
@@ -673,16 +736,18 @@ function paintPool(c, view, tm, r) {
       mood('goby'),
       false,
       1 + dart * 0.012,
+      {x: go, y: bob, turns: true},
     );
   });
   each('seal', (a, b, p, i) => {
-    const ph = tm * 0.13 + a * 6;
-    const dir = turn(Math.cos(ph));
+    const go = swing(tm, 0.13, a * 6, 0.38 * W);
+    const bob = swing(tm, 0.6, a * 9, 6);
+    const dir = turn(Math.cos(go.angle));
     const [x, y] = place(
       'seal',
       i,
-      (0.5 + Math.sin(ph) * 0.38) * W,
-      sy + 50 * u + b * (fy - sy - 110 * u) + Math.sin(tm * 0.6 + a * 9) * 6,
+      0.5 * W + go.at,
+      sy + 50 * u + b * (fy - sy - 110 * u) + bob.at,
       true,
     );
     if (!spot.seal) {
@@ -699,25 +764,29 @@ function paintPool(c, view, tm, r) {
       a,
       mood('seal'),
       false,
+      1,
+      {x: go, y: bob, turns: true},
     );
   });
   const otters = [];
   each('otter', (a, b, p) => {
     // they float; drawn later, on top of the surface
-    const x = (0.16 + 0.68 * a) * W + Math.sin(tm * 0.15 + a * 6) * 40 * u;
-    otters.push([x, p, a]);
+    const go = swing(tm, 0.15, a * 6, 40 * u);
+    const x = (0.16 + 0.68 * a) * W + go.at;
+    otters.push([x, p, a, go]);
     if (!spot.otter) {
       spot.otter = [x, sy - 6 * u];
     }
     things.push({key: null, id: 'otter', x, y: sy - 4 * u});
   });
   each('octopus', (a, b, p, i) => {
-    const bob = Math.sin(tm * 0.9 + a * 9);
+    const go = swing(tm, 0.2, a * 6, 30 * u);
+    const bob = swing(tm, 0.9, a * 9, 8);
     const [x, y] = place(
       'octopus',
       i,
-      (0.16 + 0.68 * a) * W + Math.sin(tm * 0.2 + a * 6) * 30 * u,
-      sy + 44 * u + b * (fy - sy - 96 * u) + bob * 8,
+      (0.16 + 0.68 * a) * W + go.at,
+      sy + 44 * u + b * (fy - sy - 96 * u) + bob.at,
       true,
     );
     if (!spot.octopus) {
@@ -734,7 +803,8 @@ function paintPool(c, view, tm, r) {
       a,
       mood('octopus'),
       false,
-      1 - Math.cos(tm * 0.9 + a * 9) * 0.05,
+      1 - Math.cos(bob.angle) * 0.05,
+      {x: go, y: bob},
     );
   });
 
@@ -861,8 +931,10 @@ function paintPool(c, view, tm, r) {
   }
   if (wants && spot[wants.id]) {
     const bx = spot[wants.id][0];
-    const by = spot[wants.id][1] - 16 * u + Math.sin(tm * 2.2) * 2;
+    const nod = swing(tm, 2.2, 0, 2);
+    const by = spot[wants.id][1] - 16 * u + nod.at;
     const q = 15 * u;
+    mark({y: nod});
     c.fillStyle = 'rgba(255,255,255,0.95)';
     c.strokeStyle = '#1d566d';
     c.lineWidth = 1.6;
@@ -877,6 +949,7 @@ function paintPool(c, view, tm, r) {
     c.scale(0.25 * u, 0.25 * u);
     A.icon88(c, wants.eats);
     c.restore();
+    mark(null);
   }
 
   if (st.bloom >= 1) {
@@ -894,6 +967,7 @@ function paintPool(c, view, tm, r) {
       const x = (0.04 + 0.92 * a) * W + Math.sin(tm + i) * 8 * u;
       const y = H - k * (H - sy);
       const tw = 0.5 + 0.5 * Math.sin(tm * 3 + i * 2);
+      mark({y: sweep(sy - H, 6 + a * 5, k)});
       A.blob(c, x, y, 7 * u, 7 * u, `rgba(255,225,130,${0.1 * tw})`);
       A.blob(
         c,
@@ -903,6 +977,7 @@ function paintPool(c, view, tm, r) {
         1.9 * u,
         `rgba(255,245,200,${0.9 * tw * Math.sin(k * Math.PI)})`,
       );
+      mark(null);
     }
     c.globalCompositeOperation = 'source-over';
   }
@@ -925,8 +1000,10 @@ function paintPool(c, view, tm, r) {
     const b = rnd(i * 1.9 + 8);
     const p = (tm / (7 + a * 6) + a) % 1;
     const q = (2 + a * 3.5) * u;
-    const x = (0.06 + 0.88 * b) * W + Math.sin(tm * 2 + a * 9) * 4;
+    const wobble = swing(tm, 2, a * 9, 4);
+    const x = (0.06 + 0.88 * b) * W + wobble.at;
     const y = fy - p * (fy - sy - 6);
+    mark({x: wobble, y: sweep(sy + 6 - fy, 7 + a * 6, p)});
     c.beginPath();
     c.arc(x, y, q, 0, 7);
     c.fillStyle = 'rgba(255,255,255,0.10)';
@@ -941,6 +1018,7 @@ function paintPool(c, view, tm, r) {
       q * 0.25,
       'rgba(255,255,255,0.8)',
     );
+    mark(null);
   }
   c.restore();
 
@@ -991,6 +1069,8 @@ function paintPool(c, view, tm, r) {
       o[2],
       mood('otter'),
       false,
+      1,
+      {x: o[3]},
     );
   }
   // patches of foam drifting along the surface, thicker when the tide is in
@@ -1032,16 +1112,17 @@ function paintPool(c, view, tm, r) {
     for (let k = 0; k < 5; k++) {
       const bx = side ? W - (4 + k * 15) * u : (4 + k * 15) * u;
       const h = H * (0.24 - k * 0.036);
-      const sway =
-        Math.sin(tm * 0.9 + k * 1.3 + side * 2) * 9 * u +
-        (side ? -1 : 1) * h * 0.18;
+      const tilt = swing(tm, 0.9, k * 1.3 + side * 2, (9 * u) / h);
+      const sway = tilt.at * h + (side ? -1 : 1) * h * 0.18;
       const w = 9 * u;
+      mark({lean: tilt, pivot: [bx, H]});
       c.beginPath();
       c.moveTo(bx - w, H + 2);
       c.quadraticCurveTo(bx - w + sway * 0.2, H - h * 0.55, bx + sway, H - h);
       c.quadraticCurveTo(bx + w + sway * 0.5, H - h * 0.5, bx + w, H + 2);
       c.closePath();
       c.fill();
+      mark(null);
     }
   }
   {
@@ -1129,11 +1210,13 @@ function paintPool(c, view, tm, r) {
 
   // things you tap, and what tapping gives back
   for (const d of session.drifts) {
-    const x = d.x * W + Math.sin(tm * 1.5 + d.x * 30) * 10;
+    const waver = swing(tm, 1.5, d.x * 30, 10);
+    const x = d.x * W + waver.at;
     const y = fy - (fy - sy - 24) * d.p;
     const q = 13 * u * (1 + Math.sin(tm * 6) * 0.07);
     d.px = x;
     d.py = y;
+    mark({x: waver});
     let g = c.createRadialGradient(x, y, q * 0.5, x, y, q * 2.4);
     g.addColorStop(0, 'rgba(255,236,140,0.55)');
     g.addColorStop(1, 'rgba(255,236,140,0)');
@@ -1156,6 +1239,7 @@ function paintPool(c, view, tm, r) {
     c.closePath();
     c.fill();
     c.restore();
+    mark(null);
   }
   for (const h of hearts) {
     c.save();

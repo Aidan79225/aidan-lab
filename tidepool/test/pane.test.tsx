@@ -38,6 +38,12 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     // one more is owned now, so the next costs more
     price = Math.ceil(price * 1.15);
     expect(await label()).toBe('Algae  ' + price);
+    // every page draws: one that did not would take the whole pane with it
+    for (const tab of ['pearls', 'decor', 'deeds', 'save', 'shop']) {
+      await ui.press({key: 'tab-' + tab});
+      expect((await ui.find({key: 'tab-' + tab}))?.text ?? '').not.toBe('');
+    }
+    expect(await label()).toBe('Algae  ' + price);
     await ui.unmount();
   }
 });

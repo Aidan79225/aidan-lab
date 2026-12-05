@@ -44,7 +44,7 @@ function tell($: EngineInterface, notices: readonly Notice[]): void {
 
 async function redraw($: EngineInterface, playing: Game): Promise<void> {
   await update($, beat, count => count + 1);
-  const look = playing.pictureKey();
+  const look = playing.backdropKey();
   if (look !== (await read($, scene))) {
     await update($, scene, () => look);
   }
@@ -137,6 +137,9 @@ export const register: Register = on => {
 
     return renderPane(playing, {
       elements,
+      now: Date.now(),
+      isGlance: e.props.placement === 'widget',
+      hasPictures: e.surface !== 'terminal',
       savedText: playing.tab === 'save' ? playing.exportSave(Date.now()) : '',
       act: change => async () => {
         playing.word = '';
@@ -159,7 +162,7 @@ export const register: Register = on => {
 
     return (
       <Svg
-        source={game.backdropPicture()}
+        source={game.backdropPicture(Date.now())}
         alt="Your tide pool: sand, rocks, weed, and everyone who lives there"
         isInteractive
       />

@@ -12,7 +12,7 @@ import {
   secondsAway,
 } from '../../application/save.js';
 import {isLanguage, makeTranslator} from '../../presenter/translator.js';
-import {pictureKey, poolPicture} from './pool_picture.js';
+import {creatureIcon, pictureKey, poolPicture} from './pool_picture.js';
 
 /** What the store keeps, and what a copied save carries. */
 type Save = {st: unknown; lang: string};
@@ -28,10 +28,28 @@ export type Notice = {text: string};
 
 type Translate = (key: string, ...values: unknown[]) => string;
 
-/** The most characters an SVG element is given. */
-const PICTURE_LIMIT = 120000;
-const PANE_SIZE = {width: 640, height: 400};
-const BACKDROP_SIZE = {width: 800, height: 500};
+/**
+ * The pool as the pane shows it: drawn 640 across and shown up to twice that
+ * wide, in as many characters as an SVG element is safely given.
+ */
+const PANE_PICTURE = {width: 640, height: 400, zoom: 2, limit: 120000};
+
+/**
+ * The pool as it lies behind the conversation: calm, and short enough that
+ * the app, which writes a backdrop out again at greater length wherever it
+ * shows it still, stays within what an SVG element may hold.
+ */
+const BACKDROP_PICTURE = {
+  width: 800,
+  height: 500,
+  isCalm: true,
+  limit: 100000,
+};
+
+/** The side of a creature's portrait beside its name, in pixels. */
+export const PORTRAIT_SIZE = 40;
+
+type Frame = typeof PANE_PICTURE | typeof BACKDROP_PICTURE;
 
 /** How many the shop buys at once, by the name the pane gives each mode. */
 export const BUY_MODES: Readonly<Record<string, number>> = {
@@ -54,6 +72,7 @@ export class Game {
   readonly t: Translate = makeTranslator(() => this.language);
   private lastTick = Date.now();
   private pictures = new Map<string, string>();
+  private icons = new Map<string, string>();
 
   constructor(private readonly store: SaveStore) {}
 
@@ -249,35 +268,45 @@ export class Game {
     this.language = this.language === 'zh' ? 'en' : 'zh';
   }
 
-  /** Names the pool's look; it changes exactly when a picture would. */
-  pictureKey(): string {
-    return pictureKey(this.session);
+  /**
+   * Names the look of the pool behind the conversation; it changes exactly
+   * when that picture would.
+   */
+  backdropKey(): string {
+    return pictureKey(this.session, true);
   }
 
-  /** The pool as the pane shows it. */
-  panePicture(): string {
-    return this.picture('pane', {...PANE_SIZE, fill: false});
+  /** The pool as the pane shows it, moving on from `now`. */
+  panePicture(now: number): string {
+    return this.picture('pane', PANE_PICTURE, now);
   }
 
-  /** The pool as it lies behind the conversation. */
-  backdropPicture(): string {
-    return this.picture('backdrop', {...BACKDROP_SIZE, fill: true});
+  /** The pool as it lies behind the conversation, moving on from `now`. */
+  backdropPicture(now: number): string {
+    return this.picture('backdrop', BACKDROP_PICTURE, now);
   }
 
-  private picture(
-    use: string,
-    frame: {width: number; height: number; fill: boolean},
-  ): string {
-    const key = use + this.pictureKey();
+  /** A creature's small portrait, as the web page's shop shows it. */
+  icon(id: string): string {
+    const kept = this.icons.get(id);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const made: string = creatureIcon(id, PORTRAIT_SIZE);
+    this.icons.set(id, made);
+    return made;
+  }
+
+  // A picture is kept until the pool looks different: it moves by itself,
+  // and one painted again would start every motion over.
+  private picture(use: string, frame: Frame, now: number): string {
+    const isCalm = 'isCalm' in frame;
+    const key = use + pictureKey(this.session, isCalm);
     const kept = this.pictures.get(key);
     if (kept !== undefined) {
       return kept;
     }
-    const made = poolPicture(this.session, {
-      ...frame,
-      time: 3,
-      limit: PICTURE_LIMIT,
-    });
+    const made = poolPicture(this.session, {...frame, time: now / 1000});
     // one picture for each use is all that is worth keeping
     for (const old of this.pictures.keys()) {
       if (old.startsWith(use)) {

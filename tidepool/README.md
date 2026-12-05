@@ -52,8 +52,10 @@ session; `/tidepool` opens it again, `/tidepool save` prints your save and
 
 What differs from the web game: the pane has no canvas to touch, so everything
 is a button (tap the water, catch a bubble, greet a visitor), ornaments are set
-down for you instead of dragged, and the picture is a still that is repainted
-when the pool changes.
+down for you instead of dragged, and the picture is painted afresh only when
+the pool looks different. In between it moves by itself: the painter says how
+each creature, cloud and bubble is moving, and the picture carries that on in
+CSS from the moment it was painted.
 
 ## Style
 

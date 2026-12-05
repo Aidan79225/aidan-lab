@@ -2,7 +2,12 @@
 // The game flow, the save and what the screens are told, without a screen.
 import assert from 'assert';
 
-import {poolPicture} from '../src/adapter/claude/pool_picture.js';
+import {
+  creatureIcon,
+  pictureKey,
+  poolPicture,
+} from '../src/adapter/claude/pool_picture.js';
+import {creatureMotion} from '../src/adapter/claude/svg_motion.js';
 import {decodeSave, encodeSave, restoreState} from '../src/application/save.js';
 import {Session} from '../src/application/session.js';
 import * as sim from '../src/domain/sim.js';
@@ -118,6 +123,75 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(picture.length <= options.limit, 'fits: ' + picture.length);
   assert.ok(picture.includes('id="seal"'), 'each kind is drawn once');
   assert.ok(!/NaN|undefined/.test(picture));
+}
+
+// the picture moves by itself, and a calm one leaves out whoever is passing
+{
+  const session = fresh();
+  Object.assign(session.state.counts, {algae: 9, crab: 4, goby: 5, octopus: 2});
+  session.callVisitor('turtle');
+  const count = (text, part) => text.split(part).length - 1;
+  const pane = poolPicture(session, {
+    width: 640,
+    height: 400,
+    zoom: 2,
+    time: 1.7e9,
+    limit: 120000,
+  });
+  assert.ok(pane.includes('width="1280" height="800"'), 'shown up to twice');
+  assert.ok(/class="[fg]"/.test(pane), 'a fish turns as it swims');
+  assert.ok(pane.includes('class="w"'), 'clouds and bubbles pass');
+  assert.ok(pane.includes('class="l"'), 'what is rooted leans');
+  assert.ok(pane.includes('id="turtle"'), 'the visitor is in the pane');
+  assert.strictEqual(count(pane, '<g'), count(pane, '</g>'), 'groups close');
+  // a stamp is placed by its transform, which a pivot of its own would move
+  assert.ok(
+    !/<use[^>]*transform-origin/.test(pane),
+    'a group does the turning',
+  );
+  assert.ok(!/NaN|undefined|Infinity/.test(pane));
+
+  const calm = {width: 800, height: 500, isCalm: true, time: 9, limit: 80000};
+  const backdrop = poolPicture(session, calm);
+  assert.ok(backdrop.includes('preserveAspectRatio="xMidYMax slice"'));
+  assert.ok(!backdrop.includes('id="turtle"'), 'nobody passes through it');
+  assert.ok(backdrop.length < pane.length, 'and it is drawn plainly');
+  assert.notStrictEqual(pictureKey(session), pictureKey(session, true));
+  session.visitor = null;
+  assert.strictEqual(pictureKey(session), pictureKey(session, true));
+
+  const icon = creatureIcon('goby', 40);
+  assert.ok(icon.startsWith('<svg') && icon.includes('width="40"'));
+}
+
+// motion is written so that it carries on from where the thing was painted
+{
+  const read = (text, name) =>
+    parseFloat(new RegExp('--' + name + ':(-?[0-9.]+)').exec(text)[1]);
+  for (const angle of [0.3, 2, 4.4, -7.1, 123.4]) {
+    const swing = {range: 100, period: 20, angle, at: Math.sin(angle) * 100};
+    const {own} = creatureMotion({x: swing, turns: true}, 320, 200, 1);
+    const [from, to, half, start, round] = ['a', 'b', 'p', 'd', 'q'].map(name =>
+      read(own, name),
+    );
+    assert.strictEqual(round, half * 2, 'it turns once each way');
+    // where the swing has got to, that long after setting out from one end
+    const eased = (1 - Math.cos((Math.PI * -start) / half)) / 2;
+    const here = from + (to - from) * eased;
+    assert.ok(Math.abs(here) < 4, 'starts where it was painted: ' + here);
+    const goingOut = Math.floor(-start / half) % 2 === 0;
+    assert.strictEqual(goingOut, Math.cos(angle) > 0, 'and heading its way');
+  }
+  const sweep = {from: -30, to: 70, period: 50, done: 0.3};
+  const lean = {range: 0.05, period: 5, angle: 1, at: Math.sin(1) * 0.05};
+  const rooted = creatureMotion({lean}, 9, 9, 1).own;
+  assert.ok(rooted.includes('--a:-2.9deg;--b:2.9deg'), 'leans about upright');
+  const {around} = creatureMotion({y: sweep}, 0, 0, 1);
+  assert.ok(around.includes('--d:-15s') && around.includes('--b:0 70px'));
+  assert.deepStrictEqual(creatureMotion(undefined, 0, 0, 1), {
+    around: '',
+    own: '',
+  });
 }
 
 console.log('session tests passed');

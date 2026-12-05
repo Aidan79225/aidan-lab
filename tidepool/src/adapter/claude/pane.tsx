@@ -1,6 +1,7 @@
 /**
- * @fileoverview The game as a pane beside the conversation: the counters,
- * the pool, and a page of buttons for each thing the player can do.
+ * @fileoverview The game as a pane beside the conversation: the pool itself
+ * on top, the counters and what can be done in it underneath, then a page of
+ * buttons for everything else.
  */
 
 import type {RenderElement} from 'claude-code';
@@ -12,7 +13,7 @@ import {
   presentPearls,
 } from '../../presenter/book.js';
 import {presentHud} from '../../presenter/hud.js';
-import {BUY_MODES, type Game, type Tab} from './game.js';
+import {BUY_MODES, PORTRAIT_SIZE, type Game, type Tab} from './game.js';
 
 /** What the pane asks of whoever hosts it. */
 export type PaneHost = {
@@ -22,6 +23,12 @@ export type PaneHost = {
   act(change: () => void): () => Promise<void>;
   /** The save as text, shown on the save page. */
   savedText: string;
+  /** The moment of this drawing; a new picture moves on from it. */
+  now: number;
+  /** Whether the pane is in its small seat, where only a glance fits. */
+  isGlance: boolean;
+  /** Whether the surface shows pictures; a terminal does not. */
+  hasPictures: boolean;
 };
 
 const TABS: readonly Tab[] = ['shop', 'pearls', 'decor', 'deeds', 'save'];
@@ -35,23 +42,24 @@ const TAB_TEXT: Record<Tab, string> = {
 
 /** The whole pane. */
 export function renderPane(game: Game, host: PaneHost): RenderElement {
-  const {Box, Text, Button, Svg} = host.elements;
+  const {Box, Text, Button} = host.elements;
   const t = game.t;
   const hud = presentHud(game.session, t, BUY_MODES[game.mode] ?? 1);
   const state = game.state;
-  const chips = [hud.cycle.text, hud.harmony.text, hud.room.text, hud.pearls]
-    .filter(Boolean)
-    .join('  ·  ');
+  if (host.isGlance) {
+    return (
+      <Box flexDirection="column" gap="xs">
+        {renderPool(game, host)}
+        {renderCount(host, hud)}
+      </Box>
+    );
+  }
 
   return (
     <Box flexDirection="column" gap="sm" padding="sm">
+      {renderPool(game, host)}
       <Box flexDirection="row" gap="md" alignItems="center">
-        <Text size="title" weight="bold" tabular>
-          {hud.nutrients}
-        </Text>
-        <Text color="success" tabular>
-          {hud.rate}
-        </Text>
+        {renderCount(host, hud)}
         <Box flexGrow={1} />
         <Button
           key="lang"
@@ -60,10 +68,7 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
           onPress={host.act(() => game.toggleLanguage())}
         />
       </Box>
-      <Text size="footnote" dimColor>
-        {chips}
-      </Text>
-      <Svg source={game.panePicture()} alt={t('title')} isInteractive />
+      {renderMeters(host, hud)}
       <Box flexDirection="row" gap="sm" flexWrap="wrap">
         <Button
           key="tap"
@@ -110,12 +115,93 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
   );
 }
 
-function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
-  const {Box, Text, Button} = host.elements;
-  const t = game.t;
+/**
+ * The pool, as wide as the pane. It is an image and not a frame: an image
+ * fits itself to the room there is, and still moves.
+ */
+function renderPool(game: Game, host: PaneHost): RenderElement | null {
+  const {Svg} = host.elements;
+  if (!host.hasPictures) {
+    return null;
+  }
+
+  return <Svg source={game.panePicture(host.now)} alt={game.t('title')} />;
+}
+
+/** What the pool has made, and how fast it is making more. */
+function renderCount(host: PaneHost, hud: any): RenderElement {
+  const {Box, Text} = host.elements;
+
+  return (
+    <Box flexDirection="row" gap="md" alignItems="center">
+      <Text size="title" weight="bold" tabular>
+        {hud.nutrients}
+      </Text>
+      <Text color="success" tabular>
+        {hud.rate}
+      </Text>
+    </Box>
+  );
+}
+
+/** The tide coming round and the bloom filling, as bars. */
+function renderMeters(host: PaneHost, hud: any): RenderElement {
+  const {Box, Text, Progress} = host.elements;
+  const rest = [hud.room.text, hud.pearls].filter(Boolean).join('  ·  ');
 
   return (
     <Box flexDirection="column" gap="xs">
+      <Progress label={hud.cycle.text} value={hud.cycle.progress} max={100} />
+      {hud.harmony.text && hud.harmony.tone === 'warn' && (
+        <Text size="footnote" color="warning">
+          {hud.harmony.text}
+        </Text>
+      )}
+      {hud.harmony.text && hud.harmony.tone !== 'warn' && (
+        <Progress
+          label={hud.harmony.text}
+          value={hud.harmony.progress}
+          max={100}
+          color="success"
+        />
+      )}
+      <Text size="footnote" dimColor>
+        {rest}
+      </Text>
+    </Box>
+  );
+}
+
+/** A small portrait to stand beside a row, where pictures can be shown. */
+function renderPortrait(
+  game: Game,
+  host: PaneHost,
+  id: string,
+  name: string,
+): RenderElement | null {
+  const {Svg} = host.elements;
+  if (!host.hasPictures) {
+    return null;
+  }
+
+  return (
+    <Svg
+      source={game.icon(id)}
+      alt={name}
+      width={PORTRAIT_SIZE}
+      height={PORTRAIT_SIZE}
+    />
+  );
+}
+
+function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
+  const {Box, Text, Button} = host.elements;
+  const t = game.t;
+  // of the kinds still unknown, only the next one is worth a line
+  const nextUnknown = hud.cards.find((card: any) => card.isLocked);
+
+  return (
+    <Box flexDirection="column" gap="sm">
       <Box flexDirection="row" gap="xs">
         {Object.keys(BUY_MODES).map(mode => (
           <Button
@@ -128,47 +214,57 @@ function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
           />
         ))}
       </Box>
-      {hud.cards.map((card: any) =>
-        card.isLocked ? (
-          <Text dimColor>??? — {card.info}</Text>
-        ) : (
+      {hud.cards
+        .filter((card: any) => !card.isLocked)
+        .map((card: any) => (
           <Box flexDirection="row" gap="sm" alignItems="center">
-            <Button
-              key={'buy-' + card.id}
-              label={`${card.name}  ${card.cost}`}
-              variant={card.canBuy ? 'primary' : 'secondary'}
-              dimColor={!card.canBuy}
-              onPress={host.act(() => game.buy(card.id))}
-            />
-            <Text tabular weight="bold">
-              {card.owned ? String(card.owned) : ''}
-            </Text>
-            <Text size="footnote" dimColor>
-              {card.info}
-              {card.eaten ? ' · ' + card.eaten.text : ''}
-            </Text>
-            {card.hunger && (
-              <Text size="footnote" color="warning">
-                {card.hunger}
+            {renderPortrait(game, host, card.id, card.name)}
+            <Box flexDirection="column" flexGrow={1}>
+              <Box flexDirection="row" gap="sm" alignItems="center">
+                <Button
+                  key={'buy-' + card.id}
+                  label={`${card.name}  ${card.cost}`}
+                  variant={card.canBuy ? 'primary' : 'secondary'}
+                  dimColor={!card.canBuy}
+                  onPress={host.act(() => game.buy(card.id))}
+                />
+                <Text tabular weight="bold">
+                  {card.owned ? '×' + card.owned : ''}
+                </Text>
+                {card.hunger && (
+                  <Text size="footnote" color="warning">
+                    {card.hunger}
+                  </Text>
+                )}
+              </Box>
+              <Text size="footnote" dimColor>
+                {card.info}
+                {card.eaten ? ' · ' + card.eaten.text : ''}
               </Text>
-            )}
+            </Box>
           </Box>
-        ),
+        ))}
+      {nextUnknown && (
+        <Text size="footnote" dimColor>
+          ??? — {nextUnknown.info}
+        </Text>
       )}
-      <Button
-        key="expand"
-        label={hud.expand.text}
-        dimColor={!hud.expand.canExpand}
-        onPress={host.act(() => game.expand())}
-      />
-      {hud.spring.isReady && (
+      <Box flexDirection="row" gap="sm" flexWrap="wrap">
         <Button
-          key="spring"
-          variant="primary"
-          label={hud.spring.text}
-          onPress={host.act(() => game.springTide())}
+          key="expand"
+          label={hud.expand.text}
+          dimColor={!hud.expand.canExpand}
+          onPress={host.act(() => game.expand())}
         />
-      )}
+        {hud.spring.isReady && (
+          <Button
+            key="spring"
+            variant="primary"
+            label={hud.spring.text}
+            onPress={host.act(() => game.springTide())}
+          />
+        )}
+      </Box>
     </Box>
   );
 }
@@ -178,18 +274,22 @@ function renderPearls(game: Game, host: PaneHost): RenderElement {
   const book = presentPearls(game.state, game.t);
 
   return (
-    <Box flexDirection="column" gap="xs">
+    <Box flexDirection="column" gap="sm">
       <Text size="footnote">{book.head}</Text>
       {book.upgrades.map((upgrade: any) => (
-        <Box flexDirection="row" gap="sm" alignItems="center">
-          <Button
-            key={'up-' + upgrade.id}
-            label={`${upgrade.name}  ${upgrade.cost}`}
-            variant={upgrade.canBuy ? 'primary' : 'secondary'}
-            dimColor={!upgrade.canBuy}
-            onPress={host.act(() => game.upgrade(upgrade.id))}
-          />
-          <Text tabular>{upgrade.level}</Text>
+        <Box flexDirection="column">
+          <Box flexDirection="row" gap="sm" alignItems="center">
+            <Button
+              key={'up-' + upgrade.id}
+              label={`${upgrade.name}  ${upgrade.cost}`}
+              variant={upgrade.canBuy ? 'primary' : 'secondary'}
+              dimColor={!upgrade.canBuy}
+              onPress={host.act(() => game.upgrade(upgrade.id))}
+            />
+            <Text tabular weight="bold">
+              {upgrade.level}
+            </Text>
+          </Box>
           <Text size="footnote" dimColor>
             {upgrade.description}
           </Text>
@@ -205,10 +305,11 @@ function renderDecor(game: Game, host: PaneHost): RenderElement {
   const book = presentDecor(game.state, t);
 
   return (
-    <Box flexDirection="column" gap="xs">
+    <Box flexDirection="column" gap="sm">
       <Text size="footnote">{book.shells}</Text>
       {book.pieces.map((piece: any) => (
         <Box flexDirection="row" gap="sm" alignItems="center">
+          {renderPortrait(game, host, 'd_' + piece.id, piece.name)}
           <Button
             key={'decor-' + piece.id}
             label={`${piece.name}  🐚 ${piece.price}`}
@@ -257,7 +358,7 @@ function renderSave(game: Game, host: PaneHost): RenderElement {
   return (
     <Box flexDirection="column" gap="xs">
       <Text size="footnote">{t('copyHint')}</Text>
-      <Code>{host.savedText}</Code>
+      <Code source={host.savedText} />
       <Text size="footnote" dimColor>
         {t('loadSave')}: /tidepool load …
       </Text>
@@ -271,7 +372,7 @@ function renderShores(game: Game, host: PaneHost): RenderElement {
   const state = game.state;
 
   return (
-    <Box flexDirection="row" gap="xs" alignItems="center">
+    <Box flexDirection="row" gap="xs" alignItems="center" flexWrap="wrap">
       {sim.HABITATS.map((habitat: {id: string; pearls: number}) =>
         sim.habOpen(state, habitat.id) ? (
           <Button

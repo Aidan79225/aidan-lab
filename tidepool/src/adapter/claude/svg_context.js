@@ -8,7 +8,28 @@
 const TAU = Math.PI * 2;
 
 /** Marks shorter than this cost more to share than to repeat. */
-const MIN_SHARED = 80;
+const MIN_SHARED = 40;
+
+/**
+ * A round fill with neither radius over this is a speck, and may be written
+ * as a dot: a line of no length with round ends, which takes fewer letters
+ * and can share one path with the specks beside it.
+ */
+const DOT_RADIUS = 1.6;
+
+/** A dot is a circle, so a speck's radii may differ by no more than this. */
+const DOT_ROUNDNESS = 0.35;
+
+/** A speck narrower than this stays as it is: so fine a dot comes out faint. */
+const DOT_WIDTH_FROM = 1.5;
+
+/**
+ * @param {number|string} value A number, or one already written out.
+ * @return {string} The same without the zero before its decimal point.
+ */
+function bare(value) {
+  return String(value).replace(/^(-?)0\./, '$1.');
+}
 
 /**
  * @param {number} value
@@ -17,7 +38,7 @@ const MIN_SHARED = 80;
  */
 function num(value, coarse = false) {
   const rounded = coarse ? Math.round(value) : Math.round(value * 10) / 10;
-  return String(Object.is(rounded, -0) ? 0 : rounded);
+  return bare(Object.is(rounded, -0) ? 0 : rounded);
 }
 
 /**
@@ -26,25 +47,203 @@ function num(value, coarse = false) {
  */
 function shorten(color) {
   const parts = /^rgba?\(([^)]+)\)$/.exec(color);
-  if (!parts) {
-    return color;
+  let hash = color;
+  if (parts) {
+    const [r, g, b, a = 1] = parts[1].split(',').map(Number);
+    const hex = value =>
+      Math.max(0, Math.min(255, Math.round(value)))
+        .toString(16)
+        .padStart(2, '0');
+    hash = '#' + hex(r) + hex(g) + hex(b) + (a < 1 ? hex(a * 255) : '');
   }
-  const [r, g, b, a = 1] = parts[1].split(',').map(Number);
-  const hex = value =>
-    Math.max(0, Math.min(255, Math.round(value)))
-      .toString(16)
-      .padStart(2, '0');
-  return '#' + hex(r) + hex(g) + hex(b) + (a < 1 ? hex(a * 255) : '');
+  // #aabbcc is #abc, and #aabbccdd is #abcd, to the last bit
+  const pairs = /^#(.)\1(.)\2(.)\3(?:(.)\4)?$/.exec(hash);
+  return pairs ? '#' + pairs.slice(1).join('') : hash;
+}
+
+/**
+ * @param {!Array<string>} numbers
+ * @return {string} The numbers in a row: a minus sign parts two well enough.
+ */
+function row(numbers) {
+  let text = '';
+  for (const number of numbers) {
+    text += (text && number[0] !== '-' ? ' ' : '') + number;
+  }
+  return text;
+}
+
+/**
+ * Says the same path in fewer letters. Each segment is measured from where
+ * the last one ended when that is shorter, a level or upright line says only
+ * how far it goes, and a command that comes again is not named again. It
+ * works from the numbers as already rounded, so nothing drifts.
+ * @param {string} data Path data as the context writes it: M, L, Q, C, A and
+ *     Z with numbers as they stand, h and v measured from the pen.
+ * @return {string}
+ */
+function shortenPath(data) {
+  const tokens = data.match(/[MLQCAZhv]|-?\d*\.?\d+(?:e-?\d+)?/g);
+  if (!tokens) {
+    return data;
+  }
+  let next = 0;
+  const take = count => {
+    next += count;
+    return tokens.slice(next - count, next).map(parseFloat);
+  };
+  // where the pen is, and where its subpath began
+  let x = 0;
+  let y = 0;
+  let startX = 0;
+  let startY = 0;
+  let text = '';
+  // the command a bare row of numbers would be read as
+  let implied = '';
+  const write = (command, numbers) => {
+    const body = row(numbers);
+    text +=
+      command === implied
+        ? (body[0] === '-' ? '' : ' ') + body
+        : command + body;
+    implied = {M: 'L', m: 'l'}[command] || command;
+  };
+  /**
+   * Writes a segment whichever way is shorter: under the capital letter with
+   * its numbers as they stand, or under the small one from the pen.
+   * @param {string} command The capital letter.
+   * @param {!Array<number>} fromOrigin
+   * @param {!Array<number>} fromPen
+   * @param {!Array<string>=} head What reads the same either way.
+   */
+  const shorter = (command, fromOrigin, fromPen, head = []) => {
+    const far = [...head, ...fromOrigin.map(value => num(value))];
+    const near = [...head, ...fromPen.map(value => num(value))];
+    if (row(near).length <= row(far).length) {
+      write(command.toLowerCase(), near);
+    } else {
+      write(command, far);
+    }
+  };
+  while (next < tokens.length) {
+    const command = tokens[next++];
+    if (command === 'Z') {
+      text += 'z';
+      implied = '';
+      x = startX;
+      y = startY;
+    } else if (command === 'h' || command === 'v') {
+      const [length] = take(1);
+      write(command, [num(length)]);
+      x += command === 'h' ? length : 0;
+      y += command === 'v' ? length : 0;
+    } else if (command === 'A') {
+      const [rx, ry, turn, large, sweep, toX, toY] = take(7);
+      const head = [num(rx), num(ry), num(turn), String(large), String(sweep)];
+      shorter('A', [toX, toY], [toX - x, toY - y], head);
+      x = toX;
+      y = toY;
+    } else {
+      const points = take({M: 2, L: 2, Q: 4, C: 6}[command]);
+      const [toX, toY] = points.slice(-2);
+      if (command === 'M' && !text) {
+        write('M', [num(toX), num(toY)]);
+      } else if (command === 'L' && num(toY) === num(y)) {
+        shorter('H', [toX], [toX - x]);
+      } else if (command === 'L' && num(toX) === num(x)) {
+        shorter('V', [toY], [toY - y]);
+      } else {
+        const fromPen = points.map((value, i) => value - (i % 2 ? y : x));
+        shorter(command, points, fromPen);
+      }
+      x = toX;
+      y = toY;
+      if (command === 'M') {
+        startX = x;
+        startY = y;
+      }
+    }
+  }
+  return text;
+}
+
+/**
+ * A mark on its way to being an element. `shape` is the element without its
+ * paint; a dot has none, and `dot` is its path data instead. `look` is the
+ * opacity and blending.
+ * @typedef {{shape: string, dot: string, fill: string, stroke: string,
+ *     look: string}} Mark
+ */
+
+/**
+ * @param {!Array<!Mark>} marks
+ * @return {!Array<!Mark>} The same, with a shape that is filled and then
+ *     outlined made one mark. A see-through or blended pair stays two: as
+ *     one element it would no longer show the fill through the outline.
+ */
+function fuseOutlines(marks) {
+  const fused = [];
+  for (const mark of marks) {
+    const last = fused[fused.length - 1];
+    const isOutline =
+      last &&
+      last.shape &&
+      last.shape === mark.shape &&
+      last.fill &&
+      !last.stroke &&
+      mark.stroke &&
+      !mark.fill &&
+      !last.look &&
+      !mark.look;
+    if (isOutline) {
+      fused[fused.length - 1] = {...last, stroke: mark.stroke};
+    } else {
+      fused.push(mark);
+    }
+  }
+  return fused;
+}
+
+/**
+ * @param {!Array<!Mark>} marks
+ * @return {!Array<{shape: string, paint: string}>} The marks ready to write.
+ *     Dots in a row that are painted alike become one path, whatever order
+ *     the colours came in: they are too small for that to show.
+ */
+function gatherDots(marks) {
+  const ready = [];
+  for (let from = 0; from < marks.length;) {
+    const mark = marks[from];
+    if (!mark.dot) {
+      ready.push({
+        shape: mark.shape,
+        paint: mark.fill + mark.stroke + mark.look,
+      });
+      from++;
+      continue;
+    }
+    /** @type {!Map<string, string>} Path data, by paint. */
+    const dots = new Map();
+    for (; from < marks.length && marks[from].dot; from++) {
+      const paint = marks[from].stroke + marks[from].look;
+      dots.set(paint, (dots.get(paint) || '') + marks[from].dot);
+    }
+    for (const [paint, data] of dots) {
+      ready.push({shape: `path d="${shortenPath(data)}"`, paint});
+    }
+  }
+  return ready;
 }
 
 /** Marks in a row that are painted alike, fewer than this, say so each. */
 const MIN_RUN = 3;
 
 /**
- * @param {!Array<{shape: string, paint: string}>} marks
+ * @param {!Array<!Mark>} painted The marks as the painter made them.
  * @return {string} The marks as elements; a run painted alike says how once.
  */
-function writeMarks(marks) {
+function writeMarks(painted) {
+  const marks = gatherDots(fuseOutlines(painted));
   let text = '';
   for (let from = 0; from < marks.length;) {
     let to = from + 1;
@@ -106,8 +305,12 @@ class SvgGradient {
    * @param {string} color
    */
   addColorStop(offset, color) {
+    // a stop is at the start unless it says otherwise, and 1 is the end
+    const percent = num(offset * 100);
+    const at = percent === '100' ? '1' : percent + '%';
     this.stops.push(
-      `<stop offset="${num(offset * 100)}%" stop-color="${shorten(color)}"/>`,
+      `<stop${offset === 0 ? '' : ` offset="${at}"`}` +
+        ` stop-color="${shorten(color)}"/>`,
     );
   }
 }
@@ -122,6 +325,25 @@ class SvgDocument {
     this.kept = new Set();
     /** @private {!Map<string, {count: number, id: ?string}>} */
     this.shapes_ = new Map();
+    /** @private {!Map<string, string>} The id of each gradient written. */
+    this.gradients_ = new Map();
+  }
+
+  /**
+   * @param {string} tag
+   * @param {string} content The gradient's attributes and stops.
+   * @return {string} The id of a gradient like this: one the picture already
+   *     has where there is one, since two that read alike paint alike.
+   */
+  gradient(tag, content) {
+    const key = tag + content;
+    let id = this.gradients_.get(key);
+    if (!id) {
+      id = this.nextId('g');
+      this.gradients_.set(key, id);
+      this.defs.push(`<${tag} id="${id}" ${content}</${tag}>`);
+    }
+    return id;
   }
 
   /**
@@ -335,23 +557,21 @@ export class SvgContext {
   }
 
   fill() {
-    this.emit_(this.path_, ` fill="${this.paint_(this.fillStyle)}"`, '');
+    this.emit_(this.path_, false);
   }
 
   stroke() {
-    this.emit_(this.path_, '', this.strokeAttributes_());
+    this.emit_(this.path_, true);
   }
 
   fillRect(x, y, w, h) {
     const n = value => this.n_(value);
-    const path = `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}Z`;
-    this.emit_(path, ` fill="${this.paint_(this.fillStyle)}"`, '');
+    this.emit_(`M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}Z`, false);
   }
 
   strokeRect(x, y, w, h) {
     const n = value => this.n_(value);
-    const path = `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}Z`;
-    this.emit_(path, '', this.strokeAttributes_());
+    this.emit_(`M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}Z`, true);
   }
 
   clearRect() {}
@@ -359,8 +579,8 @@ export class SvgContext {
   clip() {
     const id = this.doc.nextId('c');
     this.doc.defs.push(
-      `<clipPath id="${id}"><path d="${this.path_}"${this.transform_()}/>` +
-        '</clipPath>',
+      `<clipPath id="${id}"><path d="${shortenPath(this.path_)}"` +
+        `${this.transform_()}/></clipPath>`,
     );
     this.group_(null);
     this.out_.push(`<g clip-path="url(#${id})">`);
@@ -379,12 +599,30 @@ export class SvgContext {
   /**
    * Stamps a copy of something kept in the definitions.
    * @param {string} id
-   * @param {string=} className Styles the copy, for one that moves.
+   * @param {string=} attributes More for the copy to carry, each with a
+   *     space before it: how it moves, say.
    */
-  use(id, className) {
+  use(id, attributes = '') {
     this.group_(null);
-    const stamp = `<use href="#${id}"${this.opacity_()}${this.transform_()}/>`;
-    this.out_.push(className ? `<g class="${className}">${stamp}</g>` : stamp);
+    this.out_.push(
+      `<use href="#${id}"${this.opacity_()}${this.transform_()}${attributes}/>`,
+    );
+  }
+
+  /**
+   * Starts a group that what is painted next goes in, until `close`.
+   * @param {string} attributes What the group carries, each with a space
+   *     before it.
+   */
+  open(attributes) {
+    this.group_(null);
+    this.out_.push(`<g${attributes}>`);
+  }
+
+  /** Ends the group `open` started. */
+  close() {
+    this.group_(null);
+    this.out_.push('</g>');
   }
 
   /**
@@ -444,21 +682,36 @@ export class SvgContext {
       return shorten(style);
     }
     if (!style.id) {
-      style.id = this.doc.nextId('g');
-      this.doc.defs.push(
-        `<${style.tag} id="${style.id}" gradientUnits="userSpaceOnUse" ` +
-          `${style.geometry}>${style.stops.join('')}</${style.tag}>`,
+      style.id = this.doc.gradient(
+        style.tag,
+        `gradientUnits="userSpaceOnUse" ${style.geometry}>` +
+          style.stops.join(''),
       );
     }
     return `url(#${style.id})`;
   }
 
-  /** @private */
-  strokeAttributes_() {
+  /**
+   * @param {string} path The shape the line follows.
+   * @param {boolean} isRound Whether that is a whole circle or ellipse.
+   * @return {string} The line's attributes. How its ends are cut is left
+   *     out for a shape with no ends, and how its corners are for one with
+   *     no corners.
+   * @private
+   */
+  strokeAttributes_(path, isRound) {
+    const isClosed = /Z$/.test(path) && path.lastIndexOf('M') === 0;
+    const segments = (path.match(/[LQCAhv]/g) || []).length;
+    const hasEnds = !isRound && !isClosed;
+    const hasCorners = !isRound && (segments > 1 || path.includes('Z'));
     const cap =
-      this.lineCap === 'round' ? '' : ` stroke-linecap="${this.lineCap}"`;
+      this.lineCap === 'round' || !hasEnds
+        ? ''
+        : ` stroke-linecap="${this.lineCap}"`;
     const join =
-      this.lineJoin === 'round' ? '' : ` stroke-linejoin="${this.lineJoin}"`;
+      this.lineJoin === 'round' || !hasCorners
+        ? ''
+        : ` stroke-linejoin="${this.lineJoin}"`;
     return (
       ` stroke="${this.paint_(this.strokeStyle)}"` +
       ` stroke-width="${num(this.lineWidth)}"${cap}${join}`
@@ -470,8 +723,16 @@ export class SvgContext {
    * @private
    */
   n_(value) {
+    return num(value, this.isUnscaled_());
+  }
+
+  /**
+   * @return {boolean} Whether marks come out the size they are drawn.
+   * @private
+   */
+  isUnscaled_() {
     const m = this.matrix_;
-    return num(value, m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1);
+    return m[0] === 1 && m[1] === 0 && m[2] === 0 && m[3] === 1;
   }
 
   /**
@@ -503,8 +764,23 @@ export class SvgContext {
     if (isIdentity) {
       return '';
     }
-    const cells = m.map(cell => String(Math.round(cell * 1000) / 1000));
-    return ` transform="matrix(${cells.join(' ')})"`;
+    // to three places: a stamp may be scaled, and may sit between pixels
+    const [a, b, c, d, x, y] = m.map(cell => Math.round(cell * 1000) / 1000);
+    const matrix = `matrix(${[a, b, c, d, x, y].map(bare).join(' ')})`;
+    if (b || c) {
+      return ` transform="${matrix}"`;
+    }
+    // nothing turns or leans: a move and a scaling say the same, shorter
+    const move = x || y ? `translate(${bare(x)}${y ? ' ' + bare(y) : ''})` : '';
+    const size =
+      a === 1 && d === 1
+        ? ''
+        : `scale(${bare(a)}${a === d ? '' : ' ' + bare(d)})`;
+    const plain = move + size;
+    if (!plain) {
+      return '';
+    }
+    return ` transform="${plain.length < matrix.length ? plain : matrix}"`;
   }
 
   /** @private */
@@ -522,7 +798,7 @@ export class SvgContext {
   shape_(path) {
     const round = this.round_;
     if (!round || round.path !== path) {
-      return `path d="${path}"`;
+      return `path d="${shortenPath(path)}"`;
     }
     const at = `cx="${this.n_(round.x)}" cy="${this.n_(round.y)}"`;
     const rx = num(round.rx);
@@ -532,8 +808,34 @@ export class SvgContext {
       : `ellipse ${at} rx="${rx}" ry="${ry}"`;
   }
 
-  /** @private */
-  emit_(path, fill, stroke) {
+  /**
+   * @param {string} path
+   * @return {boolean} Whether filling the path makes a speck that may be
+   *     written as a dot. Only where nothing scales the drawing: there a
+   *     speck is a pixel or two of texture, while in a drawing that is
+   *     stamped at other sizes it is an eye or a cheek, and keeps its shape.
+   * @private
+   */
+  isDot_(path) {
+    const round = this.round_;
+    return (
+      !!round &&
+      round.path === path &&
+      this.isUnscaled_() &&
+      round.rx <= DOT_RADIUS &&
+      round.ry <= DOT_RADIUS &&
+      round.rx + round.ry >= DOT_WIDTH_FROM &&
+      Math.abs(round.rx - round.ry) <= DOT_ROUNDNESS + 1e-9
+    );
+  }
+
+  /**
+   * Notes one mark: the path, filled or stroked as the context stands.
+   * @param {string} path
+   * @param {boolean} isStroke
+   * @private
+   */
+  emit_(path, isStroke) {
     if (!path) {
       return;
     }
@@ -541,9 +843,29 @@ export class SvgContext {
       this.globalCompositeOperation === 'lighter'
         ? ' style="mix-blend-mode:screen"'
         : '';
-    this.group_(this.transform_()).marks.push({
-      shape: this.shape_(path),
-      paint: fill + stroke + this.opacity_() + blend,
-    });
+    /** @type {!Mark} */
+    const mark = {
+      shape: '',
+      dot: '',
+      fill: '',
+      stroke: '',
+      look: this.opacity_() + blend,
+    };
+    const isRound = !!this.round_ && this.round_.path === path;
+    if (isStroke) {
+      mark.shape = this.shape_(path);
+      mark.stroke = this.strokeAttributes_(path, isRound);
+    } else if (this.isDot_(path)) {
+      // a line of no length with round ends is a dot as wide as the line
+      const round = this.round_;
+      mark.dot = `M${this.n_(round.x)} ${this.n_(round.y)}h0`;
+      mark.stroke =
+        ` stroke="${this.paint_(this.fillStyle)}"` +
+        ` stroke-width="${num(round.rx + round.ry)}"`;
+    } else {
+      mark.shape = this.shape_(path);
+      mark.fill = ` fill="${this.paint_(this.fillStyle)}"`;
+    }
+    this.group_(this.transform_()).marks.push(mark);
   }
 }
