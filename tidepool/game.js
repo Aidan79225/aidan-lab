@@ -62,12 +62,12 @@
 
   // ---------- state ----------
   let st = S.newState(Date.now());
-  let muted = false, mode = 1;
+  let muted = false, musicOff = false, mode = 1; // muted silences everything; musicOff leaves the effects on
   let awayPending = 0;
 
   function save() {
     st.last = Date.now();
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, muted, lang })); } catch (e) { /* storage may be blocked in an iframe */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, muted, musicOff, lang })); } catch (e) { /* storage may be blocked in an iframe */ }
   }
   function load() {
     let raw = null;
@@ -75,7 +75,7 @@
     if (!raw || !raw.st || typeof raw.st.n !== "number") return;
     const fresh = S.newState(Date.now());
     st = Object.assign(fresh, raw.st, { counts: Object.assign(fresh.counts, raw.st.counts) });
-    muted = !!raw.muted;
+    muted = !!raw.muted; musicOff = !!raw.musicOff;
     if (TEXT[raw.lang]) lang = raw.lang;
     awayPending = (Date.now() - st.last) / 1000;
   }
@@ -85,7 +85,7 @@
   function beep(freq, dur, vol) {
     if (muted) return;
     try {
-      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      ac = ac || Music.context();
       const o = ac.createOscillator(), g = ac.createGain();
       o.type = "sine"; o.frequency.value = freq;
       g.gain.setValueAtTime(vol || 0.06, ac.currentTime);
@@ -511,13 +511,14 @@
     fill($("btnFold"), (document.body.classList.contains("folded") ? "▲ " : "▼ ") + t("fold"));
     fill($("btnLang"), t("lang"));
     const icon = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
-    $("btnMute").innerHTML = icon('<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/>' + (muted ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>' : '<path d="M15.5 9a4.2 4.2 0 010 6M18.5 6.5a8 8 0 010 11"/>'));
+    $("btnMute").innerHTML = icon('<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/>' + (muted ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>' : musicOff ? '<path d="M15.5 9a4.2 4.2 0 010 6"/>' : '<path d="M15.5 9a4.2 4.2 0 010 6M18.5 6.5a8 8 0 010 11"/>'));
     $("btnReset").innerHTML = icon('<path d="M5.5 13a6.5 6.5 0 102-5"/><path d="M4 4.5v4.5h4.5"/>');
     drawTitle();
     document.title = t("title"); document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
   }
 
   function refresh() {
+    { const p = (st.tideT % 360) / 360, k = x => Math.max(0, Math.min(1, x)); Music.setNight(k((p - 0.55) / 0.11) - k((p - 0.9) / 0.1)); }
     const r = S.rates(st), tideLeft = Math.ceil((S.isHighTide(st) ? S.TIDE_PERIOD : S.TIDE_HIGH_FROM) - (st.tideT % S.TIDE_PERIOD));
     fill($("n"), S.fmt(st.n));
     fill($("rate"), "+" + S.fmt(r.total) + t("perSec"));
@@ -586,6 +587,7 @@
   function start() {
     if (started) return;
     started = true; document.body.classList.remove("intro"); beep(660, 0.15, 0.06);
+    try { Music.setMusic(!muted && !musicOff); } catch (e) { /* no audio is fine */ }
     Platform.gameplayStart();
     if (awayPending >= 60) welcomeBack(awayPending);
   }
@@ -634,7 +636,11 @@
   ]);
   $("btnFold").onclick = () => { document.body.classList.toggle("folded"); buildPanel(); };
   $("btnLang").onclick = () => { lang = lang === "zh" ? "en" : "zh"; buildPanel(); refresh(); save(); };
-  $("btnMute").onclick = () => { muted = !muted; buildPanel(); save(); };
+  $("btnMute").onclick = () => { // everything, then effects only, then silence
+    if (muted) { muted = false; musicOff = false; } else if (!musicOff) musicOff = true; else muted = true;
+    try { Music.setMusic(!muted && !musicOff); } catch (e) { /* no audio is fine */ }
+    buildPanel(); save(); beep(660, 0.1, 0.05);
+  };
 
   // ---------- loop ----------
   let prev = performance.now(), uiAt = 0, saveAt = 0, hiddenAt = 0;
@@ -674,8 +680,9 @@
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { hiddenAt = Date.now(); save(); }
-    else if (hiddenAt) { prev = performance.now(); welcomeBack((Date.now() - hiddenAt) / 1000); hiddenAt = 0; }
+    if (document.hidden) { hiddenAt = Date.now(); save(); Music.pause(); return; }
+    Music.resume();
+    if (hiddenAt) { prev = performance.now(); welcomeBack((Date.now() - hiddenAt) / 1000); hiddenAt = 0; }
   });
   window.addEventListener("pagehide", save);
   window.addEventListener("resize", resize);
