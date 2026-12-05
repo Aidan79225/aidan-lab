@@ -98,6 +98,7 @@
   const seen = {}, born = {};
   let driftTimer = 2;
   const tap = { x: 0, y: 0, t: -9 };
+  const hearts = []; let nextHeart = 0;
 
   function resize() {
     const box = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -132,6 +133,17 @@
       seen[sp.id] = n;
     }
     c.drawImage(scene.sky, 0, 0, W, H);
+    { // far off: a little boat on the horizon, gulls overhead by day
+      const bx = (((tm * 0.004 + 0.35) % 1.2) - 0.1) * W, by = H * 0.152 + Math.sin(tm * 1.2) * 1, q = 7 * u;
+      c.fillStyle = "#7a4a3a"; c.beginPath(); c.moveTo(bx - q, by - q * 0.35); c.lineTo(bx + q, by - q * 0.35); c.lineTo(bx + q * 0.6, by); c.lineTo(bx - q * 0.7, by); c.closePath(); c.fill();
+      c.fillStyle = "#fff"; c.beginPath(); c.moveTo(bx, by - q * 0.4); c.lineTo(bx, by - q * 1.9); c.lineTo(bx + q * 0.9, by - q * 0.5); c.closePath(); c.fill();
+      c.fillStyle = "#ffb3a0"; c.beginPath(); c.moveTo(bx - q * 0.12, by - q * 0.4); c.lineTo(bx - q * 0.12, by - q * 1.5); c.lineTo(bx - q * 0.7, by - q * 0.5); c.closePath(); c.fill();
+      c.strokeStyle = `rgba(60,70,90,${0.8 * (1 - night)})`; c.lineWidth = 1.6 * u; c.lineCap = "round";
+      for (let k = 0; k < 3; k++) {
+        const gx = (((tm * (0.022 + k * 0.006) + k * 0.47) % 1.4) - 0.2) * W, gy = H * (0.05 + k * 0.028) + Math.sin(tm * 0.8 + k * 2) * 5, flap = Math.sin(tm * 7 + k * 2) * 3 * u, g = (5 + k) * u;
+        c.beginPath(); c.moveTo(gx - g, gy - flap); c.quadraticCurveTo(gx - g * 0.4, gy - g * 0.5, gx, gy); c.quadraticCurveTo(gx + g * 0.4, gy - g * 0.5, gx + g, gy - flap); c.stroke();
+      }
+    }
 
     c.save();
     c.beginPath(); c.moveTo(0, H);
@@ -200,6 +212,10 @@
       lay("crab", (0.15 + 0.7 * a) * W + Math.sin(ph) * 34 * u, sand(0.1 + b * 0.85) - Math.abs(Math.sin(tm * 8 + a * 9)) * 1.5 * u * Math.abs(Math.cos(ph)), u * 1.1 * near(b) * p, 1, a, true, true);
     });
     floor.sort((p, q) => p[2] - q[2]);
+    if (r.harmony >= 0.999 && r.kinds > 1 && tm > nextHeart && floor.length) { // a well-fed pool is a happy one
+      const f = floor[Math.floor(Math.random() * floor.length)];
+      if (f[0] !== "algae") { hearts.push({ x: f[1], y: f[2] - 26 * f[3], a: 0, q: 4.5 * u }); nextHeart = tm + 0.8; }
+    }
     for (const f of floor) A.put(c, f[0], f[1], f[2] - (f[7] ? hop(f[1], f[2]) : 0), f[3], f[4], tm, f[5], mood(f[0]), f[6]);
 
     each("goby", (a, b, p) => {
@@ -231,6 +247,14 @@
       c.strokeStyle = pass[1]; c.lineWidth = pass[2]; c.beginPath();
       for (let x = 0; x <= W + 12; x += 12) c.lineTo(x, waveY(x, tm) + pass[0]);
       c.stroke();
+    }
+    // patches of foam drifting along the surface, thicker when the tide is in
+    c.fillStyle = "rgba(255,255,255,0.9)";
+    for (let x = -10; x <= W + 10; x += 9 * u) {
+      const patch = Math.sin(x * 0.012 + tm * 0.35) + Math.sin(x * 0.031 - tm * 0.2) * 0.6 + tideLevel * 0.5;
+      if (patch < 0.55) continue;
+      const q = (2.2 + (patch - 0.55) * 3.2) * u * (0.8 + 0.2 * Math.sin(x * 1.7 + tm * 2));
+      c.beginPath(); c.arc(x, waveY(x, tm) - q * 0.2, q, 0, 7); c.fill();
     }
     if (tideLevel > 0.05) {
       for (let i = 0; i < 12; i++) {
@@ -273,6 +297,11 @@
       c.save(); c.translate(x, y); c.rotate(tm * 1.5); c.fillStyle = "rgba(255,255,255,0.95)"; c.beginPath();
       for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, k = i % 2 ? q * 0.14 : q * 0.55; c.lineTo(Math.cos(a) * k, Math.sin(a) * k); }
       c.closePath(); c.fill(); c.restore();
+    }
+    for (const h of hearts) {
+      c.save(); c.translate(h.x + Math.sin(h.a * 6) * 4, h.y - h.a * 34); c.globalAlpha = Math.min(1, (1 - h.a) * 2); const q = h.q * Math.min(1, h.a * 6 + 0.3);
+      c.beginPath(); c.moveTo(0, q * 0.9); c.bezierCurveTo(-q * 1.6, -q * 0.3, -q * 0.7, -q * 1.4, 0, -q * 0.5); c.bezierCurveTo(q * 0.7, -q * 1.4, q * 1.6, -q * 0.3, 0, q * 0.9);
+      c.fillStyle = "#ff7fa8"; c.fill(); c.strokeStyle = "#c2416d"; c.lineWidth = 1; c.stroke(); c.restore();
     }
     c.lineWidth = 2;
     for (const p of ripples) { c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - p.a)})`; c.beginPath(); c.arc(p.x, p.y, 6 + p.a * 28, 0, 7); c.stroke(); }
@@ -477,6 +506,8 @@
     for (let i = drifts.length - 1; i >= 0; i--) if (drifts[i].p >= 1) drifts.splice(i, 1);
     for (const f of floats) f.a += dt * 1.2;
     for (const p of ripples) p.a += dt * 2;
+    for (const h of hearts) h.a += dt * 0.7;
+    while (hearts.length && hearts[0].a >= 1) hearts.shift();
     for (const p of sparks) { p.a += dt * 1.6; if (p.a < 0) continue; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 40 * dt; }
     for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].a >= 1) sparks.splice(i, 1);
     if (washT >= 0) { washT += dt; if (washT > 1.3) washT = -1; }

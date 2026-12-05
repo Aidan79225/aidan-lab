@@ -11,7 +11,13 @@
   }
   function blob(c, x, y, rx, ry, fill, stroke, lw) { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, TAU); paint(c, fill, stroke, lw); }
   function grad(c, x0, y0, x1, y1, a, b) { const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; }
-  function smile(c, x, y, r) { c.strokeStyle = "#26323a"; c.lineWidth = 1; c.lineCap = "round"; c.beginPath(); c.arc(x, y, r, 0.2 * Math.PI, 0.8 * Math.PI); c.stroke(); }
+  // A smile when fed, a small worried mouth when not.
+  function smile(c, x, y, r, mood) {
+    c.strokeStyle = "#26323a"; c.lineWidth = 1.1; c.lineCap = "round"; c.beginPath();
+    if (mood === undefined || mood >= 0.6) c.arc(x, y, r, 0.15 * Math.PI, 0.85 * Math.PI); else c.arc(x, y + r * 1.5, r * 0.8, 1.2 * Math.PI, 1.8 * Math.PI);
+    c.stroke();
+  }
+  const blush = (c, x, y, q) => blob(c, x, y, q, q * 0.6, "rgba(255,120,150,0.45)");
 
   // An eye that blinks now and then, and droops when its owner is hungry.
   function eye(c, x, y, r, tm, seed, mood, lid) {
@@ -66,7 +72,8 @@
       for (let a = 0; a <= 11; a += 0.4) { const q = 6.2 - a * 0.5; c.lineTo(-1 + Math.cos(a) * q, -11 + Math.sin(a) * q); }
       c.stroke();
       c.strokeStyle = "rgba(255,255,255,0.4)"; c.lineWidth = 1.4; c.beginPath(); c.arc(-1, -11, 6.3, Math.PI * 1.15, Math.PI * 1.6); c.stroke();
-      eye(c, 12.5, -13, 2, tm, r, mood, "#f6e0b8"); eye(c, 8, -13, 2, tm, r, mood, "#f6e0b8");
+      eye(c, 13, -13.5, 2.7, tm, r, mood, "#f6e0b8"); eye(c, 7.6, -13.5, 2.7, tm, r, mood, "#f6e0b8");
+      smile(c, 10.5, -4.6, 1.6, mood); blush(c, 7, -2.6, 1.3);
     },
     crab(c, tm, r, mood) {
       c.lineCap = "round"; c.lineJoin = "round";
@@ -83,10 +90,10 @@
       blob(c, 0, -8, 11.5, 7.5, grad(c, 0, -15, 0, -1, "#ff8366", "#dc4630"), "#8f2618", 1.4);
       blob(c, -3.5, -11.8, 4.5, 1.8, "rgba(255,255,255,0.32)");
       c.strokeStyle = "#8f2618"; c.lineWidth = 1.6; c.beginPath(); c.moveTo(-3.6, -14.5); c.lineTo(-4, -18); c.moveTo(3.6, -14.5); c.lineTo(4, -18); c.stroke();
-      eye(c, -4, -19.5, 2.5, tm, r, mood, "#ff8366"); eye(c, 4, -19.5, 2.5, tm, r, mood, "#ff8366");
-      smile(c, 0, -8.5, 3);
+      eye(c, -4.2, -19.5, 3.3, tm, r, mood, "#ff8366"); eye(c, 4.2, -19.5, 3.3, tm, r, mood, "#ff8366");
+      smile(c, 0, -8.5, 3, mood); blush(c, -6.5, -7, 1.9); blush(c, 6.5, -7, 1.9);
     },
-    anemone(c, tm, r) {
+    anemone(c, tm, r, mood) {
       c.lineCap = "round";
       const tips = [];
       for (const pass of [["#a23a70", 4.8], ["#ff9ccb", 3.2]]) {
@@ -103,6 +110,8 @@
       paint(c, grad(c, -7, 0, 7, 0, "#f285b6", "#d95a96"), "#a23a70", 1.3);
       c.strokeStyle = "rgba(255,255,255,0.3)"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-3, -2); c.lineTo(-2.6, -11); c.stroke();
       blob(c, 0, -13, 6, 1.9, "#c44a86");
+      blob(c, -2.4, -7.5, 0.95, 1.15, "#3a1830"); blob(c, 2.4, -7.5, 0.95, 1.15, "#3a1830"); blob(c, -2.1, -7.9, 0.35, 0.35, "#fff"); blob(c, 2.7, -7.9, 0.35, 0.35, "#fff");
+      smile(c, 0, -6.3, 1.5, mood); blush(c, -4.4, -5.4, 1.2); blush(c, 4.4, -5.4, 1.2);
     },
     goby(c, tm, r, mood) {
       const wag = Math.sin(tm * 9 + r * 9) * 2.2;
@@ -115,7 +124,7 @@
       c.strokeStyle = "rgba(150,105,30,0.55)"; c.lineWidth = 1.3;
       for (const x of [-6, -2.5, 1]) { c.beginPath(); c.moveTo(x, -4); c.quadraticCurveTo(x - 1.2, -1, x, 1); c.stroke(); }
       c.save(); c.translate(2.5, 2); c.rotate(0.5); blob(c, 0, 0, 2.8, 1.5, "#e7b441", "#8a6a1e", 0.8); c.restore();
-      eye(c, 6.5, -1.6, 2.5, tm, r, mood, "#ffe98f");
+      eye(c, 6, -1.6, 3.1, tm, r, mood, "#ffe98f"); blush(c, 5.5, 2.4, 1.5);
     },
     starfish(c, tm, r, mood) {
       c.save(); c.translate(0, -7); c.rotate((r - 0.5) * 0.7); c.lineJoin = "round";
@@ -126,8 +135,8 @@
       const g = c.createRadialGradient(0, 0, 1, 0, 0, 11); g.addColorStop(0, "#ffc070"); g.addColorStop(1, "#f07f2c");
       paint(c, g, "#b85a14", 1.5);
       for (let i = 0; i < 10; i += 2) { p = pt(i, 6.5); blob(c, p[0], p[1], 0.9, 0.9, "#ffe1b0"); p = pt(i, 8.8); blob(c, p[0], p[1], 0.6, 0.6, "#ffe1b0"); }
-      eye(c, -2.1, -0.8, 1.7, tm, r, mood, "#ffc070"); eye(c, 2.1, -0.8, 1.7, tm, r, mood, "#ffc070");
-      smile(c, 0, 0.6, 1.8); c.restore();
+      eye(c, -2.4, -0.6, 2.1, tm, r, mood, "#ffc070"); eye(c, 2.4, -0.6, 2.1, tm, r, mood, "#ffc070");
+      smile(c, 0, 1.2, 1.7, mood); blush(c, -4.4, 1.6, 1.1); blush(c, 4.4, 1.6, 1.1); c.restore();
     },
     octopus(c, tm, r, mood) {
       c.lineCap = "round";
@@ -142,9 +151,9 @@
       paint(c, grad(c, 0, -18, 0, 8, "#c9aaf8", "#9a72de"), "#5b3a96", 1.5);
       blob(c, -4.5, -12, 3.6, 2, "rgba(255,255,255,0.36)");
       for (const s of [[5, -13, 1.3], [7.5, -9.5, 0.9], [3, -15.5, 0.8]]) blob(c, s[0], s[1], s[2], s[2], "rgba(110,75,180,0.55)");
-      blob(c, -7, 2.2, 1.8, 1.1, "rgba(255,150,190,0.5)"); blob(c, 7, 2.2, 1.8, 1.1, "rgba(255,150,190,0.5)");
-      eye(c, -4, -2, 3.1, tm, r, mood, "#c9aaf8"); eye(c, 4, -2, 3.1, tm, r, mood, "#c9aaf8");
-      smile(c, 0, 1.6, 2.4);
+      blush(c, -7.6, 3.4, 1.9); blush(c, 7.6, 3.4, 1.9);
+      eye(c, -4.3, -0.5, 3.7, tm, r, mood, "#c9aaf8"); eye(c, 4.3, -0.5, 3.7, tm, r, mood, "#c9aaf8");
+      smile(c, 0, 3, 2.2, mood);
     },
   };
 
