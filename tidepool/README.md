@@ -43,7 +43,7 @@ claude plugin test .       # plays the game through the pane
 In a Claude Code terminal session:
 
 ```
-/plugin install little-tide-pool --marketplace Aidan79225/AutomaticEarnMoney
+/plugin install little-tide-pool --marketplace Aidan79225/aidan-lab
 ```
 
 Answer `y` to add the marketplace and pick a scope. The pane opens with the
