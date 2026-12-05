@@ -111,7 +111,7 @@ function write(frame, width, height, context, style) {
  * @return {string} An SVG document.
  */
 function paintPicture(session, options, detail) {
-  const {width, height, time, zoom = 1, isCalm = false} = options;
+  const {width, height, time, isCalm = false} = options;
   const state = session.state;
   const context = new SvgContext();
   const layer = () => {
@@ -145,9 +145,8 @@ function paintPicture(session, options, detail) {
     mark: makeMark(context),
   };
   paintPool(context, view, time, sim.rates(state));
-  const frame = isCalm
-    ? 'preserveAspectRatio="xMidYMax slice"'
-    : `width="${width * zoom}" height="${height * zoom}"`;
+  // it fills whatever frame it is put in, and keeps the pool's floor in it
+  const frame = 'preserveAspectRatio="xMidYMax slice"';
   return write(frame, width, height, context, MOTION_STYLE);
 }
 
@@ -165,12 +164,10 @@ const DETAILS = [
 /**
  * @param {!Session} session
  * @param {{width: number, height: number, time: number, limit: number,
- *     zoom: (number|undefined), isCalm: (boolean|undefined)}} options The
- *     picture's size in its own units, the moment it shows and moves on from
- *     (in seconds, on any clock that keeps running), the most characters it
- *     may run to, how many pixels wide one of its units is shown where there
- *     is room, and whether it is the calm picture: one that fills whatever
- *     frame it is put in, plainly drawn, with nobody passing through.
+ *     isCalm: (boolean|undefined)}} options The picture's size in its own
+ *     units, the moment it shows and moves on from (in seconds, on any clock
+ *     that keeps running), the most characters it may run to, and whether it
+ *     is the calm picture: plainly drawn, with nobody passing through.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */

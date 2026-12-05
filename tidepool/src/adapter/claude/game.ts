@@ -29,10 +29,10 @@ export type Notice = {text: string};
 type Translate = (key: string, ...values: unknown[]) => string;
 
 /**
- * The pool as the pane shows it: drawn 640 across and shown up to twice that
- * wide, in as many characters as an SVG element is safely given.
+ * The pool as the pane shows it, in as many characters as an SVG element is
+ * safely given.
  */
-const PANE_PICTURE = {width: 640, height: 400, zoom: 2, limit: 120000};
+const PANE_PICTURE = {width: 640, height: 400, limit: 120000};
 
 /**
  * The pool as it lies behind the conversation: calm, and short enough that
@@ -298,7 +298,7 @@ export class Game {
   }
 
   // A picture is kept until the pool looks different: it moves by itself,
-  // and one painted again would start every motion over.
+  // and the app keeps a frame going only while its source stays the same.
   private picture(use: string, frame: Frame, now: number): string {
     const isCalm = 'isCalm' in frame;
     const key = use + pictureKey(this.session, isCalm);

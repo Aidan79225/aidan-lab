@@ -134,11 +134,16 @@ const fresh = () => new Session(sim.newState(0), seeded());
   const pane = poolPicture(session, {
     width: 640,
     height: 400,
-    zoom: 2,
     time: 1.7e9,
     limit: 120000,
   });
-  assert.ok(pane.includes('width="1280" height="800"'), 'shown up to twice');
+  assert.ok(pane.includes('xMidYMax slice'), 'fills the frame it is put in');
+  const alone = {width: 640, height: 400, time: 1.7e9, limit: 120000};
+  const passes = text => count(text, 'class="w"');
+  session.visitor = null;
+  const without = passes(poolPicture(session, alone));
+  session.callVisitor('turtle');
+  assert.strictEqual(passes(pane), without + 1, 'the visitor crosses');
   assert.ok(/class="[fg]"/.test(pane), 'a fish turns as it swims');
   assert.ok(pane.includes('class="w"'), 'clouds and bubbles pass');
   assert.ok(pane.includes('class="l"'), 'what is rooted leans');

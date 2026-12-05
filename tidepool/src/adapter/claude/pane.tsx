@@ -115,9 +115,18 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
   );
 }
 
+/** As wide as a picture may be asked for; the pane holds it to its own. */
+const POOL_WIDTH = 4096;
+
+/** The pool's height in the pane, and in the pane's small seat, in pixels. */
+const POOL_HEIGHT = 300;
+const GLANCE_HEIGHT = 150;
+
 /**
- * The pool, as wide as the pane. It is an image and not a frame: an image
- * fits itself to the room there is, and still moves.
+ * The pool, as wide as the pane. It is a frame and not an image: the app
+ * draws the pane afresh every second and makes a new image each time, which
+ * starts its motion over, but keeps a frame whose source has not changed.
+ * A frame takes the size it is given, so the picture fills it and is cropped.
  */
 function renderPool(game: Game, host: PaneHost): RenderElement | null {
   const {Svg} = host.elements;
@@ -125,7 +134,15 @@ function renderPool(game: Game, host: PaneHost): RenderElement | null {
     return null;
   }
 
-  return <Svg source={game.panePicture(host.now)} alt={game.t('title')} />;
+  return (
+    <Svg
+      source={game.panePicture(host.now)}
+      alt={game.t('title')}
+      isInteractive
+      width={POOL_WIDTH}
+      height={host.isGlance ? GLANCE_HEIGHT : POOL_HEIGHT}
+    />
+  );
 }
 
 /** What the pool has made, and how fast it is making more. */

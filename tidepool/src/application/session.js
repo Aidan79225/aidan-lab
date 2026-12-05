@@ -105,7 +105,11 @@ export class Session {
     if (sim.isHighTide(state)) {
       this.driftIn_ -= dt;
       if (this.driftIn_ <= 0 && this.drifts.length < DRIFTS_AT_ONCE) {
-        const drift = {x: 0.1 + this.random_() * 0.8, p: 0};
+        const drift = {
+          x: 0.1 + this.random_() * 0.8,
+          p: 0,
+          span: DRIFT_SECONDS,
+        };
         this.drifts.push(drift);
         const rarity = sim.habOf(state) === 'reef' ? 4 : 1;
         this.driftIn_ = (3.5 + this.random_() * 3) * rarity;

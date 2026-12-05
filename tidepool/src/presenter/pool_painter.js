@@ -844,6 +844,16 @@ function paintPool(c, view, tm, r) {
     sc *= 1 - v.out * 0.85;
     v.px = x;
     v.py = y - (shadow ? 10 * u : 0);
+    // how it is passing through: across for most, up for a jellyfish
+    let passing = null;
+    if (x === cross) {
+      passing = {x: sweep(v.dir * 1.24 * W, v.span, v.a)};
+    } else if (v.id === 'jelly') {
+      passing = {y: sweep(-(fy - sy - 50 * u), v.span, v.a)};
+    }
+    if (passing) {
+      mark(passing);
+    }
     c.globalCompositeOperation = 'lighter';
     const gl = (30 + Math.sin(tm * 4) * 4) * u;
     const g = c.createRadialGradient(x, v.py, 3, x, v.py, gl);
@@ -864,6 +874,9 @@ function paintPool(c, view, tm, r) {
         2.2 * u * tw,
         '#fff3a8',
       );
+    }
+    if (passing) {
+      mark(null);
     }
   }
   if (reveal && reveal.t0 === 0) {
@@ -1216,7 +1229,7 @@ function paintPool(c, view, tm, r) {
     const q = 13 * u * (1 + Math.sin(tm * 6) * 0.07);
     d.px = x;
     d.py = y;
-    mark({x: waver});
+    mark({x: waver, y: sweep(-(fy - sy - 24), d.span, d.p)});
     let g = c.createRadialGradient(x, y, q * 0.5, x, y, q * 2.4);
     g.addColorStop(0, 'rgba(255,236,140,0.55)');
     g.addColorStop(1, 'rgba(255,236,140,0)');
