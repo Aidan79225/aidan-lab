@@ -134,3 +134,6 @@ body.folded #panel { flex-basis: 46px; overflow: hidden; }
 #chipTide { --i: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 13c3-6 6-6 9 0s6 6 9 0c1-2 2-3 4-3v11H1z"/></svg>'); }
 #chipCap { --i: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 8h20l-3 12H5z"/></svg>'); }
 #chipPearls { --i: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>'); }
+
+.card.fresh { animation: fresh 1.5s ease-out; }
+@keyframes fresh { 0%, 40% { box-shadow: 0 4px 0 #0f5145, 0 0 0 3px #fff3a8, 0 0 26px 6px rgba(255, 243, 168, .9); } }

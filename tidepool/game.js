@@ -28,6 +28,7 @@
       fold: "Shop",
       hintTap: "Tap the water for a few extra nutrients.",
       play: "Play", tagline: "Keep every mouth fed.", logo: ["Little", "Tide Pool"],
+      toastHigh: "The tide is in! ×1.5",
       toastMile: "{0} ×{1} — output doubled!", toastNew: "New arrival: {0}!", toastExpand: "The pool grew!",
       hintSpring: "A spring tide is ready: start over with permanent pearls.",
       h: "h", m: "m",
@@ -50,6 +51,7 @@
       fold: "商店",
       hintTap: "點水面可以多拿一點養分。",
       play: "開始", tagline: "讓每一張嘴都吃飽。", logo: ["小潮池"],
+      toastHigh: "漲潮了！產量 ×1.5",
       toastMile: "{0}滿 {1} 隻 — 產量翻倍！", toastNew: "新住民：{0}！", toastExpand: "潮池變大了！",
       hintSpring: "大潮準備好了：重新開始可以拿到永久的珍珠。",
       h: "小時", m: "分",
@@ -102,7 +104,7 @@
   const seen = {}, born = {};
   let driftTimer = 2;
   const tap = { x: 0, y: 0, t: -9 };
-  const hearts = []; let nextHeart = 0, combo = 0, lastTap = -9;
+  const hearts = []; let nextHeart = 0, combo = 0, lastTap = -9, reveal = null, wasHigh = false;
 
   function resize() {
     const box = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -209,7 +211,7 @@
     const each = (id, fn) => {
       const n = Math.min(st.counts[id], SHOWN[id]);
       // the golden ratio spreads them evenly however many there are
-      for (let i = 0; i < n; i++) fn((i * 0.618034 + rnd(id.length * 13.7 + id.charCodeAt(1))) % 1, rnd(i * 3.1 + id.charCodeAt(0)), popScale(id, i, tm));
+      for (let i = 0; i < n; i++) fn((i * 0.618034 + rnd(id.length * 13.7 + id.charCodeAt(1))) % 1, rnd(i * 3.1 + id.charCodeAt(0)), popScale(id, i, tm) * (0.88 + 0.24 * rnd(i * 9.7 + id.length))); // no two quite the same size
     };
     const sand = b => fy + 6 + b * (H - fy) * 0.62;
     const near = b => 0.8 + 0.4 * b; // lower on the screen is nearer to you, so bigger
@@ -278,6 +280,20 @@
       A.put(c, "octopus", x, y - hop(x, y), u * 1.35 * p, 1, tm, a, mood("octopus"), false, 1 - Math.cos(tm * 0.9 + a * 9) * 0.05);
     });
 
+    if (reveal && reveal.t0 === 0) reveal.t0 = tm;
+    if (reveal && tm - reveal.t0 < 1.8 && spot[reveal.id]) { // a newcomer gets a moment in the light
+      const k = (tm - reveal.t0) / 1.8, fade = Math.sin(Math.min(1, k * 1.15) * Math.PI), x = spot[reveal.id][0], y = spot[reveal.id][1] + 22 * u;
+      c.fillStyle = `rgba(4,30,50,${0.35 * fade})`; c.fillRect(0, 0, W, H);
+      c.globalCompositeOperation = "lighter";
+      const g = c.createRadialGradient(x, y, 4, x, y, 90 * u); g.addColorStop(0, `rgba(255,246,190,${0.42 * fade})`); g.addColorStop(1, "rgba(255,246,190,0)");
+      c.fillStyle = g; c.fillRect(x - 95 * u, y - 95 * u, 190 * u, 190 * u);
+      c.fillStyle = `rgba(255,250,210,${0.16 * fade})`; c.beginPath(); c.moveTo(x - 30 * u, sy); c.lineTo(x + 30 * u, sy); c.lineTo(x + 70 * u, y + 20 * u); c.lineTo(x - 70 * u, y + 20 * u); c.closePath(); c.fill();
+      c.globalCompositeOperation = "source-over";
+      c.strokeStyle = `rgba(255,255,255,${0.8 * (1 - k)})`; c.lineWidth = 2.5;
+      for (const d of [0, 0.25]) if (k > d) { c.beginPath(); c.arc(x, y - 6 * u, (k - d) * 110 * u, 0, 7); c.stroke(); }
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + k * 2, q = (30 + k * 60) * u; A.blob(c, x + Math.cos(a) * q, y - 6 * u + Math.sin(a) * q, 2.5 * u * (1 - k), 2.5 * u * (1 - k), "#fff3a8"); }
+    } else if (reveal && tm - reveal.t0 >= 1.8) reveal = null;
+
     // the hungriest kind says what it is missing
     let wants = null;
     for (const sp of S.SPECIES) if (sp.eats && st.counts[sp.id] && r.per[sp.id].fed < 0.999 && (!wants || r.per[sp.id].fed < r.per[wants.id].fed)) wants = sp;
@@ -286,7 +302,7 @@
       c.fillStyle = "rgba(255,255,255,0.95)"; c.strokeStyle = "#1d566d"; c.lineWidth = 1.6;
       c.beginPath(); c.arc(bx, by, q, 0.62 * Math.PI, 0.38 * Math.PI); c.lineTo(bx, by + q * 1.45); c.closePath(); c.fill(); c.stroke();
       const icon = { algae: [0, 9, 0.62], barnacle: [-1, 6, 0.95], snail: [-2, 8, 0.8], crab: [0, 9, 0.62], anemone: [0, 10, 0.62], goby: [1, 0, 0.75] }[wants.eats];
-      A.put(c, wants.eats, bx + icon[0] * u, by + icon[1] * u, icon[2] * u, 1, 0.5, 0.3, 1, false);
+      A.put(c, wants.eats, bx + icon[0] * u, by + icon[1] * u, icon[2] * u, 1, 0.5, A.ICON, 1, false);
     }
 
     // drifting specks and bubbles
@@ -332,6 +348,13 @@
       }
     }
     c.drawImage(scene.fore, 0, 0, W, H);
+    // nearest of all: dark weed in the bottom corners, out of focus
+    c.fillStyle = "rgba(6,42,58,0.86)";
+    for (const side of [0, 1]) for (let k = 0; k < 5; k++) {
+      const bx = side ? W - (4 + k * 15) * u : (4 + k * 15) * u, h = H * (0.24 - k * 0.036), sway = Math.sin(tm * 0.9 + k * 1.3 + side * 2) * 9 * u + (side ? -1 : 1) * h * 0.18, w = 9 * u;
+      c.beginPath(); c.moveTo(bx - w, H + 2); c.quadraticCurveTo(bx - w + sway * 0.2, H - h * 0.55, bx + sway, H - h); c.quadraticCurveTo(bx + w + sway * 0.5, H - h * 0.5, bx + w, H + 2); c.closePath(); c.fill();
+    }
+    { const g = c.createRadialGradient(W / 2, H * 0.55, Math.min(W, H) * 0.45, W / 2, H * 0.55, Math.max(W, H) * 0.8); g.addColorStop(0, "rgba(4,30,46,0)"); g.addColorStop(1, "rgba(4,30,46,0.32)"); c.fillStyle = g; c.fillRect(0, 0, W, H); }
 
     if (dusk > 0.01) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(255,96,60,${0.5 * dusk})`); g.addColorStop(0.3, `rgba(255,170,80,${0.22 * dusk})`); g.addColorStop(0.6, `rgba(255,150,90,${0.06 * dusk})`); g.addColorStop(1, `rgba(90,50,130,${0.16 * dusk})`); c.fillStyle = g; c.fillRect(0, 0, W, H); }
     if (night > 0.01) {
@@ -456,7 +479,7 @@
       if (sp.eats) { // the same picture as its prey's card, so the chain reads at a glance
         const eat = document.createElement("span"); eat.className = "eat"; const pc = document.createElement("canvas"); pc.width = pc.height = 44;
         const pa = { algae: [22, 40, 0.95], barnacle: [18, 34, 1.5], snail: [20, 34, 1.2], crab: [22, 36, 0.95], anemone: [22, 38, 1], goby: [24, 22, 1.2] }[sp.eats];
-        A.put(pc.getContext("2d"), sp.eats, pa[0], pa[1], pa[2], 1, 0.5, 0.3, 1, false);
+        A.put(pc.getContext("2d"), sp.eats, pa[0], pa[1], pa[2], 1, 0.5, A.ICON, 1, false);
         eat.append(pc, document.createTextNode("×" + sp.need)); nameBox.appendChild(eat);
       }
       const cost = document.createElement("span"); cost.className = "cost";
@@ -466,7 +489,7 @@
       b.append(ic, nameBox, cost, info, bar, own); box.appendChild(b);
       const c = ic.getContext("2d");
       const at = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4] }[sp.id];
-      A.put(c, sp.id, at[0], at[1], at[2], 1, 0.5, 0.3, 1, false);
+      A.put(c, sp.id, at[0], at[1], at[2], 1, 0.5, A.ICON, 1, false);
       b.onclick = () => {
         const { k } = bulk(sp.id);
         if (!S.unlocked(st, sp.id) || !k) { beep(160, 0.08, 0.04); return; }
@@ -477,6 +500,7 @@
         const reached = S.MILESTONES.filter(m => m <= st.counts[sp.id]).pop();
         if (S.milestoneMult(st.counts[sp.id]) > before) { toast(t("toastMile", t(sp.id), reached), true); burst(40, true); shake(); beep(784, 0.18, 0.07); setTimeout(() => beep(1047, 0.3, 0.07), 120); }
         else if (firstEver) toast(t("toastNew", t(sp.id)), false);
+        if (firstEver) { reveal = { id: sp.id, t0: 0 }; b.classList.remove("fresh"); void b.offsetWidth; b.classList.add("fresh"); }
         b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
         if (firstEver) Platform.happyTime();
         refresh(); save();
@@ -511,7 +535,7 @@
         continue;
       }
       const { k, sum } = bulk(sp.id);
-      cd.b.className = "card " + (k ? "can" : "cant") + (cd.b.classList.contains("pop") ? " pop" : "");
+      cd.b.className = "card " + (k ? "can" : "cant") + (cd.b.classList.contains("pop") ? " pop" : "") + (cd.b.classList.contains("fresh") ? " fresh" : "");
       { const nx = S.nextMilestone(own), pv = [0].concat(S.MILESTONES).filter(m => m <= own).pop(); cd.barIn.style.width = (nx ? Math.round((own - pv) / (nx - pv) * 100) : 100) + "%"; }
       fill(cd.name, t(sp.id)); fill(cd.own, own ? String(own) : "");
       fill(cd.cost, (k > 1 ? "×" + k + " " : "") + S.fmt(sum));
@@ -555,7 +579,7 @@
       ${layer('fill="#0e5f80" stroke="#0e5f80" stroke-width="26"')}${layer('fill="url(#lg)" stroke="#ffffff" stroke-width="5" paint-order="stroke"')}</g></svg>`;
     fill($("btnPlay"), t("play")); fill($("tagline"), t("tagline"));
     const mc = $("mascots"), c = mc.getContext("2d"); c.clearRect(0, 0, mc.width, mc.height);
-    A.put(c, "starfish", 76, 176, 4.2, 1, 0.5, 0.35, 1, false); A.put(c, "octopus", 236, 92, 4.6, 1, 0.5, 0.3, 1, false); A.put(c, "crab", 384, 180, 4.2, 1, 0.5, 0.3, 1, false);
+    A.put(c, "starfish", 76, 176, 4.2, 1, 0.5, A.ICON, 1, false); A.put(c, "octopus", 236, 92, 4.6, 1, 0.5, A.ICON, 1, false); A.put(c, "crab", 384, 180, 4.2, 1, 0.5, A.ICON, 1, false);
   }
   let started = false;
   function start() {
@@ -629,12 +653,18 @@
     for (const p of ripples) p.a += dt * 2;
     for (const h of hearts) h.a += dt * 0.7;
     while (hearts.length && hearts[0].a >= 1) hearts.shift();
-    for (const p of sparks) { p.a += dt * 1.6; if (p.a < 0) continue; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 40 * dt; }
+    for (const p of sparks) { p.a += dt * 1.6; if (p.a < 0) continue; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += (p.fall ? 420 : -40) * dt; }
     for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].a >= 1) sparks.splice(i, 1);
     if (washT >= 0) { washT += dt; if (washT > 1.3) washT = -1; }
     while (floats.length && floats[0].a >= 1) floats.shift();
     while (ripples.length && ripples[0].a >= 1) ripples.shift();
-    tideLevel += ((S.isHighTide(st) ? 1 : 0) - tideLevel) * Math.min(1, dt * 0.8);
+    const high = S.isHighTide(st);
+    if (high && !wasHigh && started) { // the tide comes in with a splash against the walls
+      toast(t("toastHigh"), true); beep(392, 0.3, 0.05); setTimeout(() => beep(523, 0.4, 0.05), 150);
+      for (let i = 0; i < 46; i++) { const left = i % 2 === 0, x = left ? W * 0.04 : W * 0.96, ang = left ? -Math.PI * (0.1 + Math.random() * 0.4) : -Math.PI * (0.5 + Math.random() * 0.4), v = 80 + Math.random() * 200; sparks.push({ x, y: surfaceY(), vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, a: -Math.random() * 0.4, q: 2 + Math.random() * 3.5, gold: false, fall: true }); }
+    }
+    wasHigh = high;
+    tideLevel += ((high ? 1 : 0) - tideLevel) * Math.min(1, dt * 0.8);
 
     drawPool(tm, S.rates(st));
     if (now - uiAt > 200) { uiAt = now; refresh(); }

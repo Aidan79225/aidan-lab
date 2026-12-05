@@ -31,6 +31,11 @@
     if (mood < 0.999) { c.beginPath(); c.arc(x, y, r + 0.3, Math.PI * 1.08, Math.PI * 1.92); c.closePath(); paint(c, lid, "#26323a", 0.8); }
   }
 
+  // Individuals of a kind come in a few colours. The first is the usual one, and the most common;
+  // icons pass ICON as their seed so they always show it.
+  const ICON = 0.3;
+  function pick(r, list) { const k = r === ICON ? 0 : Math.floor(rnd(r * 53.3) * (list.length + 2)); return list[k < list.length ? k : 0]; }
+
   // Local units: feet (or centre, for swimmers) at 0,0, facing right.
   const DRAW = {
     algae(c, tm, r) {
@@ -61,14 +66,15 @@
       cone();
     },
     snail(c, tm, r, mood) {
+      const P = pick(r, [["#ffc27a", "#cc6a2c", "#7c3d17"], ["#ffd0e0", "#d9668f", "#7a2f4c"], ["#bfeee0", "#3da58c", "#1c5c4c"]]);
       c.lineJoin = "round";
       c.strokeStyle = "#b58f62"; c.lineWidth = 1.8; c.lineCap = "round";
       c.beginPath(); c.moveTo(10, -5); c.lineTo(12.5, -12); c.moveTo(7, -5); c.lineTo(8, -12); c.stroke();
       c.beginPath(); c.moveTo(-9, 0); c.quadraticCurveTo(-10, -5, -3, -5); c.lineTo(8, -5); c.quadraticCurveTo(14, -5, 13, -1); c.quadraticCurveTo(12, 0, 9, 0); c.closePath();
       paint(c, "#f6e0b8", "#a9825a", 1.2);
-      const g = c.createRadialGradient(-3, -14, 1, -1, -11, 9); g.addColorStop(0, "#ffc27a"); g.addColorStop(1, "#cc6a2c");
-      blob(c, -1, -11, 8, 8, g, "#7c3d17", 1.3);
-      c.strokeStyle = "#7c3d17"; c.lineWidth = 1.2; c.beginPath();
+      const g = c.createRadialGradient(-3, -14, 1, -1, -11, 9); g.addColorStop(0, P[0]); g.addColorStop(1, P[1]);
+      blob(c, -1, -11, 8, 8, g, P[2], 1.3);
+      c.strokeStyle = P[2]; c.lineWidth = 1.2; c.beginPath();
       for (let a = 0; a <= 11; a += 0.4) { const q = 6.2 - a * 0.5; c.lineTo(-1 + Math.cos(a) * q, -11 + Math.sin(a) * q); }
       c.stroke();
       c.strokeStyle = "rgba(255,255,255,0.4)"; c.lineWidth = 1.4; c.beginPath(); c.arc(-1, -11, 6.3, Math.PI * 1.15, Math.PI * 1.6); c.stroke();
@@ -96,9 +102,10 @@
       smile(c, 0, -8.5, 3, mood); blush(c, -6.5, -7, 1.9); blush(c, 6.5, -7, 1.9);
     },
     anemone(c, tm, r, mood) {
+      const P = pick(r, [["#a23a70", "#ff9ccb", "#f285b6", "#d95a96"], ["#2f7a4c", "#9be7a8", "#7fd494", "#4fb372"], ["#5a3da0", "#c9a8ff", "#b08ef2", "#8a66d6"]]);
       c.lineCap = "round";
       const tips = [];
-      for (const pass of [["#a23a70", 4.8], ["#ff9ccb", 3.2]]) {
+      for (const pass of [[P[0], 4.8], [P[1], 3.2]]) {
         c.strokeStyle = pass[0]; c.lineWidth = pass[1];
         for (let i = 0; i < 9; i++) {
           const a = (i - 4) * 0.3, sway = Math.sin(tm * 1.6 + i * 0.9 + r * 9) * 3;
@@ -109,35 +116,37 @@
       }
       for (const p of tips) blob(c, p[0], p[1], 2, 2, "#ffe3f1");
       c.beginPath(); c.moveTo(-7, 0); c.quadraticCurveTo(-8.5, -7, -6, -13); c.lineTo(6, -13); c.quadraticCurveTo(8.5, -7, 7, 0); c.closePath();
-      paint(c, grad(c, -7, 0, 7, 0, "#f285b6", "#d95a96"), "#a23a70", 1.3);
+      paint(c, grad(c, -7, 0, 7, 0, P[2], P[3]), P[0], 1.3);
       c.strokeStyle = "rgba(255,255,255,0.3)"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-3, -2); c.lineTo(-2.6, -11); c.stroke();
       blob(c, 0, -13, 6, 1.9, "#c44a86");
       blob(c, -2.4, -7.5, 0.95, 1.15, "#3a1830"); blob(c, 2.4, -7.5, 0.95, 1.15, "#3a1830"); blob(c, -2.1, -7.9, 0.35, 0.35, "#fff"); blob(c, 2.7, -7.9, 0.35, 0.35, "#fff");
       smile(c, 0, -6.3, 1.5, mood); blush(c, -4.4, -5.4, 1.2); blush(c, 4.4, -5.4, 1.2);
     },
     goby(c, tm, r, mood) {
+      const P = pick(r, [["#ffe98f", "#f1c351", "#e7b441"], ["#d6eeff", "#8fc4ee", "#6aa6d8"]]);
       const wag = Math.sin(tm * 9 + r * 9) * 2.2;
       c.lineJoin = "round";
-      c.beginPath(); c.moveTo(-9, 0); c.lineTo(-17, -6 + wag); c.quadraticCurveTo(-14, wag, -17, 6 + wag); c.closePath(); paint(c, "#e7b441", "#8a6a1e", 1.1);
-      c.beginPath(); c.moveTo(-5, -4); c.quadraticCurveTo(0, -11, 5, -4.5); c.closePath(); paint(c, "#e7b441", "#8a6a1e", 1.1);
+      c.beginPath(); c.moveTo(-9, 0); c.lineTo(-17, -6 + wag); c.quadraticCurveTo(-14, wag, -17, 6 + wag); c.closePath(); paint(c, P[2], "#8a6a1e", 1.1);
+      c.beginPath(); c.moveTo(-5, -4); c.quadraticCurveTo(0, -11, 5, -4.5); c.closePath(); paint(c, P[2], "#8a6a1e", 1.1);
       c.beginPath(); c.moveTo(11, 0); c.bezierCurveTo(9, -6.5, -4, -6.5, -10, -1.5); c.lineTo(-10, 1.5); c.bezierCurveTo(-4, 6.5, 9, 6, 11, 0); c.closePath();
-      paint(c, grad(c, 0, -6, 0, 6, "#ffe98f", "#f1c351"), "#8a6a1e", 1.3);
+      paint(c, grad(c, 0, -6, 0, 6, P[0], P[1]), "#8a6a1e", 1.3);
       blob(c, 1, 2.4, 6, 1.9, "rgba(255,250,220,0.7)");
       c.strokeStyle = "rgba(150,105,30,0.55)"; c.lineWidth = 1.3;
       for (const x of [-6, -2.5, 1]) { c.beginPath(); c.moveTo(x, -4); c.quadraticCurveTo(x - 1.2, -1, x, 1); c.stroke(); }
-      c.save(); c.translate(2.5, 2); c.rotate(0.5); blob(c, 0, 0, 2.8, 1.5, "#e7b441", "#8a6a1e", 0.8); c.restore();
-      eye(c, 6, -1.6, 3.1, tm, r, mood, "#ffe98f"); blush(c, 5.5, 2.4, 1.5);
+      c.save(); c.translate(2.5, 2); c.rotate(0.5); blob(c, 0, 0, 2.8, 1.5, P[2], "#8a6a1e", 0.8); c.restore();
+      eye(c, 6, -1.6, 3.1, tm, r, mood, P[0]); blush(c, 5.5, 2.4, 1.5);
     },
     starfish(c, tm, r, mood) {
+      const P = pick(r, [["#ffc070", "#f07f2c", "#b85a14"], ["#ffb3c8", "#e85a8a", "#a52d58"], ["#d9c2ff", "#9a6fe0", "#5b3a96"]]);
       c.save(); c.translate(0, -7); c.rotate((r - 0.5) * 0.7); c.lineJoin = "round";
       const pt = (i, q) => [Math.sin(i * Math.PI / 5) * q, -Math.cos(i * Math.PI / 5) * q];
       c.beginPath(); let p = pt(0, 11); c.moveTo(p[0], p[1]);
       for (let i = 1; i <= 9; i += 2) { const a = pt(i, 4.2), b = pt(i + 1, 11); c.quadraticCurveTo(a[0], a[1], b[0], b[1]); }
       c.closePath();
-      const g = c.createRadialGradient(0, 0, 1, 0, 0, 11); g.addColorStop(0, "#ffc070"); g.addColorStop(1, "#f07f2c");
-      paint(c, g, "#b85a14", 1.5);
+      const g = c.createRadialGradient(0, 0, 1, 0, 0, 11); g.addColorStop(0, P[0]); g.addColorStop(1, P[1]);
+      paint(c, g, P[2], 1.5);
       for (let i = 0; i < 10; i += 2) { p = pt(i, 6.5); blob(c, p[0], p[1], 0.9, 0.9, "#ffe1b0"); p = pt(i, 8.8); blob(c, p[0], p[1], 0.6, 0.6, "#ffe1b0"); }
-      eye(c, -2.4, -0.6, 2.1, tm, r, mood, "#ffc070"); eye(c, 2.4, -0.6, 2.1, tm, r, mood, "#ffc070");
+      eye(c, -2.4, -0.6, 2.1, tm, r, mood, P[0]); eye(c, 2.4, -0.6, 2.1, tm, r, mood, P[0]);
       smile(c, 0, 1.2, 1.7, mood); blush(c, -4.4, 1.6, 1.1); blush(c, 4.4, 1.6, 1.1); c.restore();
     },
     octopus(c, tm, r, mood) {
@@ -385,5 +394,5 @@
     return { sky, under, fore, u, fy };
   }
 
-  root.Art = { rnd, put, blob, buildScene, ROCKS, FLOOR };
+  root.Art = { ICON, rnd, put, blob, buildScene, ROCKS, FLOOR };
 })(typeof self !== "undefined" ? self : this);
