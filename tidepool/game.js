@@ -267,7 +267,7 @@
     }
     for (const f of floor) A.put(c, f[0], f[1], f[2] - (f[7] ? hop(f[1], f[2]) : 0), f[3], f[4], tm, f[5], mood(f[0]), f[6]);
 
-    if (st.pearls > 0) A.put(c, "oyster", W * 0.5, sand(0.97), u * 1.7, 1, tm, 0.2, 1, true);
+    if (st.pearls > 0) A.put(c, "oyster", W * 0.66, sand(0.6), u * 1.45, 1, tm, 0.2, 1, true);
     each("goby", (a, b, p) => {
       const ph = tm * (0.25 + b * 0.2) + a * 6, x = (0.5 + Math.sin(ph) * 0.36) * W, y = sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5;
       const dart = hop(x, y), dir = turn(Math.cos(ph));
@@ -418,7 +418,8 @@
   function burst(count, gold) {
     for (let i = 0; i < count; i++) sparks.push({ x: W * (0.08 + Math.random() * 0.84), y: scene.fy + Math.random() * (H - scene.fy) * 0.5, vx: (Math.random() - 0.5) * 30, vy: -(60 + Math.random() * (gold ? 220 : 120)), a: -Math.random() * 0.3, q: 2 + Math.random() * 3.5, gold });
   }
-  function shake() { const s = $("stage"); s.classList.remove("shake"); void s.offsetWidth; s.classList.add("shake"); }
+  const calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; // no shaking for those who ask
+  function shake() { if (calm) return; const s = $("stage"); s.classList.remove("shake"); void s.offsetWidth; s.classList.add("shake"); }
   let toastTimer = 0;
   function toast(text, gold) {
     const el = $("toast"); el.textContent = text; el.className = gold ? "gold" : ""; void el.offsetWidth; el.classList.add("show");

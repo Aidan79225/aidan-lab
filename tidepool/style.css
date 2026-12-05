@@ -8,7 +8,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 #stage { position: relative; flex: 1 1 0; min-height: 0; overflow: hidden; }
 #pool { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { position: absolute; left: 0; right: 0; top: 0; padding: 8px 12px 18px; pointer-events: none;
-  background: linear-gradient(rgba(10, 60, 90, .42), rgba(10, 60, 90, 0)); }
+  background: linear-gradient(rgba(8, 48, 74, .7), rgba(8, 48, 74, .45) 60%, rgba(8, 48, 74, 0)); }
 #top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
 #bank { display: flex; align-items: baseline; flex-wrap: wrap; text-shadow: 0 2px 0 rgba(8, 50, 75, .55), 0 0 8px rgba(8, 50, 75, .5); }
 #bank::before { content: ""; align-self: center; width: 20px; height: 20px; margin-right: 7px; border-radius: 60% 0 60% 60%; transform: rotate(-45deg);
@@ -16,7 +16,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; }
 #n { display: inline-block; font-size: 32px; font-weight: 800; letter-spacing: .5px; line-height: 1.1; }
 #n.bump { animation: bump .35s ease-out; }
 @keyframes bump { 30% { transform: scale(1.22); color: #ffe98f; } }
-#rate { margin-left: 8px; font-size: 15px; font-weight: 700; color: #d9ffd0; }
+#rate { margin-left: 8px; font-size: 15px; font-weight: 800; color: #e6ffd9; }
 #tools { display: flex; gap: 6px; pointer-events: auto; }
 #tools button { min-width: 38px; height: 36px; padding: 0 9px; border-radius: 12px; font-weight: 800;
   background: linear-gradient(#2f9bb5, #1f7d98); box-shadow: 0 3px 0 #0e4d63, inset 0 1px 0 rgba(255, 255, 255, .35); }
@@ -137,3 +137,7 @@ body.folded #panel { flex-basis: 46px; overflow: hidden; }
 
 .card.fresh { animation: fresh 1.5s ease-out; }
 @keyframes fresh { 0%, 40% { box-shadow: 0 4px 0 #0f5145, 0 0 0 3px #fff3a8, 0 0 26px 6px rgba(255, 243, 168, .9); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #mascots, #logo, #btnPlay, #chips .high, .wide.spring, #n.bump, .card.pop canvas, #stage.shake #pool { animation: none !important; }
+}

@@ -267,7 +267,7 @@
   };
 
   function buildScene(W, H, dpr, level) {
-    const fy = H * FLOOR, u = Math.max(0.8, Math.min(1.7, Math.min(W, H) / 330));
+    const fy = H * FLOOR, u = Math.max(0.6, Math.min(1.7, Math.min(W, H) / 400));
 
     // sky: what shows above the water line
     const [sky, s] = layer(W, H, dpr);
