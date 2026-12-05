@@ -1,5 +1,6 @@
 // Renders the three portal cover images from the game itself.
-// Run from the repository root: node tools/make_covers.js   (needs Playwright with Chromium)
+// Serve tidepool/ on port 8765 first (python3 -m http.server 8765), then from the repository root:
+// node tools/make_covers.js   (needs Playwright with Chromium)
 const path = require("path");
 const { chromium } = require("playwright");
 
@@ -12,7 +13,7 @@ const CSS = "#btnPlay, #tagline { display: none !important; } #title { backgroun
   const browser = await chromium.launch();
   for (const [name, width, height, scale] of SIZES) {
     const page = await (await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, locale: "en-US" })).newPage();
-    await page.goto("file://" + path.resolve(__dirname, "../tidepool/index.html"));
+    await page.goto("http://localhost:8765/index.html");
     await page.addStyleTag({ content: CSS + (name === "landscape" ? "#mascots { display: none; } #logo { width: 52vw !important; }" : "#mascots { width: 46vw !important; }") });
     await page.evaluate(pool => { const st = window.__tidepool.st, counts = Object.assign(st.counts, pool.counts); Object.assign(st, pool, { counts }); window.__tidepool.callVisitor("turtle"); }, POOL);
     await page.waitForTimeout(5000);

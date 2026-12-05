@@ -1,0 +1,168 @@
+/**
+ * @fileoverview What the player is told about the pool, as plain values: the
+ * counters, the shop and the hint. A screen only has to put them somewhere.
+ */
+
+import * as sim from '../domain/sim.js';
+
+const FED = 0.999;
+
+/**
+ * @param {number} part
+ * @param {number} whole
+ * @return {number} A percentage, 0 to 100.
+ */
+function percent(part, whole) {
+  return Math.floor(Math.max(0, Math.min(1, part / whole)) * 100);
+}
+
+/** The bloom meter: how well everyone is fed. */
+function presentHarmony(state, rates, t) {
+  const isFedAll = rates.harmony >= FED;
+  const isBloom = state.bloom >= 1;
+  const bloom = Math.floor(state.bloom * 100);
+  let text = '';
+  if (rates.kinds >= 2) {
+    text = isBloom
+      ? t('bloomOn')
+      : isFedAll
+        ? t('blooming', bloom)
+        : t('harmony', Math.round(rates.harmony * 100));
+  }
+  const tone = isBloom ? 'bloom' : isFedAll ? 'good' : 'warn';
+  return {text, tone, progress: bloom};
+}
+
+/** The tide in the pool, the sun on the reef. */
+function presentCycle(state, rates, t) {
+  const phase = sim.phase(state);
+  const left = Math.ceil(phase.left);
+  const text =
+    sim.habOf(state) === 'reef'
+      ? t(phase.peak ? 'sunny' : 'dusk', left, rates.tideMult)
+      : t(phase.peak ? 'high' : 'low', left);
+  return {text, isPeak: phase.peak, progress: Math.round(phase.p * 100)};
+}
+
+/** One kind of creature in the shop. */
+function presentCard(session, rates, t, mode, species, previous) {
+  const state = session.state;
+  const id = species.id;
+  const prey = species.eats ? {id: species.eats, need: species.need} : null;
+  if (!sim.unlocked(state, id)) {
+    return {id, prey, isLocked: true, info: t('locked', t(previous.id))};
+  }
+  const owned = state.counts[id];
+  const {count, sum} = session.quote(id, mode);
+  const next = sim.nextMilestone(owned);
+  const reached = [0].concat(sim.MILESTONES).filter((m) => m <= owned).pop();
+  const each = species.prod * sim.milestoneMult(owned);
+  const info = [t('each', sim.fmt(each))];
+  if (next) {
+    info.push(t('nextAt', next));
+  }
+  const wanted = sim.demandOn(state, id);
+  const food = sim.food(state, id);
+  const fed = rates.per[id].fed;
+  const isHungry = !!species.eats && owned > 0 && fed < FED;
+  return {
+    id,
+    prey,
+    isLocked: false,
+    name: t(id),
+    owned,
+    count,
+    canBuy: count > 0,
+    cost: (count > 1 ? '×' + count + ' ' : '') + sim.fmt(sum),
+    affordProgress: count ? 100 : percent(state.n, sum),
+    milestoneProgress: next ? percent(owned - reached, next - reached) : 100,
+    info: info.join(' · '),
+    eaten:
+      wanted > 0
+        ? {text: t('feeds', wanted, food), isShort: wanted > food}
+        : null,
+    hunger: isHungry ? t('fed', Math.round(fed * 100)) : null,
+    fed,
+    isHungry,
+  };
+}
+
+/** The one thing most worth saying right now. */
+function presentHint(session, t, cards, isFull, gain, isShellFull) {
+  const state = session.state;
+  const creatures = sim.total(state);
+  const hungry = cards
+    .filter((card) => card.isHungry)
+    .sort((a, b) => a.fed - b.fed)[0];
+  if (creatures === 0) {
+    return t('hintFirst');
+  }
+  if (session.canGreet()) {
+    return t('hintGuest');
+  }
+  if (hungry) {
+    const fed = Math.round(hungry.fed * 100);
+    return t('hintHungry', hungry.name, fed, t(hungry.prey.id));
+  }
+  if (isFull && state.level < sim.MAX_LEVEL) {
+    return t('hintFull');
+  }
+  if (session.drifts.length) {
+    return t('hintHigh');
+  }
+  if (isShellFull) {
+    return t('hintFull2');
+  }
+  if (gain >= 3 && state.pearls === 0) {
+    return t('hintSpring');
+  }
+  if (creatures > 3 && Math.floor(state.tideT / 20) % 2) {
+    return t('hintDrag');
+  }
+  return t('hintTap');
+}
+
+/**
+ * @param {!Session} session
+ * @param {function(string, ...*): string} t A translator.
+ * @param {number} mode How many the shop buys at once.
+ * @return {!Object} Everything the heads-up display says.
+ */
+export function presentHud(session, t, mode) {
+  const state = session.state;
+  const rates = sim.rates(state);
+  const creatures = sim.total(state);
+  const room = sim.cap(state);
+  const isFull = creatures >= room;
+  const kinds = sim.speciesOf(state);
+  const cards = kinds.map((species, i) =>
+    presentCard(session, rates, t, mode, species, kinds[i - 1]),
+  );
+  const gain = sim.pearlsOnReset(state);
+  const isShellFull = gain >= sim.pearlCap(state);
+  const pearls = state.pearls;
+  return {
+    nutrients: sim.fmt(state.n),
+    rate: '+' + sim.fmt(rates.total) + t('perSec'),
+    harmony: presentHarmony(state, rates, t),
+    cycle: presentCycle(state, rates, t),
+    room: {text: t('cap', creatures, room), isFull},
+    pearls: pearls
+      ? t('pearls', pearls, pearls * 10, sim.pearlMax(state))
+      : '',
+    cards,
+    expand: {
+      text:
+        state.level >= sim.MAX_LEVEL
+          ? t('expandMax')
+          : t('expand', sim.fmt(sim.expandCost(state.level))),
+      canExpand: sim.canExpand(state),
+    },
+    spring: {
+      isReady: gain >= 1,
+      text: gain >= 1 ? t(isShellFull ? 'springFull' : 'spring', gain) : '',
+    },
+    canUpgrade: sim.UPGRADES.some((up) => sim.canUpgrade(state, up.id)),
+    hint: presentHint(session, t, cards, isFull, gain, isShellFull),
+  };
+}

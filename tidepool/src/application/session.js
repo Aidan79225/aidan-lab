@@ -1,0 +1,350 @@
+/**
+ * @fileoverview One sitting at the pool: the state, whoever is passing
+ * through, and everything the player can do. It knows nothing of screens,
+ * sound or storage, so the web page and the Claude mod drive the same one.
+ */
+
+import * as sim from '../domain/sim.js';
+
+/** How long each visitor takes to cross the pool, in seconds. */
+const VISIT_SECONDS = {turtle: 22, puffer: 16, hermit: 24, jelly: 18, seahorse: 12};
+
+/** A day of the sky that visitors keep, whatever the shore, in seconds. */
+const SKY_PERIOD = 360;
+const NIGHT_FROM = 0.62;
+const NIGHT_UNTIL = 0.92;
+
+const FIRST_DRIFT_AFTER = 2;
+const FIRST_VISIT_AFTER = 35;
+const DRIFT_SECONDS = 8;
+const DRIFTS_AT_ONCE = 3;
+const DRIFT_RIPE_AT = 0.55;
+const CREATURES_BEFORE_VISITS = 5;
+const MOST_BOUGHT_AT_ONCE = 500;
+const CHECK_EVERY = 0.2;
+
+/**
+ * Something that happened while time passed, for whoever shows the game.
+ * @typedef {{type: string, id?: string, drift?: !Object, amount?: number,
+ *     achievement?: !Object}} SessionEvent
+ */
+
+/** One sitting at the pool. */
+export class Session {
+  /**
+   * @param {!Object} state A pool as the rules keep it.
+   * @param {function(): number=} random A source of chance, 0 to 1.
+   */
+  constructor(state, random = Math.random) {
+    /** @type {!Object} */
+    this.state = state;
+    /** @private @const */
+    this.random_ = random;
+    /** @type {!Array<{x: number, p: number}>} Glowing bubbles on their way. */
+    this.drifts = [];
+    /** @type {?Object} Whoever is passing through. */
+    this.visitor = null;
+    /** @private */
+    this.driftIn_ = FIRST_DRIFT_AFTER;
+    /** @private */
+    this.visitIn_ = FIRST_VISIT_AFTER;
+    /** @private */
+    this.checkIn_ = 0;
+    this.settle_();
+  }
+
+  /** Forgets what was passing and takes the pool as it now stands. @private */
+  settle_() {
+    this.drifts.length = 0;
+    this.visitor = null;
+    this.wasBloom_ = this.state.bloom >= 1;
+    this.wasPeak_ = sim.isHighTide(this.state);
+  }
+
+  /**
+   * Lets time pass.
+   * @param {number} dt Seconds.
+   * @param {{encounters: (boolean|undefined)}=} options Without encounters
+   *     nobody new comes by: for a title screen.
+   * @return {!Array<!SessionEvent>}
+   */
+  advance(dt, {encounters = true} = {}) {
+    const events = [];
+    sim.tick(this.state, dt);
+    this.advanceDrifts_(dt, events);
+    if (encounters) {
+      this.advanceVisitor_(dt, events);
+    }
+    const isBloom = this.state.bloom >= 1;
+    if (isBloom && !this.wasBloom_) {
+      events.push({type: 'bloom'});
+    }
+    this.wasBloom_ = isBloom;
+    const isPeak = sim.isHighTide(this.state);
+    if (isPeak && !this.wasPeak_) {
+      events.push({type: 'peak'});
+    }
+    this.wasPeak_ = isPeak;
+    this.checkIn_ -= dt;
+    if (this.checkIn_ <= 0) {
+      this.checkIn_ = CHECK_EVERY;
+      this.check_(events);
+    }
+    return events;
+  }
+
+  /** @private */
+  advanceDrifts_(dt, events) {
+    const state = this.state;
+    if (sim.isHighTide(state)) {
+      this.driftIn_ -= dt;
+      if (this.driftIn_ <= 0 && this.drifts.length < DRIFTS_AT_ONCE) {
+        const drift = {x: 0.1 + this.random_() * 0.8, p: 0};
+        this.drifts.push(drift);
+        const rarity = sim.habOf(state) === 'reef' ? 4 : 1;
+        this.driftIn_ = (3.5 + this.random_() * 3) * rarity;
+        events.push({type: 'driftSpawned', drift});
+      }
+    }
+    for (const drift of this.drifts) {
+      drift.p += dt / DRIFT_SECONDS;
+    }
+    if (sim.upLevel(state, 'auto')) {
+      const ripe = this.drifts.find((drift) => drift.p > DRIFT_RIPE_AT);
+      if (ripe) {
+        events.push({
+          type: 'driftCollected',
+          drift: ripe,
+          amount: this.collectDrift(ripe),
+        });
+      }
+    }
+    this.drifts = this.drifts.filter((drift) => drift.p < 1);
+  }
+
+  /** @private */
+  advanceVisitor_(dt, events) {
+    const visitor = this.visitor;
+    if (!visitor) {
+      this.visitIn_ -= dt;
+      const isLively = sim.total(this.state) >= CREATURES_BEFORE_VISITS;
+      if (this.visitIn_ <= 0 && isLively) {
+        events.push({type: 'visitorArrived', id: this.callVisitor().id});
+      }
+      return;
+    }
+    visitor.a += dt / visitor.span;
+    if (visitor.caught) {
+      visitor.out += dt * 1.5;
+    }
+    if (visitor.a >= 1 || visitor.out >= 1) {
+      this.visitor = null;
+      const sooner = 1 - 0.2 * sim.upLevel(this.state, 'guests');
+      this.visitIn_ = (50 + this.random_() * 50) * sooner;
+      events.push({type: 'visitorLeft', id: visitor.id});
+    }
+  }
+
+  /** Deeds done and shores reached since the last look. @private */
+  check_(events) {
+    for (const achievement of sim.checkAchievements(this.state)) {
+      events.push({type: 'achievement', achievement});
+    }
+    for (const id of sim.openHabitats(this.state)) {
+      events.push({type: 'habitatOpened', id});
+    }
+  }
+
+  /** @return {boolean} Whether the sky is dark enough for night visitors. */
+  isNight() {
+    const p = (this.state.tideT % SKY_PERIOD) / SKY_PERIOD;
+    return p > NIGHT_FROM && p < NIGHT_UNTIL;
+  }
+
+  /**
+   * Brings a visitor in: the one named, or one drawn by lot.
+   * @param {string=} id
+   * @return {!Object} The visitor.
+   */
+  callVisitor(id) {
+    if (!id) {
+      const dark = this.isNight();
+      const pool = sim.VISITORS.filter((v) => !v.night || dark);
+      let lot = this.random_() * pool.reduce((sum, v) => sum + v.weight, 0);
+      id = (pool.find((v) => (lot -= v.weight) < 0) || pool[0]).id;
+    }
+    this.visitor = {
+      id,
+      a: 0,
+      span: VISIT_SECONDS[id],
+      dir: this.random_() < 0.5 ? -1 : 1,
+      x: this.random_(),
+      y: this.random_(),
+      caught: false,
+      out: 0,
+    };
+    return this.visitor;
+  }
+
+  /** @return {boolean} Whether somebody is there to be greeted. */
+  canGreet() {
+    return !!this.visitor && !this.visitor.caught;
+  }
+
+  /**
+   * Greets the visitor.
+   * @return {?Object} What it left behind, or null with nobody to greet.
+   */
+  greet() {
+    if (!this.canGreet()) {
+      return null;
+    }
+    const result = sim.visit(this.state, this.visitor.id);
+    this.visitor.caught = true;
+    if (result.bloom) {
+      // the visitor's own news covers it
+      this.wasBloom_ = this.state.bloom >= 1;
+    }
+    return result;
+  }
+
+  /**
+   * Catches a glowing bubble.
+   * @param {!Object} drift One of `drifts`.
+   * @return {number} What it was worth.
+   */
+  collectDrift(drift) {
+    const at = this.drifts.indexOf(drift);
+    if (at < 0) {
+      return 0;
+    }
+    this.drifts.splice(at, 1);
+    return sim.collect(this.state);
+  }
+
+  /** @return {number} What the tap was worth. */
+  tap() {
+    return sim.tap(this.state);
+  }
+
+  /**
+   * What buying in the given mode would get right now.
+   * @param {string} id A species.
+   * @param {number} mode How many are wanted at once; Infinity for all.
+   * @return {{count: number, sum: number}} How many, and for how much; with
+   *     none affordable, the price of one.
+   */
+  quote(id, mode) {
+    const state = this.state;
+    const room = sim.cap(state) - sim.total(state);
+    const limit = Math.min(mode, room, MOST_BOUGHT_AT_ONCE);
+    let count = 0;
+    let sum = 0;
+    while (count < limit && sum + sim.price(state, id, count) <= state.n) {
+      sum += sim.price(state, id, count);
+      count++;
+    }
+    return {count, sum: count ? sum : sim.price(state, id)};
+  }
+
+  /**
+   * Buys as many as the mode allows.
+   * @param {string} id A species.
+   * @param {number} mode
+   * @return {{count: number, firstEver: boolean, milestone: ?number}}
+   *     How many came, whether the kind is new here, and the milestone the
+   *     purchase reached, if it reached one.
+   */
+  buy(id, mode) {
+    const state = this.state;
+    const {count} = this.quote(id, mode);
+    if (!sim.unlocked(state, id) || !count) {
+      return {count: 0, firstEver: false, milestone: null};
+    }
+    const owned = state.counts[id];
+    const before = sim.milestoneMult(owned);
+    for (let i = 0; i < count; i++) {
+      sim.buy(state, id);
+    }
+    const now = state.counts[id];
+    const reached = sim.milestoneMult(now) > before;
+    return {
+      count,
+      firstEver: owned === 0,
+      milestone: reached ? sim.MILESTONES.filter((m) => m <= now).pop() : null,
+    };
+  }
+
+  /** @return {boolean} Whether the pool grew. */
+  expand() {
+    return sim.expand(this.state);
+  }
+
+  /** @return {number} Pearls gained; 0 when no spring tide was ready. */
+  springTide() {
+    const gain = sim.springTide(this.state);
+    if (gain > 0) {
+      this.settle_();
+    }
+    return gain;
+  }
+
+  /**
+   * Goes to another shore.
+   * @param {string} habitat
+   * @param {number} now Milliseconds.
+   * @return {number} What that shore gathered alone; -1 when it is closed
+   *     or is where the player already is.
+   */
+  goTo(habitat, now) {
+    const gained = sim.switchTo(this.state, habitat, now);
+    if (gained >= 0) {
+      this.settle_();
+    }
+    return gained;
+  }
+
+  /**
+   * Pays for time spent away.
+   * @param {number} seconds
+   * @return {{gained: number, minutes: number}} What was gathered, over how
+   *     many paid minutes; nothing for a short absence, which simply passes.
+   */
+  welcomeBack(seconds) {
+    const state = this.state;
+    const gained = sim.offline(state, seconds);
+    if (gained <= 0) {
+      sim.tick(state, Math.max(0, Math.min(seconds, 60)));
+      return {gained: 0, minutes: 0};
+    }
+    const paid = sim.OFFLINE_CAP * (1 + sim.upLevel(state, 'offline'));
+    return {gained, minutes: Math.floor(Math.min(seconds, paid) / 60)};
+  }
+
+  /**
+   * Hands over the day's shells, once a day.
+   * @param {!Date} date The player's own clock.
+   * @return {?{streak: number, shells: number}}
+   */
+  claimDaily(date) {
+    const local = date.getTime() - date.getTimezoneOffset() * 60000;
+    return sim.claimDaily(this.state, Math.floor(local / 864e5));
+  }
+
+  /**
+   * Takes up another pool: a loaded save, or a new beginning.
+   * @param {!Object} state
+   */
+  adopt(state) {
+    this.state = state;
+    this.settle_();
+  }
+
+  /**
+   * Starts over from nothing.
+   * @param {number} now Milliseconds.
+   */
+  reset(now) {
+    this.adopt(sim.newState(now));
+  }
+}

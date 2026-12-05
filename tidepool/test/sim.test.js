@@ -1,6 +1,6 @@
 // Run: node tidepool/test/sim.test.js
-const assert = require("assert");
-const S = require("../sim.js");
+import assert from "assert";
+import * as S from "../src/domain/sim.js";
 
 const st = () => S.newState(0);
 
