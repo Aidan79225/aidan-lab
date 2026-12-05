@@ -124,3 +124,13 @@ body.folded #panel { flex-basis: 46px; overflow: hidden; }
   .card canvas { width: 44px; height: 44px; }
   .card .own { left: 34px; top: 33px; }
 }
+
+#modalArt { display: block; width: 240px; max-width: 100%; height: auto; margin: -6px auto 6px; }
+#modalArt[hidden] { display: none; }
+#tools button { display: inline-flex; align-items: center; justify-content: center; }
+#chips span::before { content: ""; display: inline-block; width: 14px; height: 14px; margin: 0 5px -2px -2px; background: currentColor;
+  -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+#chipHarmony { --i: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 21s-8-5-8-11a4.5 4.5 0 018-3 4.5 4.5 0 018 3c0 6-8 11-8 11z"/></svg>'); }
+#chipTide { --i: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M1 13c3-6 6-6 9 0s6 6 9 0c1-2 2-3 4-3v11H1z"/></svg>'); }
+#chipCap { --i: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 8h20l-3 12H5z"/></svg>'); }
+#chipPearls { --i: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>'); }

@@ -159,9 +159,28 @@
     },
   };
 
+  // Not a species: the shell that holds your pearls. Drawn through put() like everything else.
+  DRAW.oyster = function (c, tm) {
+    c.lineJoin = "round";
+    c.beginPath(); c.moveTo(-13, -4); c.bezierCurveTo(-17, -24, 17, -24, 13, -4); c.closePath();
+    const g = c.createLinearGradient(-12, -20, 12, -4); g.addColorStop(0, "#ffe1ee"); g.addColorStop(0.5, "#e6f1ff"); g.addColorStop(1, "#fff3d6");
+    paint(c, g, "#8a7868", 1.3);
+    c.strokeStyle = "rgba(138,120,104,0.45)"; c.lineWidth = 0.9;
+    for (let i = -3; i <= 3; i++) { c.beginPath(); c.moveTo(0, -4); c.lineTo(i * 3.6, -17.5 + Math.abs(i) * 1.6); c.stroke(); }
+    blob(c, 0, -4.5, 11.5, 3.6, "#f6dfe9");
+    const p = c.createRadialGradient(-1.5, -9.5, 0.5, 0, -8, 4.6); p.addColorStop(0, "#ffffff"); p.addColorStop(0.55, "#efeaf8"); p.addColorStop(1, "#b9aede");
+    blob(c, 0, -8, 4.4, 4.4, p, "#8d82b8", 0.8);
+    blob(c, 1.6, -6.4, 1.4, 0.9, "rgba(255,200,225,0.55)");
+    c.beginPath(); c.moveTo(-13.5, -4); c.quadraticCurveTo(0, 7, 13.5, -4); c.quadraticCurveTo(0, 1.5, -13.5, -4); c.closePath(); paint(c, "#cdbcae", "#8a7868", 1.3);
+    const tw = Math.max(0, Math.sin(tm * 2.5)); // a glint that comes and goes
+    c.fillStyle = `rgba(255,255,255,${tw})`; c.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = i % 2 ? 0.7 : 3.2; c.lineTo(-2 + Math.cos(a) * q, -10.5 + Math.sin(a) * q); }
+    c.closePath(); c.fill();
+  };
+
   // mood 1 = fully fed. A hungry creature fades a little and its eyelids droop.
   // stretch > 1 pulls the body long and thin (a fish darting), < 1 squashes it; volume is kept either way.
-  const STILL = { algae: 1, barnacle: 1 };
+  const STILL = { algae: 1, barnacle: 1, oyster: 1 };
   function put(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
     c.save(); c.translate(x, y);
     if (shadow) blob(c, 0, 1.5 * scale, 11 * scale, 2.6 * scale, "rgba(40,30,10,0.16)");

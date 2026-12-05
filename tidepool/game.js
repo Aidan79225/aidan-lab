@@ -102,7 +102,7 @@
   const seen = {}, born = {};
   let driftTimer = 2;
   const tap = { x: 0, y: 0, t: -9 };
-  const hearts = []; let nextHeart = 0;
+  const hearts = []; let nextHeart = 0, combo = 0, lastTap = -9;
 
   function resize() {
     const box = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -265,6 +265,7 @@
     }
     for (const f of floor) A.put(c, f[0], f[1], f[2] - (f[7] ? hop(f[1], f[2]) : 0), f[3], f[4], tm, f[5], mood(f[0]), f[6]);
 
+    if (st.pearls > 0) A.put(c, "oyster", W * 0.5, sand(0.97), u * 1.7, 1, tm, 0.2, 1, true);
     each("goby", (a, b, p) => {
       const ph = tm * (0.25 + b * 0.2) + a * 6, x = (0.5 + Math.sin(ph) * 0.36) * W, y = sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5;
       const dart = hop(x, y), dir = turn(Math.cos(ph));
@@ -372,12 +373,12 @@
       c.fillStyle = "#ff7fa8"; c.fill(); c.strokeStyle = "#c2416d"; c.lineWidth = 1; c.stroke(); c.restore();
     }
     c.lineWidth = 2;
-    for (const p of ripples) { c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - p.a)})`; c.beginPath(); c.arc(p.x, p.y, 6 + p.a * 28, 0, 7); c.stroke(); }
+    for (const p of ripples) { if (p.a < 0) continue; c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - p.a)})`; c.beginPath(); c.arc(p.x, p.y, 6 + p.a * 28, 0, 7); c.stroke(); }
     for (const p of sparks) if (p.a >= 0) A.blob(c, p.x, p.y, p.q * (1 - p.a * 0.5), p.q * (1 - p.a * 0.5), `rgba(${p.gold ? "255,232,130" : "255,255,255"},${0.9 * (1 - p.a)})`);
     c.textAlign = "center"; c.lineJoin = "round";
     for (const f of floats) {
       const y = f.y - f.a * 38, al = 1 - f.a * f.a;
-      c.font = `800 ${f.big ? 22 : 16}px ${FONT}`;
+      c.font = `800 ${f.size}px ${FONT}`;
       c.lineWidth = 4; c.strokeStyle = `rgba(10,50,70,${0.75 * al})`; c.strokeText(f.text, f.x, y);
       c.fillStyle = f.big ? `rgba(255,236,150,${al})` : `rgba(255,255,255,${al})`; c.fillText(f.text, f.x, y);
     }
@@ -403,7 +404,7 @@
 
   function pulse(x, y, amount, big) {
     S.tick(st, 0); st.n += amount; st.life += amount;
-    floats.push({ x, y, a: 0, big, text: "+" + S.fmt(amount) });
+    floats.push({ x, y, a: 0, big, size: big ? 22 : 15 + Math.min(combo, 12) * 0.7, text: "+" + S.fmt(amount) });
     ripples.push({ x, y, a: 0 });
     for (let i = 0; i < (big ? 14 : 5); i++) {
       const ang = Math.random() * 6.28, v = (big ? 90 : 45) * (0.4 + Math.random());
@@ -419,7 +420,10 @@
     if (hit >= 0) { drifts.splice(hit, 1); pulse(x, y, S.driftValue(st), true); beep(880, 0.25, 0.08); beep(1320, 0.3, 0.05); return; }
     if (y < surfaceY() - 6) return;
     tap.x = x; tap.y = y; tap.t = performance.now() / 1000;
-    pulse(x, y, S.tapValue(st), false); beep(520 + Math.random() * 80, 0.08, 0.04);
+    // quick taps build a run: the notes climb and every tenth tap throws up a spray
+    const nowT = performance.now() / 1000; combo = nowT - lastTap < 0.6 ? combo + 1 : 0; lastTap = nowT;
+    pulse(x, y, S.tapValue(st), false); beep(Math.min(1100, 500 + combo * 28), 0.08, 0.04);
+    if (combo > 0 && combo % 10 === 0) { ripples.push({ x, y, a: -0.25 }, { x, y, a: -0.5 }); for (let i = 0; i < 12; i++) { const ang = -Math.PI * (0.15 + Math.random() * 0.7), v = 120 + Math.random() * 120; sparks.push({ x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, a: 0, q: 2 + Math.random() * 2.5, gold: true }); } beep(1320, 0.2, 0.05); }
   });
 
   // ---------- panel ----------
@@ -481,7 +485,9 @@
     }
     fill($("btnFold"), (document.body.classList.contains("folded") ? "▲ " : "▼ ") + t("fold"));
     fill($("btnLang"), t("lang"));
-    fill($("btnMute"), muted ? "♪✕" : "♪");
+    const icon = d => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+    $("btnMute").innerHTML = icon('<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/>' + (muted ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>' : '<path d="M15.5 9a4.2 4.2 0 010 6M18.5 6.5a8 8 0 010 11"/>'));
+    $("btnReset").innerHTML = icon('<path d="M5.5 13a6.5 6.5 0 102-5"/><path d="M4 4.5v4.5h4.5"/>');
     drawTitle();
     document.title = t("title"); document.documentElement.lang = lang === "zh" ? "zh-Hant" : "en";
   }
@@ -561,8 +567,22 @@
   $("btnPlay").onclick = start;
 
   // ---------- dialogs ----------
-  function dialog(title, body, buttons) {
+  const DIALOG_ART = {
+    spring(c) { // the shell, open, in a wash of light
+      const g = c.createRadialGradient(120, 70, 5, 120, 70, 110); g.addColorStop(0, "rgba(255,243,168,0.9)"); g.addColorStop(1, "rgba(255,243,168,0)"); c.fillStyle = g; c.fillRect(0, 0, 240, 120);
+      A.put(c, "oyster", 120, 104, 4.2, 1, 0.6, 0.2, 1, false);
+      for (const p of [[40, 40, 5], [200, 34, 6], [64, 84, 3.5], [186, 82, 4]]) A.blob(c, p[0], p[1], p[2], p[2], "rgba(255,255,255,0.9)");
+    },
+    back(c) { // a moon, and a snail that slept through it
+      A.blob(c, 186, 34, 18, 18, "#fff7d6"); A.blob(c, 194, 28, 15, 15, "#1f6a86");
+      for (const p of [[40, 26], [84, 16], [130, 38], [220, 70], [24, 66]]) A.blob(c, p[0], p[1], 1.8, 1.8, "#fff");
+      A.put(c, "snail", 104, 108, 3.6, 1, 0.05, 0.983, 0.5, true);
+      c.fillStyle = "#fff"; c.font = "800 20px sans-serif"; c.fillText("z", 150, 62); c.font = "800 14px sans-serif"; c.fillText("z", 166, 46);
+    },
+  };
+  function dialog(title, body, buttons, art) {
     fill($("modalTitle"), title); fill($("modalBody"), body);
+    const pic = $("modalArt"), pc = pic.getContext("2d"); pc.clearRect(0, 0, 240, 120); pic.hidden = !art; if (art) DIALOG_ART[art](pc);
     const row = $("modalBtns"); row.textContent = "";
     for (const bt of buttons) {
       const b = document.createElement("button"); b.type = "button"; b.textContent = bt.label; if (bt.primary) b.className = "primary";
@@ -575,14 +595,14 @@
     const gained = S.offline(st, seconds);
     if (gained <= 0) { S.tick(st, Math.max(0, Math.min(seconds, 60))); return; }
     const mins = Math.floor(Math.min(seconds, 4 * 3600) / 60), span = mins >= 60 ? Math.floor(mins / 60) + t("h") + " " + (mins % 60) + t("m") : mins + t("m");
-    dialog(t("backTitle"), t("backBody", span, S.fmt(gained)), [{ label: t("ok"), primary: true }]);
+    dialog(t("backTitle"), t("backBody", span, S.fmt(gained)), [{ label: t("ok"), primary: true }], "back");
   }
 
   $("btnExpand").onclick = () => { if (S.expand(st)) { beep(440, 0.2, 0.06); toast(t("toastExpand"), false); burst(24, false); shake(); refresh(); save(); } else beep(160, 0.08, 0.04); };
   $("btnSpring").onclick = () => dialog(t("springTitle"), t("springBody", S.pearlsOnReset(st)), [
     { label: t("cancel") },
     { label: t("go"), primary: true, run() { S.springTide(st); drifts.length = 0; washT = 0; beep(330, 0.5, 0.07); beep(660, 0.7, 0.05); Platform.happyTime(); refresh(); save(); } },
-  ]);
+  ], "spring");
   $("btnReset").onclick = () => dialog(t("resetTitle"), t("resetBody"), [
     { label: t("cancel"), primary: true },
     { label: t("reset"), run() { st = S.newState(Date.now()); drifts.length = 0; refresh(); save(); } },
