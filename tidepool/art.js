@@ -179,7 +179,55 @@
     const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); return [cv, c];
   }
 
-  function buildScene(W, H, dpr) {
+  // Things that settle in as the pool is expanded: [kind, x, how far down the sand, size]
+  const DECOR = [
+    ["lettuce", 0.3, 0.05, 1], ["urchin", 0.68, 0.1, 1], ["coralline", 0.42, 0.02, 1], ["mussels", 0.1, 0.0, 1],
+    ["sponge", 0.74, 0.0, 1], ["urchin", 0.36, 0.22, 0.8], ["coralline", 0.9, 0.06, 1.1], ["lettuce", 0.62, 0.3, 0.9],
+    ["mussels", 0.46, 0.0, 1.1], ["sponge", 0.06, 0.12, 0.9], ["urchin", 0.94, 0.2, 0.9], ["coralline", 0.24, 0.16, 0.9],
+    ["lettuce", 0.82, 0.14, 1.1], ["sponge", 0.5, 0.2, 0.8], ["mussels", 0.78, 0.04, 0.9], ["urchin", 0.16, 0.3, 1],
+  ];
+  const DECO = {
+    urchin(c) {
+      c.strokeStyle = "#5a3299"; c.lineWidth = 1.2; c.lineCap = "round";
+      for (let i = 0; i < 18; i++) { const a = Math.PI + (i / 17) * Math.PI * 1.0 + (rnd(i) - 0.5) * 0.15, q = 11 + rnd(i * 3) * 4; c.beginPath(); c.moveTo(0, -4); c.lineTo(Math.cos(a) * q, -4 + Math.sin(a) * q); c.stroke(); }
+      c.beginPath(); c.ellipse(0, -4, 7, 5.5, 0, Math.PI, 0); c.closePath(); paint(c, grad(c, 0, -10, 0, -3, "#a47be8", "#6f45bd"), "#4a2785", 1.2);
+      blob(c, -2.5, -7, 2.2, 1, "rgba(255,255,255,0.35)");
+    },
+    mussels(c) {
+      for (const m of [[-7, 0, -0.5], [0, -1, 0.1], [7, 0, 0.6], [3.5, -6, 0.3], [-3.5, -6, -0.2]]) {
+        c.save(); c.translate(m[0], m[1]); c.rotate(m[2]);
+        c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(-5, -3, -4, -11, 0, -12); c.bezierCurveTo(4, -11, 5, -3, 0, 0); c.closePath();
+        paint(c, grad(c, -4, 0, 4, 0, "#3d5488", "#1d2a4f"), "#131c38", 1);
+        c.strokeStyle = "rgba(160,190,255,0.5)"; c.lineWidth = 0.9; c.beginPath(); c.moveTo(-1.6, -3); c.quadraticCurveTo(-2.6, -7, -1, -10); c.stroke(); c.restore();
+      }
+    },
+    coralline(c) {
+      c.strokeStyle = "#e9739f"; c.lineCap = "round";
+      const twig = (x, y, a, len, w) => {
+        const x2 = x + Math.sin(a) * len, y2 = y - Math.cos(a) * len;
+        c.lineWidth = w; c.beginPath(); c.moveTo(x, y); c.lineTo(x2, y2); c.stroke();
+        if (len > 3.2) { twig(x2, y2, a - 0.5, len * 0.7, w * 0.8); twig(x2, y2, a + 0.45, len * 0.72, w * 0.8); }
+        else blob(c, x2, y2, 1.1, 1.1, "#ffc6dc");
+      };
+      twig(-3, 0, -0.25, 7, 2.4); twig(4, 0, 0.3, 6, 2.2);
+    },
+    lettuce(c) {
+      for (const k of [[-5, 0.85, "#7fd65a"], [4, 1, "#a6ec74"]]) {
+        c.beginPath(); c.moveTo(k[0] - 4, 0);
+        for (let i = 0; i <= 10; i++) { const a = Math.PI + i / 10 * Math.PI, q = (10 + Math.sin(i * 2.4 + k[0]) * 2.4) * k[1]; c.lineTo(k[0] + Math.cos(a) * q * 0.8, Math.sin(a) * q * 1.3); }
+        c.closePath(); paint(c, k[2], "#3f9a3a", 1.1);
+        c.strokeStyle = "rgba(255,255,255,0.3)"; c.lineWidth = 0.9; c.beginPath(); c.moveTo(k[0], -1); c.lineTo(k[0] - 1, -9 * k[1]); c.stroke();
+      }
+    },
+    sponge(c) {
+      for (const m of [[-5, -5, 5.5], [3, -7, 7], [8, -3.5, 4]]) {
+        blob(c, m[0], m[1], m[2], m[2] * 1.05, grad(c, 0, -14, 0, 0, "#ffc05a", "#ee8a2a"), "#b05e12", 1.1);
+        blob(c, m[0], m[1] - m[2] * 0.45, m[2] * 0.36, m[2] * 0.2, "#8a4208");
+      }
+    },
+  };
+
+  function buildScene(W, H, dpr, level) {
     const fy = H * FLOOR, u = Math.max(0.8, Math.min(1.7, Math.min(W, H) / 330));
 
     // sky: what shows above the water line
@@ -235,6 +283,11 @@
       c.restore();
     }
 
+    for (const d of DECOR.slice(0, Math.min(DECOR.length, 1 + (level || 0)))) {
+      if (d[2] > 0.01) continue; // the ones tucked against the rocks go behind them
+      c.save(); c.translate(d[1] * W, fy + 5); c.scale(u * d[3] * 1.15, u * d[3] * 1.15); DECO[d[0]](c); c.restore();
+    }
+
     // the three rocks the barnacles sit on
     ROCKS.forEach((k, i) => {
       const x = k.x * W, rw = k.w * W, rh = k.h * H, by = fy + 6;
@@ -255,6 +308,12 @@
       }
       c.restore();
     });
+    for (const d of DECOR.slice(0, Math.min(DECOR.length, 1 + (level || 0)))) {
+      if (d[2] <= 0.01) continue;
+      const y = fy + 6 + d[2] * (H - fy) * 0.62, k = u * d[3] * (1 + d[2]) * 1.15;
+      blob(c, d[1] * W, y + 1.5 * k, 11 * k, 2.6 * k, "rgba(40,30,10,0.16)");
+      c.save(); c.translate(d[1] * W, y); c.scale(k, k); DECO[d[0]](c); c.restore();
+    }
     g = c.createLinearGradient(0, H * 0.72, 0, H); g.addColorStop(0, "rgba(8,40,60,0)"); g.addColorStop(1, "rgba(8,40,60,0.28)");
     c.fillStyle = g; c.fillRect(0, H * 0.72, W, H * 0.28);
 

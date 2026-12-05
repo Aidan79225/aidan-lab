@@ -88,7 +88,7 @@
 
   // ---------- pool canvas (the shapes themselves are in art.js) ----------
   const A = window.Art, rnd = A.rnd;
-  const SHOWN = { algae: 44, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8 };
+  const SHOWN = { algae: 26, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8 };
   const FONT = 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "PingFang TC", system-ui, sans-serif';
   const cv = $("pool"), cx = cv.getContext("2d");
   let W = 300, H = 300, tideLevel = 0, scene = null, washT = -1;
@@ -102,7 +102,7 @@
     W = Math.max(50, box.width); H = Math.max(50, box.height);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    scene = A.buildScene(W, H, dpr);
+    scene = A.buildScene(W, H, dpr, st.level); scene.level = st.level;
   }
   const surfaceY = () => H * (0.3 - 0.12 * tideLevel);
   const waveY = (x, tm) => surfaceY() + Math.sin(x * 0.03 + tm * 1.5) * 3 + Math.sin(x * 0.011 - tm * 0.8) * 2;
@@ -118,7 +118,12 @@
   }
 
   function drawPool(tm, r) {
+    if (scene.level !== st.level) resize(); // an expanded pool has more growing in it
     const c = cx, fy = scene.fy, u = scene.u, sy = surfaceY();
+    // one day lasts four tides: light, a warm dusk, a blue night, dawn
+    const dayP = (st.tideT % 360) / 360, ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+    const night = ramp(0.55, 0.66, dayP) - ramp(0.9, 1, dayP);
+    const dusk = Math.max(0, 1 - Math.abs(dayP - 0.56) / 0.09) + Math.max(0, 1 - Math.abs(dayP - 0.96) / 0.06);
     for (const sp of S.SPECIES) {
       const n = st.counts[sp.id], was = seen[sp.id] || 0;
       if (n > was) born[sp.id] = { from: was, t: tm };
@@ -137,7 +142,7 @@
     for (let i = 0; i < 5; i++) {
       const x = W * (0.08 + i * 0.21) + Math.sin(tm * 0.25 + i * 1.7) * 26, w = (34 + (i % 2) * 30) * u;
       const g = c.createLinearGradient(0, sy, 0, fy);
-      g.addColorStop(0, `rgba(255,255,220,${0.13 + 0.09 * tideLevel})`); g.addColorStop(1, "rgba(255,255,220,0)");
+      g.addColorStop(0, `rgba(255,255,220,${(0.13 + 0.09 * tideLevel) * (1 - night * 0.6)})`); g.addColorStop(1, "rgba(255,255,220,0)");
       c.fillStyle = g; c.beginPath(); c.moveTo(x, sy - 6); c.lineTo(x + w, sy - 6); c.lineTo(x + w * 1.5 - 90 * u, fy + 10); c.lineTo(x - 90 * u - w * 0.5, fy + 10); c.closePath(); c.fill();
     }
     c.lineWidth = 2.4 * u; c.strokeStyle = "rgba(255,255,215,0.11)";
@@ -181,7 +186,7 @@
     // everything on the sand is drawn back to front
     const floor = [];
     const lay = (id, x, y, sc, dir, a, shadow, jumps) => floor.push([id, x, y, sc, dir, a, shadow, jumps]);
-    each("algae", (a, b, p) => lay("algae", (0.06 + 0.88 * a) * W, sand(b * 0.9) - 4, u * near(b) * 1.15 * p, 1, a, false, false));
+    each("algae", (a, b, p) => lay("algae", (0.06 + 0.88 * a) * W, sand(b * b * 0.75) - 4, u * near(b * b * 0.75) * 1.1 * p, 1, a, false, false));
     each("anemone", (a, b, p) => lay("anemone", (0.08 + 0.84 * a) * W, sand(b * 0.6), u * 1.2 * near(b * 0.6) * p, 1, a, true, false));
     each("starfish", (a, b, p) => lay("starfish", (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * near(b) * p, 1, a, true, true));
     each("snail", (a, b, p) => {
@@ -232,6 +237,28 @@
       }
     }
     c.drawImage(scene.fore, 0, 0, W, H);
+
+    if (dusk > 0.01) { const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, `rgba(255,96,60,${0.5 * dusk})`); g.addColorStop(0.3, `rgba(255,170,80,${0.22 * dusk})`); g.addColorStop(0.6, `rgba(255,150,90,${0.06 * dusk})`); g.addColorStop(1, `rgba(90,50,130,${0.16 * dusk})`); c.fillStyle = g; c.fillRect(0, 0, W, H); }
+    if (night > 0.01) {
+      c.fillStyle = `rgba(8,16,62,${0.56 * night})`; c.fillRect(0, 0, W, H);
+      for (let i = 0; i < 40; i++) { // stars, a moon, and its path on the water
+        const x = rnd(i * 3.1 + 7) * W, y = rnd(i * 5.7 + 1) * H * 0.28, tw = 0.5 + 0.5 * Math.sin(tm * 2 + i * 1.7);
+        if (y < waveY(x, tm) - 6) A.blob(c, x, y, (0.7 + rnd(i) * 1.1) * u, (0.7 + rnd(i) * 1.1) * u, `rgba(255,255,235,${night * (0.4 + 0.6 * tw)})`);
+      }
+      const mx = W * 0.3, my = Math.min(H * 0.1, sy - 26 * u), mr = 13 * u;
+      if (my > mr) {
+        let g = c.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 3.2); g.addColorStop(0, `rgba(210,230,255,${0.4 * night})`); g.addColorStop(1, "rgba(210,230,255,0)");
+        c.fillStyle = g; c.fillRect(mx - mr * 4, my - mr * 4, mr * 8, mr * 8);
+        A.blob(c, mx, my, mr, mr, `rgba(250,250,230,${night})`); A.blob(c, mx + mr * 0.42, my - mr * 0.2, mr * 0.86, mr * 0.86, `rgba(40,52,104,${night})`);
+      }
+      c.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 7; i++) { const w = (26 - i * 3) * u * (0.6 + 0.4 * Math.sin(tm * 3 + i * 2)), y = sy + 4 + i * 5 * u; c.fillStyle = `rgba(190,220,255,${0.22 * night})`; c.fillRect(mx - w / 2 + Math.sin(tm * 2 + i) * 3, y, w, 2 * u); }
+      for (let i = 0; i < 30; i++) { // the specks in the water glow after dark
+        const a = rnd(i * 2.3 + 5), b = rnd(i * 4.1 + 2), x = ((a + tm * 0.008 * (0.4 + b)) % 1) * W, y = sy + 8 + ((b + Math.sin(tm * 0.3 + a * 9) * 0.03 + 1) % 1) * (fy - sy), k = night * (0.5 + 0.5 * Math.sin(tm * 1.3 + i));
+        A.blob(c, x, y, 6 * u, 6 * u, `rgba(60,255,220,${0.10 * k})`); A.blob(c, x, y, 1.8 * u, 1.8 * u, `rgba(150,255,235,${0.8 * k})`);
+      }
+      c.globalCompositeOperation = "source-over";
+    }
 
     // things you tap, and what tapping gives back
     for (const d of drifts) {
