@@ -20,7 +20,7 @@
       d_fan: "Sea fan", d_amphora: "Amphora", d_air: "Air stone", d_arch: "Rock arch", d_chest: "Treasure chest", d_wreck: "Shipwreck",
       decorHead: "The things real aquarists build a scene from. They change nothing but the view, and they stay through every spring tide. Drag one to place it; tap it to turn it around.",
       decorOwn: "Placed: {0}", decorFull: "The pool holds {0} pieces at most.", putAway: "Put one away", toastDecor: "{0} — drag it where you like!",
-      ach_decor: "Place {0} decorations", close: "Close",
+      ach_decor: "Place {0} decorations", ach_habs: "Find a second shore", close: "Close",
       dexBest: "Most kept: {0}", dexUnknown: "Not seen yet.",
       achHead: "Each deed done adds +2% to everything, for good. Now +{0}%.",
       pearlHead: "{0} of {1} pearls left to spend. Spent pearls still give their +10%. A pool can own {2} pearls at most.", pearlNone: "Pearls come with a spring tide. Grow the pool until one is ready.",
@@ -39,6 +39,15 @@
       f_starfish: "Has no brain and no blood, and can regrow a lost arm.", f_octopus: "Three hearts, blue blood, and it can taste with its arms.",
       f_lobster: "Never stops growing, and about one in two million is blue.", f_eel: "Has a second set of jaws in its throat.",
       f_otter: "Keeps a favourite stone in a pocket of skin under its arm.", f_seal: "Can sleep underwater and hold its breath for half an hour.",
+      coral: "Coral", urchin: "Sea urchin", shrimp: "Cleaner shrimp", clown: "Clownfish", trigger: "Triggerfish", shark: "Reef shark",
+      f_coral: "A colony of tiny animals that farm algae inside their own bodies.", f_urchin: "Walks on hundreds of tube feet and chews rock with five teeth.",
+      f_shrimp: "Runs a cleaning station: fish queue up to have their teeth picked.", f_clown: "Every one is born male, and the biggest of a group becomes the female.",
+      f_trigger: "Blows jets of water at urchins to flip them over.", f_shark: "A blacktip reef shark keeps to the same small patch of reef for years.",
+      h_tide: "Tide pool", h_reef: "Coral reef", sunny: "Sunlit ×{1} · {0}s", dusk: "Sun returns in {0}s", toastSun: "The sun is on the reef! ×1.5",
+      habTitle: "A second shore", habBody: "With {0} pearls to your name, the way to a coral reef lies open.\nIt keeps its own nutrients and creatures, and has no tide: there it is the sun that counts.\nBoth shores go on living while you are at the other. A second shore also lets you own 800 more pearls.",
+      habGo: "Go and see", habLater: "Later", habLocked: "Opens at {0} pearls",
+      awayTitle: "While you were at the other shore", awayBody: "This one gathered {0} nutrients.",
+      shells: "You have {0} shells. Visitors leave them when you greet them.", plusShells: " +{0} shells",
       hermit: "Hermit crab", puffer: "Pufferfish", turtle: "Sea turtle", jelly: "Jellyfish", seahorse: "Seahorse",
       f_hermit: "Has no shell of its own, so it moves into empty ones and trades up as it grows.", f_puffer: "Gulps water to swell to three times its size when startled.",
       f_turtle: "Decades later it finds its way back to the beach where it hatched.", f_jelly: "No brain, no heart, no bones, and it has drifted the seas for 500 million years.",
@@ -60,7 +69,7 @@
       hintFirst: "Buy your first algae. It makes nutrients on its own.",
       hintHungry: "{0} is only {1}% fed — add more {2}.",
       hintFull: "The pool is full. Expand it to make room.",
-      hintHigh: "High tide! Tap the glowing bubbles.",
+      hintHigh: "Glowing bubbles! Tap them.",
       fold: "Shop",
       hintTap: "Tap the water for a few extra nutrients.",
       play: "Play", tagline: "Keep every mouth fed.", logo: ["Little", "Tide Pool"],
@@ -79,7 +88,7 @@
       d_fan: "海扇", d_amphora: "陶罐", d_air: "氣泡石", d_arch: "石拱門", d_chest: "寶箱", d_wreck: "沉船",
       decorHead: "真實水族造景會用到的東西。只改變外觀、不影響數值，大潮之後也會留著。拖曳可以擺放，輕點可以轉向。",
       decorOwn: "已擺放：{0}", decorFull: "潮池最多擺 {0} 件。", putAway: "收起一件", toastDecor: "{0} — 拖到你喜歡的位置！",
-      ach_decor: "擺放 {0} 件裝飾", close: "關閉",
+      ach_decor: "擺放 {0} 件裝飾", ach_habs: "找到第二片海岸", close: "關閉",
       dexBest: "最多養過：{0}", dexUnknown: "還沒見過。",
       achHead: "每完成一項，所有產量永久 +2%。目前 +{0}%。",
       pearlHead: "還有 {0} / {1} 顆珍珠可以花。花掉的珍珠仍然保有 +10%。一個潮池最多擁有 {2} 顆珍珠。", pearlNone: "珍珠要靠大潮取得。把潮池養大，等大潮準備好。",
@@ -98,6 +107,15 @@
       f_starfish: "沒有腦也沒有血，斷掉的腕還能再長回來。", f_octopus: "三顆心臟、藍色的血，還能用腕足嚐味道。",
       f_lobster: "一生都在長大，大約兩百萬隻才有一隻藍色的。", f_eel: "喉嚨裡還藏著第二副顎。",
       f_otter: "會把最喜歡的石頭收在腋下的皮囊裡。", f_seal: "能在水裡睡覺，憋氣可以超過半小時。",
+      coral: "珊瑚", urchin: "海膽", shrimp: "清潔蝦", clown: "小丑魚", trigger: "砲彈魚", shark: "黑鰭礁鯊",
+      f_coral: "是一大群小動物，在自己體內養藻類當糧食。", f_urchin: "靠幾百隻管足走路，用五顆牙啃岩石。",
+      f_shrimp: "開清潔站營業，魚會排隊讓牠剔牙。", f_clown: "出生時全是公的，群體裡最大的那隻會變成母的。",
+      f_trigger: "會對著海膽噴水，把牠翻過來吃。", f_shark: "黑鰭礁鯊會好幾年都守在同一小片礁區。",
+      h_tide: "潮池", h_reef: "珊瑚礁", sunny: "日照 ×{1} · {0}秒", dusk: "{0}秒後日出", toastSun: "陽光照進珊瑚礁！產量 ×1.5",
+      habTitle: "第二片海岸", habBody: "你已經有 {0} 顆珍珠，通往珊瑚礁的路打開了。\n那裡有自己的養分和生物，沒有潮汐，靠的是陽光。\n你在其中一邊時，另一邊也會繼續生活。多一片海岸，也能多擁有 800 顆珍珠。",
+      habGo: "去看看", habLater: "晚點再去", habLocked: "擁有 {0} 顆珍珠後開放",
+      awayTitle: "你在另一片海岸的時候", awayBody: "這裡累積了 {0} 養分。",
+      shells: "你有 {0} 枚貝殼。和訪客打招呼，牠們就會留下貝殼。", plusShells: " +{0} 枚貝殼",
       hermit: "寄居蟹", puffer: "河豚", turtle: "海龜", jelly: "水母", seahorse: "海馬",
       f_hermit: "自己沒有殼，住在撿來的空殼裡，長大了就換一個。", f_puffer: "受驚時會吞水，把自己脹成三倍大。",
       f_turtle: "幾十年後還找得到自己出生的那片沙灘。", f_jelly: "沒有腦、沒有心臟、沒有骨頭，卻在海裡漂了五億年。",
@@ -119,7 +137,7 @@
       hintFirst: "先買第一株海藻，它會自己產生養分。",
       hintHungry: "{0}只吃到 {1}% — 多養一些{2}。",
       hintFull: "潮池滿了，擴大它才有空位。",
-      hintHigh: "漲潮了！點發亮的泡泡。",
+      hintHigh: "有發亮的泡泡，快點它！",
       fold: "商店",
       hintTap: "點水面可以多拿一點養分。",
       play: "開始", tagline: "讓每一張嘴都吃飽。", logo: ["小潮池"],
@@ -137,9 +155,10 @@
   let muted = false, musicOff = false, mode = 1; // muted silences everything; musicOff leaves the effects on
   let awayPending = 0;
 
+  const lean = map => Object.fromEntries(Object.entries(map).filter(e => !/^d\d+$/.test(e[0])).map(e => [e[0], { dx: e[1].dx, dy: e[1].dy, lx: 0, ly: 0, swim: e[1].swim }]));
   function save() {
     st.last = Date.now();
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, muted, musicOff, lang, moved: Object.fromEntries(Object.entries(moved).filter(e => e[0][0] !== "d" || e[0].length > 3).map(e => [e[0], { dx: e[1].dx, dy: e[1].dy, swim: e[1].swim }])) })); } catch (e) { /* storage may be blocked in an iframe */ }
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ st, muted, musicOff, lang, moved: lean(moved), movedAway })); } catch (e) { /* storage may be blocked in an iframe */ }
   }
   function load() {
     let raw = null;
@@ -150,7 +169,9 @@
     muted = !!raw.muted; musicOff = !!raw.musicOff;
     if (TEXT[raw.lang]) lang = raw.lang;
     for (const k in raw.moved || {}) moved[k] = { dx: +raw.moved[k].dx || 0, dy: +raw.moved[k].dy || 0, lx: 0, ly: 0, swim: !!raw.moved[k].swim };
-    st.pearls = Math.min(st.pearls, S.PEARL_MAX); // saves from before there was a limit
+    Object.assign(movedAway, raw.movedAway);
+    if (st.shells === 0 && !raw.st.hab) st.shells = Object.values(st.visits).reduce((a, b) => a + b, 0); // visitors greeted before shells existed still left theirs
+    S.openHabitats(st); st.pearls = Math.min(st.pearls, S.pearlMax(st)); // saves from before there was a limit
     awayPending = (Date.now() - st.last) / 1000;
   }
 
@@ -170,10 +191,11 @@
 
   // ---------- pool canvas (the shapes themselves are in art.js) ----------
   const A = window.Art, rnd = A.rnd;
-  const SHOWN = { algae: 26, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8, lobster: 8, eel: 6, otter: 4, seal: 4 };
+  const SHOWN = { algae: 26, barnacle: 30, snail: 20, crab: 16, anemone: 16, goby: 14, starfish: 12, octopus: 8, lobster: 8, eel: 6, otter: 4, seal: 4, coral: 24, urchin: 18, shrimp: 16, clown: 14, trigger: 10, shark: 6 };
   const ICON_AT = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4], lobster: [46, 64, 1.75], eel: [58, 46, 1.75], otter: [46, 58, 1.5], seal: [48, 46, 1.6],
     d_carpet: [44, 56, 2.1], d_red: [44, 80, 2], d_seiryu: [44, 74, 2.3], d_wood: [46, 76, 2.1], d_brain: [44, 60, 2.3], d_stag: [44, 78, 2.2], d_fan: [44, 76, 2.3],
     d_amphora: [42, 64, 2.1], d_air: [44, 78, 1.6], d_arch: [44, 76, 1.6], d_chest: [44, 66, 2.3], d_wreck: [46, 74, 1.25],
+    coral: [44, 78, 2.2], urchin: [44, 66, 2.1], shrimp: [40, 70, 1.9], clown: [46, 44, 2.3], trigger: [44, 44, 2], shark: [48, 48, 1.5],
     hermit: [42, 70, 2.3], puffer: [44, 46, 2.3], turtle: [42, 48, 1.75], jelly: [44, 36, 2], seahorse: [46, 50, 2.1] };
   const icon88 = (c, id) => { const a = ICON_AT[id]; A.put(c, id, a[0], a[1], a[2], 1, 0.5, A.ICON, 1, false); };
   const FONT = 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", "PingFang TC", system-ui, sans-serif';
@@ -184,7 +206,7 @@
   let driftTimer = 2;
   const tap = { x: 0, y: 0, t: -9 };
   let vis = null, visTimer = 35; // whoever is passing through, and how long until the next
-  const moved = {}, things = []; let held = null; // creatures you have carried somewhere, and the one in your hand
+  const moved = {}, movedAway = {}, things = []; let held = null; // creatures you have carried somewhere, and the one in your hand
   const hearts = []; let nextHeart = 0, combo = 0, lastTap = -9, reveal = null, wasHigh = false, wasBloom = false;
 
   function resize() {
@@ -192,7 +214,7 @@
     W = Math.max(50, box.width); H = Math.max(50, box.height);
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    scene = A.buildScene(W, H, dpr, st.level); scene.level = st.level;
+    scene = A.buildScene(W, H, dpr, st.level, st.hab); scene.level = st.level; scene.hab = st.hab;
   }
   const surfaceY = () => H * (0.3 - 0.12 * tideLevel);
   const waveY = (x, tm) => surfaceY() + Math.sin(x * 0.03 + tm * 1.5) * 3 + Math.sin(x * 0.011 - tm * 0.8) * 2;
@@ -208,7 +230,7 @@
   }
 
   function drawPool(tm, r) {
-    if (scene.level !== st.level) resize(); // an expanded pool has more growing in it
+    if (scene.level !== st.level || scene.hab !== st.hab) resize(); // an expanded pool has more growing in it
     const c = cx, fy = scene.fy, u = scene.u, sy = surfaceY();
     // one day lasts four tides: light, a warm dusk, a blue night, dawn
     const dayP = (st.tideT % 360) / 360, ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -340,6 +362,12 @@
       let [x, y] = place("d", i, d.x * W, sand(d.y), false); things[things.length - 1].decor = i;
       floor.push(["d_" + d.id, x, y, u * 1.55 * near(d.y) * grip("d", i), d.f ? -1 : 1, 0.3, true, false]);
     });
+    each("coral", (a, b, p) => lay("coral", null, (0.06 + 0.88 * a) * W, sand(b * b * 0.7) - 2, u * near(b * b * 0.7) * 1.15 * p, a > 0.5 ? 1 : -1, a, false, false));
+    each("urchin", (a, b, p, i) => lay("urchin", i, (0.08 + 0.84 * a) * W + Math.sin(tm * 0.08 + a * 6) * 12 * u, sand(0.15 + b * 0.8), u * 1.1 * near(b) * p, 1, a, true, true));
+    each("shrimp", (a, b, p, i) => {
+      const ph = tm * 0.3 + a * 6;
+      lay("shrimp", i, (0.15 + 0.7 * a) * W + Math.sin(ph) * 30 * u, sand(0.1 + b * 0.85), u * 1.1 * near(b) * p, turn(Math.cos(ph)), a, true, true);
+    });
     each("anemone", (a, b, p, i) => { const x = (0.08 + 0.84 * a) * W, y = sand(b * 0.6); lay("anemone", i, x, y, u * 1.2 * near(b * 0.6) * p * (1 - hop(x, y - 10 * u) / (15 * u) * 0.4), 1, a, true, false); });
     each("starfish", (a, b, p, i) => lay("starfish", i, (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * near(b) * p, 1, a, true, true));
     each("snail", (a, b, p, i) => {
@@ -366,11 +394,18 @@
     floor.sort((p, q) => (p[9] || p[2]) - (q[9] || q[2]));
     if (r.harmony >= 0.999 && r.kinds > 1 && tm > nextHeart && floor.length) { // a well-fed pool is a happy one
       const f = floor[Math.floor(Math.random() * floor.length)];
-      if (f[0] !== "algae" && f[0][1] !== "_") { hearts.push({ x: f[1], y: f[2] - 26 * f[3], a: 0, q: 4.5 * u }); nextHeart = tm + 0.8; }
+      if (f[0] !== "algae" && f[0] !== "coral" && f[0][1] !== "_") { hearts.push({ x: f[1], y: f[2] - 26 * f[3], a: 0, q: 4.5 * u }); nextHeart = tm + 0.8; }
     }
     for (const f of floor) A.put(c, f[0], f[1], f[2] - (f[7] ? hop(f[1], f[2]) : 0), f[3], f[4], tm, f[5], mood(f[0]), f[6]);
 
     if (st.pearls > 0) A.put(c, "oyster", W * 0.66, sand(0.6), u * 1.45, 1, tm, 0.2, 1, true);
+    for (const [id, speed, reach, sc, top, room] of [["clown", 0.28, 0.34, 1.2, 40, 90], ["trigger", 0.18, 0.36, 1.45, 46, 110], ["shark", 0.14, 0.4, 1.9, 54, 130]]) each(id, (a, b, p, i) => {
+      const ph = tm * (speed + b * 0.08) + a * 6, dir = turn(Math.cos(ph));
+      const [x, y] = place(id, i, (0.5 + Math.sin(ph) * reach) * W, sy + top * u + b * Math.max(10, fy - sy - room * u) + Math.sin(tm * 0.8 + a * 9) * 5, true);
+      if (!spot[id]) spot[id] = [x, y - 16 * u * sc];
+      const dart = hop(x, y);
+      A.put(c, id, x + dir * dart * 2, y, u * sc * near(b) * p * grip(id, i), dir, tm, a, mood(id), false, 1 + dart * 0.01);
+    });
     each("eel", (a, b, p, i) => {
       const ph = tm * 0.2 + a * 6, dir = turn(Math.cos(ph));
       const [x, y] = place("eel", i, (0.5 + Math.sin(ph) * 0.34) * W, fy - 34 * u - b * (fy - sy) * 0.3 + Math.sin(tm * 0.7 + a * 9) * 5, true);
@@ -599,7 +634,7 @@
   function greet() {
     const v = vis, res = S.visit(st, v.id); v.caught = true;
     pulse(v.px, v.py, res.n, true); hearts.push({ x: v.px, y: v.py - 20 * scene.u, a: 0, q: 6 * scene.u }); burst(24, true);
-    toast(t(res.pearl ? "toastGuestPearl" : res.bloom && st.bloom >= 1 ? "toastGuestBloom" : "toastGuest", t(v.id)), true);
+    toast(t(res.pearl ? "toastGuestPearl" : res.bloom && st.bloom >= 1 ? "toastGuestBloom" : "toastGuest", t(v.id)) + t("plusShells", res.shells), true);
     beep(784, 0.15, 0.07); setTimeout(() => beep(988, 0.15, 0.07), 100); setTimeout(() => beep(1319, 0.35, 0.07), 200);
     if (res.bloom) wasBloom = st.bloom >= 1; // the jellyfish has already said so
     Platform.happyTime(); refresh(); save();
@@ -672,7 +707,13 @@
       modes.appendChild(b);
     }
     const box = $("cards"); box.textContent = "";
-    for (const sp of S.SPECIES) {
+    for (const k in cards) delete cards[k];
+    const habs = $("habs"); habs.textContent = ""; habs.hidden = !S.HABITATS.some(h => h.id !== "tide" && S.habOpen(st, h.id));
+    for (const h of S.HABITATS) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = S.habOpen(st, h.id) ? t("h_" + h.id) : t("habLocked", h.pearls);
+      b.className = h.id === st.hab ? "on" : ""; b.disabled = !S.habOpen(st, h.id); b.onclick = () => goTo(h.id); habs.appendChild(b);
+    }
+    for (const sp of S.speciesOf(st)) {
       const b = document.createElement("button"); b.type = "button"; b.className = "card";
       const ic = document.createElement("canvas"); ic.width = ic.height = 88;
       const nameBox = document.createElement("span"); nameBox.className = "name";
@@ -719,7 +760,8 @@
 
   function refresh() {
     { const p = (st.tideT % 360) / 360, k = x => Math.max(0, Math.min(1, x)); Music.setNight(k((p - 0.55) / 0.11) - k((p - 0.9) / 0.1)); }
-    const r = S.rates(st), tideLeft = Math.ceil((S.isHighTide(st) ? S.TIDE_PERIOD : S.TIDE_HIGH_FROM) - (st.tideT % S.TIDE_PERIOD));
+    const r = S.rates(st), ph = S.phase(st), reef = st.hab === "reef", tideLeft = Math.ceil(ph.left);
+    for (const h of S.openHabitats(st)) { buildPanel(); dialog(t("habTitle"), t("habBody", st.pearls), [{ label: t("habLater") }, { label: t("habGo"), primary: true, run: () => goTo(h) }], "spring"); }
     fill($("n"), S.fmt(st.n));
     fill($("rate"), "+" + S.fmt(r.total) + t("perSec"));
     const hm = $("chipHarmony"), fedAll = r.harmony >= 0.999;
@@ -727,17 +769,18 @@
     hm.className = st.bloom >= 1 ? "bloom" : fedAll ? "good" : "warn"; hm.style.setProperty("--p", Math.floor(st.bloom * 100) + "%");
     for (const a of S.checkAchievements(st)) { unseen++; toast(t("toastAch", t("ach_" + a.kind, S.fmt(a.n))), true); beep(784, 0.15, 0.06); setTimeout(() => beep(1175, 0.3, 0.06), 110); burst(18, true); if (!$("book").hidden) renderBook(); }
     $("btnBook").classList.toggle("badge", unseen > 0 || S.UPGRADES.some(up => S.canUpgrade(st, up.id)));
-    const td = $("chipTide"); fill(td, t(S.isHighTide(st) ? "high" : "low", tideLeft)); td.className = S.isHighTide(st) ? "high" : "";
-    td.style.setProperty("--p", Math.round((st.tideT % S.TIDE_PERIOD) / S.TIDE_PERIOD * 100) + "%");
+    const td = $("chipTide"); fill(td, reef ? t(ph.peak ? "sunny" : "dusk", tideLeft, r.tideMult) : t(ph.peak ? "high" : "low", tideLeft)); td.className = ph.peak ? "high" : "";
+    td.style.setProperty("--p", Math.round(ph.p * 100) + "%");
     const full = S.total(st) >= S.cap(st);
     const cp = $("chipCap"); fill(cp, t("cap", S.total(st), S.cap(st))); cp.className = full ? "warn" : "";
-    fill($("chipPearls"), st.pearls ? t("pearls", st.pearls, st.pearls * 10, S.PEARL_MAX) : "");
+    fill($("chipPearls"), st.pearls ? t("pearls", st.pearls, st.pearls * 10, S.pearlMax(st)) : "");
 
     let hungriest = null;
-    for (let i = 0; i < S.SPECIES.length; i++) {
-      const sp = S.SPECIES[i], cd = cards[sp.id], own = st.counts[sp.id];
+    const kinds = S.speciesOf(st);
+    for (let i = 0; i < kinds.length; i++) {
+      const sp = kinds[i], cd = cards[sp.id], own = st.counts[sp.id];
       if (!S.unlocked(st, sp.id)) {
-        cd.b.className = "card locked"; cd.barIn.style.width = "0%"; fill(cd.name, "???"); fill(cd.cost, ""); fill(cd.own, ""); fill(cd.info, t("locked", t(S.SPECIES[i - 1].id)));
+        cd.b.className = "card locked"; cd.barIn.style.width = "0%"; fill(cd.name, "???"); fill(cd.cost, ""); fill(cd.own, ""); fill(cd.info, t("locked", t(kinds[i - 1].id)));
         continue;
       }
       const { k, sum } = bulk(sp.id);
@@ -845,6 +888,7 @@
       const b = el("button", id === bookTab ? "on" : "", label); b.type = "button"; b.appendChild(el("small", "", String(count))); b.onclick = () => { bookTab = id; renderBook(); body.scrollTop = 0; beep(600, 0.06, 0.04); }; tabs.appendChild(b);
     }
     if (bookTab === "dex") for (const sp of S.SPECIES) {
+      if (sp.hab !== "tide" && !sp.eats) body.appendChild(el("p", "note guests", t("h_" + sp.hab) + (S.habOpen(st, sp.hab) ? "" : " — " + t("habLocked", S.HABITATS.find(h => h.id === sp.hab).pearls))));
       const known = (st.best[sp.id] || 0) > 0, row = el("div", "row dex" + (known ? "" : " unknown"));
       const pic = el("canvas"); pic.width = pic.height = 88; icon88(pic.getContext("2d"), sp.id);
       const text = el("div", "text"); text.append(el("b", "", known ? t(sp.id) : "???"), el("span", "", known ? t("f_" + sp.id) : t("dexUnknown")));
@@ -863,12 +907,13 @@
     }
     if (bookTab === "decor") {
       body.appendChild(el("p", "note", t("decorHead") + " " + t("decorFull", S.DECOR_MAX)));
+      body.appendChild(el("p", "note guests shells", t("shells", st.shells)));
       for (const d of S.DECOR) {
         const own = S.decorOwned(st, d.id), row = el("div", "row dex decor");
         const pic = el("canvas"); pic.width = pic.height = 88; icon88(pic.getContext("2d"), "d_" + d.id);
         const text = el("div", "text"); text.append(el("b", "", t("d_" + d.id)));
         if (own) { text.appendChild(el("small", "", t("decorOwn", own))); const back = el("button", "away", t("putAway")); back.type = "button"; back.onclick = () => { S.undecorate(st, d.id); beep(330, 0.1, 0.05); renderBook(); save(); }; text.appendChild(back); }
-        const b = el("button", "buy nut" + (S.canDecorate(st, d.id) ? " can" : ""), S.fmt(S.decorPrice(st, d.id))); b.type = "button";
+        const b = el("button", "buy shell" + (S.canDecorate(st, d.id) ? " can" : ""), String(S.decorPrice(st, d.id))); b.type = "button";
         b.onclick = () => {
           const i = S.decorate(st, d.id); if (i < 0) { beep(160, 0.08, 0.04); return; }
           st.decor[i].x = 0.3 + Math.random() * 0.4; st.decor[i].y = 0.3 + Math.random() * 0.5; moved["d" + i] = { dx: 0, dy: 0, lx: 0, ly: -H * 0.4, swim: false }; // it sinks into place
@@ -888,7 +933,7 @@
       }
     }
     if (bookTab === "pearl") {
-      body.appendChild(el("p", "note", st.pearls ? t("pearlHead", S.pearlsFree(st), st.pearls, S.PEARL_MAX) : t("pearlNone")));
+      body.appendChild(el("p", "note", st.pearls ? t("pearlHead", S.pearlsFree(st), st.pearls, S.pearlMax(st)) : t("pearlNone")));
       for (const up of S.UPGRADES) {
         const lv = S.upLevel(st, up.id), maxed = lv >= up.max, row = el("div", "row up");
         const text = el("div", "text"); text.append(el("b", "", t("up_" + up.id)), el("span", "", t("upd_" + up.id)));
@@ -906,6 +951,18 @@
   $("bookClose").onclick = () => { $("book").hidden = true; beep(440, 0.08, 0.04); };
   $("book").onclick = e => { if (e.target === $("book")) $("book").hidden = true; };
 
+  function goTo(hab) {
+    if (hab === st.hab || !S.habOpen(st, hab)) return;
+    movedAway[st.hab] = lean(moved); for (const k in moved) delete moved[k];
+    const gained = S.switchTo(st, hab, Date.now());
+    Object.assign(moved, movedAway[hab]); delete movedAway[hab];
+    for (const sp of S.SPECIES) seen[sp.id] = st.counts[sp.id]; // nobody pops in: they were here all along
+    drifts.length = 0; vis = null; held = null; reveal = null; wasBloom = st.bloom >= 1; wasHigh = S.isHighTide(st); washT = 0;
+    beep(330, 0.4, 0.06); beep(495, 0.6, 0.05);
+    buildPanel(); resize(); refresh(); save();
+    if (gained > 0) dialog(t("awayTitle"), t("awayBody", S.fmt(gained)), [{ label: t("ok"), primary: true }], "back");
+  }
+
   $("btnExpand").onclick = () => { if (S.expand(st)) { beep(440, 0.2, 0.06); toast(t("toastExpand"), false); burst(24, false); shake(); refresh(); save(); } else beep(160, 0.08, 0.04); };
   $("btnSpring").onclick = () => dialog(t("springTitle"), t("springBody", S.pearlsOnReset(st), S.pearlCap(st)), [
     { label: t("cancel") },
@@ -913,7 +970,7 @@
   ], "spring");
   $("btnReset").onclick = () => dialog(t("resetTitle"), t("resetBody"), [
     { label: t("cancel"), primary: true },
-    { label: t("reset"), run() { st = S.newState(Date.now()); drifts.length = 0; for (const k in moved) delete moved[k]; refresh(); save(); } },
+    { label: t("reset"), run() { st = S.newState(Date.now()); drifts.length = 0; for (const k in moved) delete moved[k]; for (const k in movedAway) delete movedAway[k]; buildPanel(); refresh(); save(); } },
   ]);
   $("btnFold").onclick = () => { document.body.classList.toggle("folded"); buildPanel(); };
   $("btnLang").onclick = () => { lang = lang === "zh" ? "en" : "zh"; buildPanel(); refresh(); save(); };
@@ -932,7 +989,7 @@
       S.tick(st, dt);
       if (S.isHighTide(st)) {
         driftTimer -= dt;
-        if (driftTimer <= 0 && drifts.length < 3) { drifts.push({ x: 0.1 + Math.random() * 0.8, p: 0, px: -99, py: -99 }); driftTimer = 3.5 + Math.random() * 3; }
+        if (driftTimer <= 0 && drifts.length < 3) { drifts.push({ x: 0.1 + Math.random() * 0.8, p: 0, px: -99, py: -99 }); driftTimer = (3.5 + Math.random() * 3) * (st.hab === "reef" ? 4 : 1); }
       }
     }
     for (const k in moved) { // whatever was let go sinks, or swims, the rest of the way
@@ -964,11 +1021,11 @@
     while (ripples.length && ripples[0].a >= 1) ripples.shift();
     const high = S.isHighTide(st);
     if (high && !wasHigh && started) { // the tide comes in with a splash against the walls
-      toast(t("toastHigh"), true); beep(392, 0.3, 0.05); setTimeout(() => beep(523, 0.4, 0.05), 150);
+      toast(t(st.hab === "reef" ? "toastSun" : "toastHigh"), true); beep(392, 0.3, 0.05); setTimeout(() => beep(523, 0.4, 0.05), 150);
       for (let i = 0; i < 46; i++) { const left = i % 2 === 0, x = left ? W * 0.04 : W * 0.96, ang = left ? -Math.PI * (0.1 + Math.random() * 0.4) : -Math.PI * (0.5 + Math.random() * 0.4), v = 80 + Math.random() * 200; sparks.push({ x, y: surfaceY(), vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, a: -Math.random() * 0.4, q: 2 + Math.random() * 3.5, gold: false, fall: true }); }
     }
     wasHigh = high;
-    tideLevel += ((high ? 1 : 0) - tideLevel) * Math.min(1, dt * 0.8);
+    tideLevel += ((st.hab === "reef" ? 0.5 : high ? 1 : 0) - tideLevel) * Math.min(1, dt * 0.8);
 
     drawPool(tm, S.rates(st));
     if (now - uiAt > 200) { uiAt = now; refresh(); }

@@ -238,6 +238,91 @@
       c.strokeStyle = "rgba(38,50,58,0.55)"; c.lineWidth = 0.7; c.beginPath(); c.moveTo(13.4, 2.4); c.lineTo(9.6, 4.6); c.moveTo(13.6, 3.2); c.lineTo(10.6, 6.4); c.stroke();
       blush(c, 8.6, 1.4, 1.8);
     },
+    // ---- the reef's own ----
+    coral(c, tm, r) {
+      const P = pick(r, [["#ffc79a", "#f5874f", "#a84a22"], ["#ffb3d6", "#e0589a", "#96306a"], ["#b5dcff", "#5a96e0", "#2f5a9c"], ["#d9c2ff", "#9a6fe0", "#5b3a96"]]);
+      c.lineCap = "round"; c.lineJoin = "round";
+      const arms = [[-8, -9, 3.4], [8, -10, 3.4], [-4, -18, 3.6], [4.5, -19, 3.6], [0, -25, 3.8]];
+      for (const pass of [[P[2], 2.6], [P[1], 0]]) { c.strokeStyle = pass[0]; for (const a of arms) { c.lineWidth = a[2] * 1.5 + pass[1]; c.beginPath(); c.moveTo(a[0] * 0.25, -1); c.quadraticCurveTo(a[0] * 0.5, a[1] * 0.5, a[0], a[1]); c.stroke(); } }
+      arms.forEach((a, i) => {
+        blob(c, a[0], a[1], a[2] * 1.15, a[2] * 1.15, P[1], P[2], 1.2); blob(c, a[0] - a[2] * 0.3, a[1] - a[2] * 0.35, a[2] * 0.5, a[2] * 0.4, P[0]);
+        const tw = 0.5 + 0.5 * Math.sin(tm * 2 + i * 1.7 + r * 9); blob(c, a[0] + a[2] * 0.3, a[1] + a[2] * 0.2, 0.9 * tw, 0.9 * tw, "#fff");
+      });
+      blob(c, 0, -0.5, 7, 2, P[1], P[2], 1.1);
+    },
+    urchin(c, tm, r, mood) {
+      const P = pick(r, [["#7a5ac8", "#4a2f8a", "#2c1a5a"], ["#e0589a", "#a02a62", "#6a1840"], ["#4a4f5c", "#2a2e38", "#14161c"]]);
+      c.lineCap = "round";
+      for (const pass of [[P[2], 2.6], [P[0], 1.2]]) {
+        c.strokeStyle = pass[0]; c.lineWidth = pass[1];
+        for (let i = 0; i < 17; i++) { const a = Math.PI * (0.94 + i * 0.07) + Math.sin(tm * 1.5 + i + r * 9) * 0.05, q = 16 + (i % 2) * 3; c.beginPath(); c.moveTo(Math.cos(a) * 7, -7 + Math.sin(a) * 6.4); c.lineTo(Math.cos(a) * q, -7 + Math.sin(a) * q); c.stroke(); }
+      }
+      c.beginPath(); c.moveTo(-9.6, 0); c.bezierCurveTo(-11, -14, 11, -14, 9.6, 0); c.closePath(); paint(c, grad(c, 0, -11, 0, 0, P[0], P[1]), P[2], 1.4);
+      blob(c, -3.6, -8.2, 3, 1.2, "rgba(255,255,255,0.3)");
+      eye(c, -3.3, -5, 2.7, tm, r, mood, P[0]); eye(c, 3.3, -5, 2.7, tm, r, mood, P[0]); smile(c, 0, -2.8, 1.6, mood); blush(c, -6.2, -2.6, 1.3); blush(c, 6.2, -2.6, 1.3);
+    },
+    shrimp(c, tm, r, mood) {
+      c.lineCap = "round"; c.lineJoin = "round";
+      c.strokeStyle = "#fff"; c.lineWidth = 1;
+      for (const s of [0, 1]) { const w = Math.sin(tm * 2.2 + s * 2 + r * 9) * 3; c.beginPath(); c.moveTo(8, -10); c.quadraticCurveTo(16, -22 - s * 4, 25 + w, -17 - s * 9); c.stroke(); c.beginPath(); c.moveTo(8, -9); c.quadraticCurveTo(0, -24 - s * 3, -12 - w, -25 - s * 4); c.stroke(); }
+      c.strokeStyle = "#b02a24"; c.lineWidth = 1.5;
+      for (let j = 0; j < 4; j++) { const x = -3 + j * 3, w = Math.sin(tm * 9 + j * 1.6 + r * 9) * 1.3; c.beginPath(); c.moveTo(x, -5); c.lineTo(x + 1 + w, 0); c.stroke(); }
+      c.beginPath(); c.moveTo(-13, -4); c.lineTo(-19, -8); c.lineTo(-18.5, -1); c.closePath(); paint(c, "#ff8a7c", "#8a1c18", 1);
+      const seg = [[-11, -5, 3.2], [-7.6, -7, 3.9], [-3.6, -8.4, 4.5], [0.8, -8.8, 4.9], [5.6, -8.4, 4.8]];
+      for (const p of seg) blob(c, p[0], p[1], p[2] + 1.1, p[2] + 1.1, "#8a1c18");
+      for (const p of seg) blob(c, p[0], p[1], p[2], p[2], "#e8443a");
+      c.strokeStyle = "#fff"; c.lineWidth = 2.2; c.beginPath(); c.moveTo(-12, -6.6); c.quadraticCurveTo(-3, -13.4, 8, -11.6); c.stroke(); // the white stripe down a cleaner shrimp's back
+      c.strokeStyle = "rgba(138,28,24,0.5)"; c.lineWidth = 0.9; for (const p of seg.slice(0, 4)) { c.beginPath(); c.moveTo(p[0] + 1.6, p[1] - p[2] + 1.6); c.lineTo(p[0] + 2.2, p[1] + p[2] - 0.6); c.stroke(); }
+      c.strokeStyle = "#8a1c18"; c.lineWidth = 1.3; c.beginPath(); c.moveTo(8.6, -10.6); c.lineTo(9.6, -13); c.stroke();
+      eye(c, 9.8, -14, 2.5, tm, r, mood, "#e8443a"); smile(c, 8.6, -6.6, 1.5, mood); blush(c, 5.4, -5.6, 1.3);
+    },
+    clown(c, tm, r, mood) {
+      const P = pick(r, [["#ffab4a", "#f2741c", "#1b2228"], ["#ff8a8a", "#d83a3a", "#1b2228"], ["#3a3f48", "#1c2026", "#0c0e12"]]);
+      const wag = Math.sin(tm * 9 + r * 9) * 2.2;
+      c.lineJoin = "round";
+      c.beginPath(); c.moveTo(-9, 0); c.quadraticCurveTo(-13, -7 + wag, -17, -6 + wag); c.quadraticCurveTo(-15, wag, -17, 6 + wag); c.quadraticCurveTo(-13, 7 + wag, -9, 0); c.closePath(); paint(c, P[1], P[2], 1.3);
+      c.beginPath(); c.moveTo(-6, -5); c.quadraticCurveTo(-1, -12.5, 6, -5.5); c.closePath(); paint(c, P[1], P[2], 1.3);
+      c.beginPath(); c.moveTo(-3, 5); c.quadraticCurveTo(0, 10.5, 4, 5.4); c.closePath(); paint(c, P[1], P[2], 1.2);
+      const body = () => { c.beginPath(); c.moveTo(12, 0); c.bezierCurveTo(10, -8, -5, -8.4, -11, -1.6); c.lineTo(-11, 1.6); c.bezierCurveTo(-5, 8.4, 10, 7.6, 12, 0); c.closePath(); };
+      body(); c.fillStyle = grad(c, 0, -8, 0, 8, P[0], P[1]); c.fill();
+      c.save(); body(); c.clip();
+      for (const b of [[4.2, 2.6], [-2.6, 2.4], [-9, 1.8]]) { c.beginPath(); c.moveTo(b[0] - b[1], -9); c.quadraticCurveTo(b[0] - b[1] - 1.4, 0, b[0] - b[1], 9); c.lineTo(b[0] + b[1], 9); c.quadraticCurveTo(b[0] + b[1] + 1.4, 0, b[0] + b[1], -9); c.closePath(); paint(c, "#fff", P[2], 1); }
+      c.restore(); body(); c.strokeStyle = P[2]; c.lineWidth = 1.6; c.stroke();
+      c.save(); c.translate(1.5, 3); c.rotate(0.5 + Math.sin(tm * 10 + r * 9) * 0.3); blob(c, -2, 0, 3.2, 1.7, P[1], P[2], 1); c.restore();
+      eye(c, 8.2, -1.8, 2.9, tm, r, mood, P[0]); smile(c, 10.2, 2, 1.5, mood);
+    },
+    trigger(c, tm, r, mood) {
+      const wag = Math.sin(tm * 6 + r * 9) * 1.8, fin = Math.sin(tm * 8 + r * 9) * 1.4;
+      c.lineJoin = "round"; c.lineCap = "round";
+      c.beginPath(); c.moveTo(-13, 0); c.lineTo(-20, -6 + wag); c.quadraticCurveTo(-17.6, wag, -20, 6 + wag); c.closePath(); paint(c, "#f6d86a", "#5a4a1c", 1.2);
+      c.beginPath(); c.moveTo(-10, -6); c.quadraticCurveTo(-6 + fin, -15, 3, -9.6); c.closePath(); paint(c, "#8fd6e8", "#2f6a80", 1.1);
+      c.beginPath(); c.moveTo(-10, 6); c.quadraticCurveTo(-6 - fin, 15, 3, 9.6); c.closePath(); paint(c, "#8fd6e8", "#2f6a80", 1.1);
+      const body = () => { c.beginPath(); c.moveTo(17, 1); c.quadraticCurveTo(8, -12, -2, -11.4); c.quadraticCurveTo(-11, -9, -14, 0); c.quadraticCurveTo(-11, 9, -2, 11.4); c.quadraticCurveTo(8, 12, 17, 1); c.closePath(); };
+      body(); c.fillStyle = grad(c, 0, -11, 0, 11, "#f3e9cf", "#d9c79a"); c.fill();
+      c.save(); body(); c.clip();
+      c.fillStyle = "#3a3f4a"; c.beginPath(); c.moveTo(-1, -12); c.lineTo(6, -12); c.lineTo(-3, 12); c.lineTo(-12, 12); c.closePath(); c.fill();
+      c.strokeStyle = "#f6c84a"; c.lineWidth = 1.6; c.beginPath(); c.moveTo(16, 1.6); c.quadraticCurveTo(8, 3, 0, 9); c.stroke();
+      c.strokeStyle = "#4aa6e0"; c.lineWidth = 1.4; c.beginPath(); c.moveTo(7, -8.6); c.lineTo(11.6, -1); c.moveTo(4.4, -9.6); c.lineTo(9, -0.6); c.stroke();
+      c.strokeStyle = "rgba(255,255,255,0.8)"; c.lineWidth = 1; for (const x of [-9, -6.4]) { c.beginPath(); c.moveTo(x, 4); c.lineTo(x - 3, 9); c.stroke(); }
+      c.restore(); body(); c.strokeStyle = "#5a4a1c"; c.lineWidth = 1.5; c.stroke();
+      blob(c, 16.4, 1.4, 1.5, 1.3, "#ffd24f", "#5a4a1c", 0.8);
+      eye(c, 6.4, -5.6, 2.8, tm, r, mood, "#f3e9cf"); blush(c, 11.6, 4.2, 1.5);
+    },
+    shark(c, tm, r, mood) {
+      const wag = Math.sin(tm * 4 + r * 9) * 3;
+      c.lineJoin = "round"; c.lineCap = "round";
+      c.beginPath(); c.moveTo(-19, 0); c.quadraticCurveTo(-25, -5 + wag, -30, -12 + wag); c.quadraticCurveTo(-25, wag, -28, 8 + wag); c.quadraticCurveTo(-23, 4 + wag, -19, 1); c.closePath(); paint(c, "#7f97aa", "#3a4c5c", 1.3);
+      c.beginPath(); c.moveTo(-5, -7); c.quadraticCurveTo(-3, -17, -9, -19); c.quadraticCurveTo(3, -17, 6, -7.4); c.closePath(); paint(c, "#8ba3b6", "#3a4c5c", 1.4);
+      c.fillStyle = "#1b2228"; c.beginPath(); c.moveTo(-9, -19); c.quadraticCurveTo(-3.6, -18.4, -1.4, -14.6); c.lineTo(-5, -14.4); c.closePath(); c.fill(); // the black tip that names it
+      const body = () => { c.beginPath(); c.moveTo(24, 0); c.bezierCurveTo(18, -9, -6, -10, -21, -1); c.lineTo(-21, 1.4); c.bezierCurveTo(-8, 8, 16, 8, 24, 0); c.closePath(); };
+      body(); c.fillStyle = grad(c, 0, -9, 0, 7, "#a9bdcc", "#7f97aa"); c.fill();
+      c.save(); body(); c.clip(); c.beginPath(); c.moveTo(26, 1); c.bezierCurveTo(14, 3, -6, 3.4, -22, 0.6); c.lineTo(-22, 10); c.lineTo(26, 10); c.closePath(); c.fillStyle = "#f4f8fa"; c.fill(); c.restore();
+      body(); c.strokeStyle = "#3a4c5c"; c.lineWidth = 1.6; c.stroke();
+      blob(c, 2, -6, 8, 1.5, "rgba(255,255,255,0.3)");
+      c.strokeStyle = "rgba(58,76,92,0.6)"; c.lineWidth = 1; for (const x of [7.5, 9.8, 12.1]) { c.beginPath(); c.moveTo(x, -3.6); c.lineTo(x - 0.8, 1.4); c.stroke(); }
+      c.save(); c.translate(4, 4); c.rotate(0.5 + Math.sin(tm * 3 + r * 9) * 0.2); c.beginPath(); c.moveTo(1, 0); c.quadraticCurveTo(-3, 8, -10, 10); c.quadraticCurveTo(-8, 3, -5, 0); c.closePath(); paint(c, "#7f97aa", "#3a4c5c", 1.2); c.restore();
+      eye(c, 16, -2.6, 2.8, tm, r, mood, "#a9bdcc"); smile(c, 18.6, 2, 2.2, mood); blush(c, 13.6, 2.4, 1.6);
+    },
     // ---- visitors: they are not part of the food chain, they only pass through ----
     turtle(c, tm, r, mood) {
       c.lineJoin = "round"; c.lineCap = "round";
@@ -464,7 +549,7 @@
 
   // mood 1 = fully fed. A hungry creature fades a little and its eyelids droop.
   // stretch > 1 pulls the body long and thin (a fish darting), < 1 squashes it; volume is kept either way.
-  const STILL = { algae: 1, barnacle: 1, oyster: 1 };
+  const STILL = { algae: 1, barnacle: 1, oyster: 1, coral: 1 };
   function put(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
     c.save(); c.translate(x, y);
     if (shadow) blob(c, 0, 1.5 * scale, 11 * scale, 2.6 * scale, "rgba(40,30,10,0.16)");
@@ -541,7 +626,7 @@
     },
   };
 
-  function buildScene(W, H, dpr, level) {
+  function buildScene(W, H, dpr, level, hab) {
     const fy = H * FLOOR, u = Math.max(0.6, Math.min(1.7, Math.min(W, H) / 400));
 
     // sky: what shows above the water line
@@ -649,6 +734,30 @@
     g = c.createLinearGradient(0, H * 0.72, 0, H); g.addColorStop(0, "rgba(8,40,60,0)"); g.addColorStop(1, "rgba(8,40,60,0.28)");
     c.fillStyle = g; c.fillRect(0, H * 0.72, W, H * 0.28);
 
+    if (hab === "reef") { // a warm, shallow sea: clearer water, white sand, and the rock grown over with coral
+      c.save(); c.globalCompositeOperation = "source-atop";
+      g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "rgba(90,255,225,0.28)"); g.addColorStop(0.75, "rgba(70,225,215,0.16)"); g.addColorStop(0.82, "rgba(255,255,255,0.3)"); g.addColorStop(1, "rgba(255,240,225,0.16)");
+      c.fillStyle = g; c.fillRect(0, 0, W, H); c.restore();
+      const grow = (id, x, y, k, hue, flip) => { c.save(); c.translate(x, y); c.scale(k * (flip ? -1 : 1), k); try { c.filter = `hue-rotate(${hue}deg)`; } catch (e) { /* plain colours are fine */ } DRAW[id](c, 0, 0.3); c.restore(); c.filter = "none"; };
+      ROCKS.forEach((k, i) => {
+        const x = k.x * W, rw = k.w * W, rh = k.h * H, by = fy + 6;
+        for (let j = 0; j < 7; j++) {
+          const a = Math.PI * (1.14 + 0.72 * rnd(i * 7 + j * 3.3)), q = 0.72 + rnd(j * 1.9 + i) * 0.28;
+          grow(["d_stag", "d_brain", "d_fan", "coral", "d_brain", "d_stag", "coral"][j], x + Math.cos(a) * rw * q, by + Math.sin(a) * rh * q + 3 * u, u * (0.8 + rnd(j * 5.1 + i) * 0.7), [0, 40, 0, 200, 250, 300, 90][(j + i * 2) % 7], j % 2);
+        }
+      });
+      for (let j = 0; j < 9; j++) grow(["d_fan", "d_stag", "coral", "d_brain"][j % 4], W * (0.05 + rnd(j * 4.7 + 2) * 0.9), fy + 7 + rnd(j * 2.2) * 5 * u, u * (0.9 + rnd(j * 3.1) * 0.9), [0, 60, 210, 280, 330][j % 5], j % 2);
+      s.fillStyle = "#e9d9a8"; lumpArc(s, W * 0.8, H * 0.154, W * 0.11, H * 0.02, 31, 0.2); s.fill(); // an island with two palms on the horizon
+      s.strokeStyle = "#6a4a2a"; s.lineWidth = 2 * u; s.lineCap = "round";
+      for (const p of [[0.78, 1], [0.83, -1]]) {
+        const px = W * p[0], py = H * 0.14, tx = px + p[1] * 6 * u, ty = py - 22 * u;
+        s.beginPath(); s.moveTo(px, py); s.quadraticCurveTo(px + p[1] * 1.5 * u, py - 12 * u, tx, ty); s.stroke();
+        s.save(); s.strokeStyle = "#3f9a52"; s.lineWidth = 2.6 * u;
+        for (let k = 0; k < 6; k++) { const a = Math.PI * (0.95 + k * 0.22); s.beginPath(); s.moveTo(tx, ty); s.quadraticCurveTo(tx + Math.cos(a) * 8 * u, ty + Math.sin(a) * 9 * u - 3 * u, tx + Math.cos(a) * 13 * u, ty + Math.sin(a) * 6 * u + 3 * u); s.stroke(); }
+        s.restore();
+      }
+    }
+
     // fore: the rock walls that frame the pool, in front of everything alive
     const [fore, f] = layer(W, H, dpr);
     for (const side of [0, 1]) {
@@ -665,6 +774,10 @@
         const y = H * (0.3 + rnd(i * 2.7 + side * 9) * 0.65);
         blob(f, X(base * 0.9), y, 6 * u, 3.4 * u, "rgba(86,170,104,0.9)"); blob(f, X(base * 0.4), y + 9 * u, 3 * u, 2 * u, "rgba(235,228,205,0.9)", "#857c66", 0.8);
       }
+    }
+    if (hab === "reef") for (const side of [0, 1]) for (let i = 0; i < 7; i++) {
+      const y = H * (0.3 + rnd(i * 3.7 + side * 5) * 0.65), x = side ? W - Math.max(14, W * 0.032) * 0.8 : Math.max(14, W * 0.032) * 0.8;
+      blob(f, x, y, 5.5 * u, 4 * u, ["#ff9ccb", "#ffb07a", "#b08ef2"][i % 3], "rgba(60,20,50,0.5)", 1);
     }
     return { sky, under, fore, u, fy };
   }

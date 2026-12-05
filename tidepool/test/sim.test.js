@@ -68,10 +68,19 @@ const st = () => S.newState(0);
   S.visit(s, "seahorse"); assert.strictEqual(s.pearls, 1); S.visit(s, "jelly"); assert.strictEqual(s.bloom, 1); assert.strictEqual(s.blooms, 1);
   assert.strictEqual(S.achValue(s, "visit"), 3); assert.strictEqual(S.achValue(s, "guests"), 3); s.life = S.PRESTIGE_AT; S.springTide(s); assert.strictEqual(s.visits.turtle, 1); }
 // a pool never owns more than PEARL_MAX pearls
-{ const s = S.newState(0); s.pearls = S.PEARL_MAX - 5; s.springs = 50; s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 5); S.springTide(s); assert.strictEqual(s.pearls, S.PEARL_MAX);
-  s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 0); S.visit(s, "seahorse"); assert.strictEqual(s.pearls, S.PEARL_MAX); }
+{ const s = S.newState(0); s.pearls = S.pearlMax(s) - 5; s.springs = 50; s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 5); S.springTide(s); assert.strictEqual(s.pearls, S.pearlMax(s));
+  s.life = 1e30; assert.strictEqual(S.pearlsOnReset(s), 0); S.visit(s, "seahorse"); assert.strictEqual(s.pearls, S.pearlMax(s)); }
 // decorations: each copy dearer, a limit on how many, kept through a spring tide
-{ const s = S.newState(0); assert.strictEqual(S.decorate(s, "carpet"), -1); s.n = 1e30; assert.strictEqual(S.decorate(s, "carpet"), 0); assert.strictEqual(S.decorPrice(s, "carpet"), 800);
+{ const s = S.newState(0); assert.strictEqual(S.decorate(s, "carpet"), -1); s.shells = 1e6; assert.strictEqual(S.decorate(s, "carpet"), 0); assert.strictEqual(S.decorPrice(s, "carpet"), 4);
   for (let i = 0; i < 40; i++) S.decorate(s, "seiryu"); assert.strictEqual(s.decor.length, S.DECOR_MAX); assert.ok(S.undecorate(s, "carpet")); assert.strictEqual(S.decorOwned(s, "carpet"), 0);
   s.life = S.PRESTIGE_AT; S.springTide(s); assert.strictEqual(s.decor.length, S.DECOR_MAX - 1); }
+// a second shore: opens with pearls, keeps its own pool, and is paid for the time it was left
+{ const s = S.newState(0); s.counts.algae = 20; s.n = 500; s.level = 2; s.decor.push({ id: "wood", x: 0.5, y: 0.5, f: 0 });
+  assert.strictEqual(S.switchTo(s, "reef", 1000), -1); s.pearls = 300; assert.deepStrictEqual(S.openHabitats(s), ["reef"]); assert.strictEqual(S.pearlMax(s), 2000);
+  assert.strictEqual(S.switchTo(s, "reef", 1000), 0); assert.strictEqual(s.hab, "reef"); assert.strictEqual(s.counts.algae, 0); assert.strictEqual(s.n, 10); assert.strictEqual(s.decor.length, 0);
+  assert.ok(!S.canBuy(s, "algae")); assert.ok(S.buy(s, "coral")); assert.ok(S.unlocked(s, "urchin")); assert.ok(!S.unlocked(s, "shrimp"));
+  s.tideT = 10; assert.ok(S.isHighTide(s)); s.tideT = 300; assert.ok(!S.isHighTide(s));
+  const back = S.switchTo(s, "tide", 1000 + 3600e3); assert.ok(back > 0); assert.strictEqual(s.counts.algae, 20); assert.strictEqual(s.level, 2); assert.strictEqual(s.decor.length, 1); assert.strictEqual(s.away.reef.counts.coral, 1);
+  s.life = S.PRESTIGE_AT; S.springTide(s); assert.strictEqual(s.away.reef.counts.coral, 1); assert.strictEqual(s.hab, "tide"); assert.strictEqual(s.shells, 0);
+  S.visit(s, "turtle"); assert.strictEqual(s.shells, 2); }
 console.log("sim tests passed");
