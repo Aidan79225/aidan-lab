@@ -643,19 +643,44 @@ export class SvgContext {
   }
 
   fillText(text, x, y) {
+    this.text_(text, x, y, ` fill="${this.paint_(this.fillStyle)}"`);
+  }
+
+  strokeText(text, x, y) {
+    const paint =
+      ` stroke="${this.paint_(this.strokeStyle)}"` +
+      ` stroke-width="${num(this.lineWidth)}"`;
+    this.text_(text, x, y, paint);
+  }
+
+  /**
+   * Writes a line of text, in the font the context stands at.
+   * @param {string} text
+   * @param {number} x
+   * @param {number} y
+   * @param {string} paint The attributes that fill or outline it.
+   * @private
+   */
+  text_(text, x, y, paint) {
     const anchor = {center: 'middle', right: 'end', end: 'end'}[this.textAlign];
-    const size = (/(\d+(?:\.\d+)?)px/.exec(this.font) || [0, 12])[1];
+    const [, weight, size, family] =
+      /(?:(\d+)\s+)?(\d+(?:\.\d+)?)px\s*(.*)$/.exec(this.font) || [
+        0,
+        '',
+        12,
+        '',
+      ];
     const safe = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;');
     this.group_(null);
     this.out_.push(
-      `<text x="${num(x)}" y="${num(y)}" font-size="${size}" ` +
-        `font-weight="800" fill="${this.paint_(this.fillStyle)}"` +
+      `<text x="${num(x)}" y="${num(y)}" font-size="${size}"` +
+        ` font-weight="${weight || 800}"` +
+        (family ? ` font-family="${family.replace(/"/g, "'")}"` : '') +
+        paint +
         (anchor ? ` text-anchor="${anchor}"` : '') +
         `${this.opacity_()}${this.transform_()}>${safe}</text>`,
     );
   }
-
-  strokeText() {}
 
   createLinearGradient(x0, y0, x1, y1) {
     return new SvgGradient(

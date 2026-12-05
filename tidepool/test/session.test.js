@@ -4,10 +4,19 @@ import assert from 'assert';
 
 import {
   creatureIcon,
+  effectSeconds,
+  effectsPicture,
   pictureKey,
   poolPicture,
+  spotsIn,
 } from '../src/adapter/claude/pool_picture.js';
 import {creatureMotion} from '../src/adapter/claude/svg_motion.js';
+import {
+  HOURLY,
+  backupsOf,
+  isHourlyDue,
+  withBackup,
+} from '../src/application/backups.js';
 import {decodeSave, encodeSave, restoreState} from '../src/application/save.js';
 import {Session} from '../src/application/session.js';
 import * as sim from '../src/domain/sim.js';
@@ -235,6 +244,97 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.notStrictEqual(pictureKey(session), here, 'one turtle from another');
   session.share(sim.newState(0), {visitor: null, drifts: []});
   assert.ok(session.visitor === null && session.drifts.length === 0);
+}
+
+// the saves kept behind the one in play
+{
+  const hour = 3600 * 1000;
+  const save = {st: {n: 1}};
+  let kept = [];
+  assert.ok(isHourlyDue(kept, 0), 'the first is always due');
+  for (let i = 1; i <= 9; i++) {
+    kept = withBackup(kept, {at: i * hour, why: HOURLY, save});
+  }
+  assert.strictEqual(kept.length, 6, 'the last few hourly ones');
+  assert.strictEqual(kept[0].at, 9 * hour, 'newest first');
+  assert.ok(!isHourlyDue(kept, 9.5 * hour) && isHourlyDue(kept, 10 * hour));
+  kept = withBackup(kept, {at: 9.2 * hour, why: 'spring', save});
+  for (let i = 10; i <= 20; i++) {
+    kept = withBackup(kept, {at: i * hour, why: HOURLY, save});
+  }
+  assert.ok(
+    kept.some(backup => backup.why === 'spring'),
+    'hourly ones do not push out the rest',
+  );
+  // a pool lost and left open is backed up every hour: the last backup of
+  // each day before is still there days later
+  let lost = [];
+  for (let i = 1; i <= 20; i++) {
+    lost = withBackup(lost, {at: i * hour, why: HOURLY, save});
+  }
+  for (let i = 24; i <= 24 * 4; i++) {
+    lost = withBackup(lost, {at: i * hour, why: HOURLY, save: {st: {n: 0}}});
+  }
+  assert.ok(
+    lost.some(backup => backup.at === 20 * hour),
+    'the last of the first day',
+  );
+  assert.ok(lost.length <= 6 + 7 + 6, 'and never very many');
+  for (let i = 100; i <= 24 * 30; i++) {
+    lost = withBackup(lost, {at: i * hour, why: HOURLY, save});
+  }
+  assert.ok(lost.length <= 6 + 7 + 1 && lost[lost.length - 1].at > 20 * hour);
+  assert.deepStrictEqual(backupsOf('junk'), []);
+  assert.strictEqual(backupsOf([null, {at: 1, save}, {at: 'x'}]).length, 1);
+}
+
+// what was just done lies over the pool: each mark where the thing was, and
+// going on from however old it is
+{
+  const session = fresh();
+  const frame = {width: 640, height: 400};
+  session.drifts.push({x: 0.25, p: 0.5, span: 8});
+  const spots = spotsIn(session, frame);
+  const bubble = spots.drift(session.drifts[0]);
+  assert.strictEqual(bubble.x, 160);
+  const water = spots.water(0.5, 0);
+  assert.ok(bubble.y > water.y && bubble.y < spots.water(0.5, 1).y);
+  session.callVisitor('turtle');
+  session.visitor.a = 0.5;
+  assert.strictEqual(Math.round(spots.visitor(session.visitor).x), 320);
+  // one that does not cross stays where it came in, painted or not, and one
+  // painted by an older version still has a place
+  session.callVisitor('jelly');
+  session.visitor.x = 0.5;
+  session.visitor.dir = -1;
+  const unpainted = spots.visitor(session.visitor);
+  assert.deepStrictEqual(unpainted, {x: 320, y: 200});
+  const older = spots.visitor({...session.visitor, px: 100, py: 150});
+  assert.deepStrictEqual(older, {x: 100, y: 150});
+  // painted, a jellyfish is followed up as it rises
+  poolPicture(session, {...frame, time: 1, limit: 1e6});
+  const low = spots.visitor(session.visitor).y;
+  session.visitor.a += 0.25;
+  assert.ok(spots.visitor(session.visitor).y < low - 20, 'it has risen');
+  const marks = [
+    {kind: 'ripple', ...bubble, born: 10},
+    {kind: 'float', ...bubble, born: 10, text: '+5 <b>', isBig: true},
+    {kind: 'heart', ...bubble, born: 10},
+  ];
+  const half = effectsPicture(marks, {...frame, time: 10.5});
+  assert.ok(half.includes('xMidYMax slice'), 'framed as the pool is');
+  assert.ok(half.includes('+5 &lt;b>'), 'the figure, safely written');
+  assert.ok(half.includes('class="o"'), 'each happens once');
+  assert.ok(half.includes('--d:-0.5s'), 'and is half a second in');
+  assert.ok(half.includes('<circle'), 'the ring is still there');
+  const later = effectsPicture(marks, {
+    ...frame,
+    time: 10 + (effectSeconds('ripple') + effectSeconds('float')) / 2,
+  });
+  // the ring is over by then, and all of them a while later
+  assert.ok(!later.includes('<circle') && later.includes('<text'));
+  const late = effectsPicture(marks, {...frame, time: 99});
+  assert.ok(!late.includes('<text') && !late.includes('<path'));
 }
 
 console.log('session tests passed');

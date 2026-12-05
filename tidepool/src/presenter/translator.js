@@ -35,6 +35,17 @@ export function makeTranslator(language) {
 }
 
 /**
+ * @param {function(string, ...*): string} t
+ * @param {number} minutes
+ * @return {string} That long, in hours and minutes.
+ */
+export function spanText(t, minutes) {
+  return minutes >= 60
+    ? `${Math.floor(minutes / 60)}${t('h')} ${minutes % 60}${t('m')}`
+    : `${minutes}${t('m')}`;
+}
+
+/**
  * @param {string} language
  * @return {!Array<string>} The game's name, as the lines of its title.
  */

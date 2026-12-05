@@ -23,13 +23,17 @@ export const MOTION_STYLE =
   `.g{animation:mv var(--p) var(--d) infinite alternate ${SWING},` +
   'fr var(--q) var(--d) infinite linear}' +
   `.l{animation:ln var(--p) var(--d) infinite alternate ${SWING}}` +
+  // what happens once: it goes its way, fades as it ends, and stays gone
+  '.o{animation:mv var(--p) var(--d) 1 linear both,' +
+  'fd var(--p) var(--d) 1 linear both}' +
+  '@keyframes fd{0%,50%{opacity:1}100%{opacity:0}}' +
   '@keyframes mv{from{translate:var(--a)}to{translate:var(--b)}}' +
   '@keyframes ln{from{rotate:var(--a)}to{rotate:var(--b)}}' +
   '@keyframes fl{0%{scale:.2 1}6%,44%{scale:1 1}' +
   '56%,94%{scale:-1 1}100%{scale:-.2 1}}' +
   '@keyframes fr{0%{scale:-.2 1}6%,44%{scale:-1 1}' +
   '56%,94%{scale:1 1}100%{scale:.2 1}}' +
-  '@media (prefers-reduced-motion:reduce){.s,.w,.f,.g,.l{animation:none}}' +
+  '@media (prefers-reduced-motion:reduce){.s,.w,.f,.g,.l,.o{animation:none}}' +
   '</style>';
 
 /**
@@ -128,7 +132,7 @@ function attributes(name, style) {
  */
 function shifting(axis, motion) {
   return attributes(
-    isSweep(motion) ? 'w' : 's',
+    motion.once ? 'o' : isSweep(motion) ? 'w' : 's',
     properties(motion, ALONG[axis]),
   );
 }

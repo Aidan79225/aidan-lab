@@ -129,19 +129,44 @@ const GLANCE_HEIGHT = 150;
  * A frame takes the size it is given, so the picture fills it and is cropped.
  */
 function renderPool(game: Game, host: PaneHost): RenderElement | null {
-  const {Svg} = host.elements;
+  const {Box, Svg} = host.elements;
   if (!host.hasPictures) {
     return null;
   }
 
+  const height = host.isGlance ? GLANCE_HEIGHT : POOL_HEIGHT;
+  const done = game.effectsPicture(host.now);
+
+  // The pool is a frame the app keeps going while its source and the boxes
+  // round it stay the same. What was just done lies over it as a picture of
+  // its own, so that showing it does not start the pool again.
   return (
-    <Svg
-      source={game.panePicture(host.now)}
-      alt={game.t('title')}
-      isInteractive
-      width={POOL_WIDTH}
-      height={host.isGlance ? GLANCE_HEIGHT : POOL_HEIGHT}
-    />
+    <Box flexDirection="column">
+      <Svg
+        source={game.panePicture(host.now)}
+        alt={game.t('title')}
+        isInteractive
+        width={POOL_WIDTH}
+        height={height}
+      />
+      {done !== '' && (
+        <Box
+          key="done"
+          position="absolute"
+          flexDirection="column"
+          top={0}
+          left={0}
+          right={0}
+        >
+          <Svg
+            source={done}
+            alt={game.word}
+            width={POOL_WIDTH}
+            height={height}
+          />
+        </Box>
+      )}
+    </Box>
   );
 }
 
@@ -278,7 +303,7 @@ function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
             key="spring"
             variant="primary"
             label={hud.spring.text}
-            onPress={host.act(() => game.springTide())}
+            onPress={host.act(() => game.springTide(Date.now()))}
           />
         )}
       </Box>
@@ -378,6 +403,9 @@ function renderSave(game: Game, host: PaneHost): RenderElement {
       <Code source={host.savedText} />
       <Text size="footnote" dimColor>
         {t('loadSave')}: /tidepool load …
+      </Text>
+      <Text size="footnote" dimColor>
+        {t('backupHint')}
       </Text>
     </Box>
   );

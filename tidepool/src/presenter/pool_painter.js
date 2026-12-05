@@ -58,6 +58,174 @@ const sweep = (span, period, done) => ({
   done,
 });
 
+/** How long each passing mark of something done lasts, in seconds. */
+const EFFECT_SECONDS = {heart: 1 / 0.7, ripple: 0.5, float: 1 / 1.2};
+
+/**
+ * @param {!Object<string, *>} st The pool.
+ * @return {number} How high its water stands, 0 at low tide to 1 at high.
+ */
+function tideLevelOf(st) {
+  if (S.habOf(st) === 'reef') {
+    return 0.5;
+  }
+  return S.isHighTide(st) ? 1 : 0;
+}
+
+/**
+ * @param {boolean} isBig Whether it is a great deal.
+ * @param {number=} combo How long a run of taps it comes in.
+ * @return {number} The size of the figure that floats up, in pixels.
+ */
+function floatSize(isBig, combo = 0) {
+  return isBig ? 22 : 15 + Math.min(combo, 12) * 0.7;
+}
+
+/**
+ * @param {{x: number, y: number}} spot Where a visitor was greeted.
+ * @param {number} u The picture's unit, as `unitOf` gives it.
+ * @return {{x: number, y: number, q: number}} The heart that answers.
+ */
+function greetingHeart(spot, u) {
+  return {x: spot.x, y: spot.y - 20 * u, q: 6 * u};
+}
+
+/**
+ * Paints what answers something done: hearts, ripples, sparks and the
+ * figures that float up. Each is so far through its life, `a` from 0 to 1.
+ * Given a `mark`, each is painted as it begins and the rest of its life is
+ * described, for a surface that moves marks by itself.
+ * @param {!CanvasRenderingContext2D} c
+ * @param {{hearts: !Array<!Object>, ripples: !Array<!Object>,
+ *     sparks: !Array<!Object>, floats: !Array<!Object>,
+ *     mark: (function(?Object)|undefined)}} view
+ */
+function paintEffects(c, view) {
+  const {hearts, ripples, sparks, floats, mark} = view;
+  // a whole life, as a rise that happens once and fades: it is painted where
+  // it begins, and is `a` of the way through
+  const rest = (rise, period, a) =>
+    mark && mark({y: {from: 0, to: -rise, period, done: a, once: true}});
+  const done = () => mark && mark(null);
+  for (const h of hearts) {
+    const a = mark ? 0 : h.a;
+    rest(34, EFFECT_SECONDS.heart, h.a);
+    c.save();
+    c.translate(h.x + Math.sin(a * 6) * 4, h.y - a * 34);
+    c.globalAlpha = Math.min(1, (1 - a) * 2);
+    const q = h.q * (mark ? 1 : Math.min(1, a * 6 + 0.3));
+    c.beginPath();
+    c.moveTo(0, q * 0.9);
+    c.bezierCurveTo(-q * 1.6, -q * 0.3, -q * 0.7, -q * 1.4, 0, -q * 0.5);
+    c.bezierCurveTo(q * 0.7, -q * 1.4, q * 1.6, -q * 0.3, 0, q * 0.9);
+    c.fillStyle = '#ff7fa8';
+    c.fill();
+    c.strokeStyle = '#c2416d';
+    c.lineWidth = 1;
+    c.stroke();
+    c.restore();
+    done();
+  }
+  c.lineWidth = 2;
+  for (const p of ripples) {
+    if (p.a < 0) {
+      continue;
+    }
+    // a still ring is painted part grown, and only fades
+    const size = mark ? 0.6 : p.a;
+    const fade = mark ? 0 : p.a;
+    rest(0, EFFECT_SECONDS.ripple, p.a);
+    c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - fade)})`;
+    c.beginPath();
+    c.arc(p.x, p.y, 6 + size * 28, 0, 7);
+    c.stroke();
+    done();
+  }
+  for (const p of sparks) {
+    if (p.a >= 0) {
+      A.blob(
+        c,
+        p.x,
+        p.y,
+        p.q * (1 - p.a * 0.5),
+        p.q * (1 - p.a * 0.5),
+        `rgba(${p.gold ? '255,232,130' : '255,255,255'},${0.9 * (1 - p.a)})`,
+      );
+    }
+  }
+  c.textAlign = 'center';
+  c.lineJoin = 'round';
+  for (const f of floats) {
+    const a = mark ? 0 : f.a;
+    rest(38, EFFECT_SECONDS.float, f.a);
+    const y = f.y - a * 38;
+    const al = 1 - a * a;
+    c.font = `800 ${f.size}px ${FONT}`;
+    c.lineWidth = 4;
+    c.strokeStyle = `rgba(10,50,70,${0.75 * al})`;
+    c.strokeText(f.text, f.x, y);
+    c.fillStyle = f.big ? `rgba(255,236,150,${al})` : `rgba(255,255,255,${al})`;
+    c.fillText(f.text, f.x, y);
+    done();
+  }
+}
+
+/**
+ * @param {number} W The picture's width.
+ * @param {number} H Its height.
+ * @param {number} tideLevel 0 at low tide to 1 at high.
+ * @param {{x: number, p: number}} drift A bubble on its way up.
+ * @return {{x: number, y: number}} Where it is, but for its wavering.
+ */
+function driftSpot(W, H, tideLevel, drift) {
+  const fy = H * A.FLOOR;
+  return {
+    x: drift.x * W,
+    y: fy - (fy - surfaceYOf(H, tideLevel) - 24) * drift.p,
+  };
+}
+
+/**
+ * @param {number} W The picture's width.
+ * @param {number} H Its height.
+ * @param {!Object<string, *>} visitor Whoever is passing through.
+ * @return {{x: number, y: number}} About where it is: as far as it has come
+ *     since it was last painted, or the middle if it never was.
+ */
+function visitorSpot(W, H, visitor) {
+  // one painted by an older version, or in no picture at all, says less
+  const isPainted = [visitor.px, visitor.py].every(Number.isFinite);
+  const hasRisen = [visitor.paintedAt, visitor.rise].every(Number.isFinite);
+  const risen = hasRisen ? (visitor.a - visitor.paintedAt) * visitor.rise : 0;
+  const stays = isPainted ? visitor.px : (0.15 + 0.7 * visitor.x) * W;
+  return {
+    x: crossesPool(visitor.id) ? crossingX(W, visitor) : stays,
+    y: isPainted ? visitor.py - risen : H / 2,
+  };
+}
+
+/** The visitors that pass from one side of the pool to the other. */
+const CROSSERS = ['turtle', 'puffer', 'hermit'];
+
+/**
+ * @param {string} id A visitor.
+ * @return {boolean} Whether it crosses the pool; the rest stay where they
+ *     came in.
+ */
+function crossesPool(id) {
+  return CROSSERS.includes(id);
+}
+
+/**
+ * @param {number} W The picture's width.
+ * @param {!Object<string, *>} visitor Whoever is passing through.
+ * @return {number} How far across those that cross the pool have come.
+ */
+function crossingX(W, visitor) {
+  const along = -0.12 + 1.24 * visitor.a;
+  return (visitor.dir > 0 ? along : 1 - along) * W;
+}
+
 // `view` holds the pool (st, session), the canvas size and scene layers, and the passing effects. `reveal` and
 // `nextHeart` are kept on it between frames. `density` thins the crowd for a picture that must stay small.
 // `put`, given, stands in for art.js's own: a surface that can stamp copies of one drawing passes it.
@@ -811,7 +979,7 @@ function paintPool(c, view, tm, r) {
   if (session.visitor) {
     // a visitor, with a little light of its own so it is noticed
     const v = session.visitor;
-    const cross = (v.dir > 0 ? -0.12 + 1.24 * v.a : 1.12 - 1.24 * v.a) * W;
+    const cross = crossingX(W, v);
     const age = v.a * v.span;
     const popIn = Math.min(1, age / 0.5);
     const popOut = Math.min(1, (v.span - age) / 0.5);
@@ -844,9 +1012,12 @@ function paintPool(c, view, tm, r) {
     sc *= 1 - v.out * 0.85;
     v.px = x;
     v.py = y - (shadow ? 10 * u : 0);
+    // and how far it rises over its whole passing, from when this was
+    v.rise = v.id === 'jelly' ? fy - sy - 50 * u : 0;
+    v.paintedAt = v.a;
     // how it is passing through: across for most, up for a jellyfish
     let passing = null;
-    if (x === cross) {
+    if (crossesPool(v.id)) {
       passing = {x: sweep(v.dir * 1.24 * W, v.span, v.a)};
     } else if (v.id === 'jelly') {
       passing = {y: sweep(-(fy - sy - 50 * u), v.span, v.a)};
@@ -1224,8 +1395,9 @@ function paintPool(c, view, tm, r) {
   // things you tap, and what tapping gives back
   for (const d of session.drifts) {
     const waver = swing(tm, 1.5, d.x * 30, 10);
-    const x = d.x * W + waver.at;
-    const y = fy - (fy - sy - 24) * d.p;
+    const spot = driftSpot(W, H, tideLevel, d);
+    const x = spot.x + waver.at;
+    const y = spot.y;
     const q = 13 * u * (1 + Math.sin(tm * 6) * 0.07);
     d.px = x;
     d.py = y;
@@ -1254,56 +1426,7 @@ function paintPool(c, view, tm, r) {
     c.restore();
     mark(null);
   }
-  for (const h of hearts) {
-    c.save();
-    c.translate(h.x + Math.sin(h.a * 6) * 4, h.y - h.a * 34);
-    c.globalAlpha = Math.min(1, (1 - h.a) * 2);
-    const q = h.q * Math.min(1, h.a * 6 + 0.3);
-    c.beginPath();
-    c.moveTo(0, q * 0.9);
-    c.bezierCurveTo(-q * 1.6, -q * 0.3, -q * 0.7, -q * 1.4, 0, -q * 0.5);
-    c.bezierCurveTo(q * 0.7, -q * 1.4, q * 1.6, -q * 0.3, 0, q * 0.9);
-    c.fillStyle = '#ff7fa8';
-    c.fill();
-    c.strokeStyle = '#c2416d';
-    c.lineWidth = 1;
-    c.stroke();
-    c.restore();
-  }
-  c.lineWidth = 2;
-  for (const p of ripples) {
-    if (p.a < 0) {
-      continue;
-    }
-    c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - p.a)})`;
-    c.beginPath();
-    c.arc(p.x, p.y, 6 + p.a * 28, 0, 7);
-    c.stroke();
-  }
-  for (const p of sparks) {
-    if (p.a >= 0) {
-      A.blob(
-        c,
-        p.x,
-        p.y,
-        p.q * (1 - p.a * 0.5),
-        p.q * (1 - p.a * 0.5),
-        `rgba(${p.gold ? '255,232,130' : '255,255,255'},${0.9 * (1 - p.a)})`,
-      );
-    }
-  }
-  c.textAlign = 'center';
-  c.lineJoin = 'round';
-  for (const f of floats) {
-    const y = f.y - f.a * 38;
-    const al = 1 - f.a * f.a;
-    c.font = `800 ${f.size}px ${FONT}`;
-    c.lineWidth = 4;
-    c.strokeStyle = `rgba(10,50,70,${0.75 * al})`;
-    c.strokeText(f.text, f.x, y);
-    c.fillStyle = f.big ? `rgba(255,236,150,${al})` : `rgba(255,255,255,${al})`;
-    c.fillText(f.text, f.x, y);
-  }
+  paintEffects(c, {hearts, ripples, sparks, floats});
 
   if (washT >= 0) {
     // the spring tide sweeping the pool clean
@@ -1320,4 +1443,17 @@ function paintPool(c, view, tm, r) {
   view.nextHeart = nextHeart;
 }
 
-export {paintPool, surfaceYOf, waveYOf, SHOWN, FONT};
+export {
+  paintPool,
+  paintEffects,
+  driftSpot,
+  visitorSpot,
+  tideLevelOf,
+  floatSize,
+  greetingHeart,
+  surfaceYOf,
+  waveYOf,
+  SHOWN,
+  FONT,
+  EFFECT_SECONDS,
+};

@@ -50,6 +50,12 @@ Answer `y` to add the marketplace and pick a scope. The pane opens with the
 session; `/tidepool` opens it again, `/tidepool save` prints your save and
 `/tidepool load <save>` takes one up, from here or from the web game.
 
+Older saves are kept behind the one in play: one an hour, the last of each
+of the days before, and one before a save is loaded, a spring tide, or a
+going back. `/tidepool backups` lists them and `/tidepool restore <number>`
+goes back to one. What you do in the pane is answered over the pool: a ring
+and the figure it came to, and a heart for a visitor greeted.
+
 The pool saves itself, and every session plays the same one: what is done in
 one shows in the others within a second, visitors and bubbles included.
 

@@ -6,13 +6,30 @@
 import * as sim from '../../domain/sim.js';
 import {Session} from '../../application/session.js';
 import {
+  HOURLY,
+  backupsOf,
+  isHourlyDue,
+  withBackup,
+} from '../../application/backups.js';
+import {
   decodeSave,
   encodeSave,
   restoreState,
   secondsAway,
 } from '../../application/save.js';
-import {isLanguage, makeTranslator} from '../../presenter/translator.js';
-import {creatureIcon, pictureKey, poolPicture} from './pool_picture.js';
+import {
+  isLanguage,
+  makeTranslator,
+  spanText,
+} from '../../presenter/translator.js';
+import {
+  creatureIcon,
+  effectSeconds,
+  effectsPicture,
+  pictureKey,
+  poolPicture,
+  spotsIn,
+} from './pool_picture.js';
 
 /**
  * What the store keeps: the pool, the language, which sitting at the pool
@@ -62,6 +79,12 @@ const NEWS = new Set([
   'habitatOpened',
 ]);
 
+/** A save as it stood at one moment, and why it was kept. */
+export type Backup = {at: number; why: string; save: Save};
+
+/** How often a session looks whether the hourly backup is due. */
+const BACKUP_LOOK_MS = 5 * 60 * 1000;
+
 /** @return A name for one sitting at the pool, unlike any other's. */
 function newSitting(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
@@ -94,6 +117,29 @@ const BACKDROP_PICTURE = {
   isCalm: true,
   limit: 100000,
 };
+
+/** A mark of something just done, where it is in the pane's picture. */
+type Effect = {
+  kind: 'float' | 'heart' | 'ripple';
+  x: number;
+  y: number;
+  /** In seconds. */
+  born: number;
+  text?: string;
+  isBig?: boolean;
+  /** A heart's size. */
+  q?: number;
+};
+
+type Spot = {x: number; y: number};
+
+/** A copy of something a save is made of, sharing nothing with it. */
+function structuredCloneOf<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value));
+}
+
+/** The most marks kept at once. */
+const EFFECTS_KEPT = 24;
 
 /** The side of a creature's portrait beside its name, in pixels. */
 export const PORTRAIT_SIZE = 40;
@@ -133,7 +179,24 @@ export class Game {
   private pictures = new Map<string, string>();
   private icons = new Map<string, string>();
 
-  constructor(private readonly store: SaveStore) {}
+  /** The pool as it was before a change, to keep once the change is. */
+  private before: Backup | null = null;
+  /** What was just done, for the pane to show over the pool. */
+  private effects: Effect[] = [];
+  /** When whatever is being done now was done, in milliseconds. */
+  private doneAt = Date.now();
+  private lastBackupLook = 0;
+  /** When each backup last listed was made, in the order they were shown. */
+  private listed: number[] = [];
+
+  /**
+   * @param store Where the save is kept.
+   * @param behind Where the saves behind it are kept.
+   */
+  constructor(
+    private readonly store: SaveStore,
+    private readonly behind: SaveStore,
+  ) {}
 
   get state() {
     return this.session.state;
@@ -218,10 +281,7 @@ export class Game {
     if (gained <= 0) {
       return [];
     }
-    const span =
-      minutes >= 60
-        ? `${Math.floor(minutes / 60)}${this.t('h')} ${minutes % 60}${this.t('m')}`
-        : `${minutes}${this.t('m')}`;
+    const span = spanText(this.t, minutes);
     return [{text: this.t('backBody', span, sim.fmt(gained))}];
   }
 
@@ -236,7 +296,10 @@ export class Game {
     }
     this.state.last = now;
     const written = await this.store.write(this.snapshot(), this.version);
-    this.version = written.version;
+    if (written.isKept) {
+      // refused, it is a look at the store that says what is there now
+      this.version = written.version;
+    }
     return written.isKept;
   }
 
@@ -247,18 +310,141 @@ export class Game {
    */
   async play(change: () => void, now: number): Promise<boolean> {
     await this.sync(now);
+    this.before = null;
+    this.doneAt = now;
+    // done over on another pool, it is still answered once
+    const answered = new Set(this.effects);
     change();
     for (let tries = 0; tries < PLAY_TRIES; tries++) {
-      if (await this.save(now)) {
+      // a store too busy to be written to has not kept it either
+      if (await this.save(now).catch(() => false)) {
+        await this.keepBefore();
         return true;
       }
       // another session saved in that moment: do it to the pool as they left
       // it, to whoever is passing there
       if (await this.sync(now)) {
+        this.effects = this.effects.filter(effect => answered.has(effect));
         change();
       }
     }
+    // not kept: let go of it, and take the pool up as the others left it
+    this.before = null;
+    this.effects = this.effects.filter(effect => answered.has(effect));
+    this.hasRead = false;
+    await this.sync(now);
     return false;
+  }
+
+  /**
+   * Remembers the pool as it is, ahead of a change that undoes a great deal:
+   * once that change is saved, this is kept behind it.
+   */
+  private remember(why: string, now: number): void {
+    const save = {st: this.state, lang: this.language};
+    this.before = {at: now, why, save: structuredCloneOf(save)};
+  }
+
+  private async keepBefore(): Promise<void> {
+    const backup = this.before;
+    this.before = null;
+    if (backup) {
+      await this.keep(backup);
+    }
+  }
+
+  /**
+   * Keeps one more backup, if it `isWanted` beside those there are. The
+   * hourly one is let go where another session kept one in that moment or
+   * the store is too busy: theirs is as good, and it is looked at again
+   * later. Any other is of a pool about to be gone, so it is tried again.
+   */
+  private async keep(
+    backup: Backup,
+    isWanted: (kept: Backup[]) => boolean = () => true,
+  ): Promise<void> {
+    for (let tries = 0; tries < PLAY_TRIES; tries++) {
+      try {
+        const read = await this.behind.read();
+        const kept = backupsOf(read.save) as Backup[];
+        if (!isWanted(kept)) {
+          return;
+        }
+        const all = withBackup(kept, backup);
+        if ((await this.behind.write(all, read.version)).isKept) {
+          return;
+        }
+      } catch {
+        // too busy to be read or written: tried again, if it is worth it
+      }
+      if (backup.why === HOURLY) {
+        return;
+      }
+    }
+  }
+
+  /** Keeps the hourly backup when it is due, looking only now and then. */
+  async backUpIfDue(now: number): Promise<void> {
+    if (!this.hasRead || now - this.lastBackupLook < BACKUP_LOOK_MS) {
+      return;
+    }
+    this.lastBackupLook = now;
+    const save = {st: this.state, lang: this.language};
+    const backup = {at: now, why: HOURLY, save: structuredCloneOf(save)};
+    // whether it is due is asked of the very list it is added to
+    await this.keep(backup, kept => isHourlyDue(kept, now));
+  }
+
+  /** @return The backups, newest first; null if they cannot be read now. */
+  async backups(): Promise<Backup[] | null> {
+    try {
+      return backupsOf((await this.behind.read()).save) as Backup[];
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * @return The backup that had this number when they were last listed, so
+   *     that one kept since does not make it mean another; undefined if
+   *     there is none, null if they cannot be read now.
+   */
+  async backupNumbered(n: number): Promise<Backup | undefined | null> {
+    const backups = await this.backups();
+    if (backups === null) {
+      return null;
+    }
+    if (this.listed.length === 0) {
+      this.listed = backups.map(backup => backup.at);
+    }
+    const at = this.listed[n - 1];
+    return backups.find(backup => backup.at === at);
+  }
+
+  /** @return The backups as lines to read, each with the number it has. */
+  listBackups(backups: readonly Backup[], now: number): string[] {
+    const t = this.t;
+    this.listed = backups.map(backup => backup.at);
+    return backups.map((backup, i) => {
+      const minutes = Math.max(0, Math.floor((now - backup.at) / 60000));
+      const span = spanText(t, minutes);
+      const state = restoreState(backup.save.st, now);
+      const pool = state
+        ? `${sim.fmt(state.n)} · ${t('backupLives', sim.total(state))}`
+        : '?';
+      const why = t('backup_' + backup.why);
+      return `${i + 1}. ${t('backupAgo', span)} · ${why} · ${pool}`;
+    });
+  }
+
+  /** Takes the pool back to a backup; what it was is kept behind it. */
+  restore(backup: Backup, now: number): Notice[] | null {
+    const state = restoreState(backup.save.st, now);
+    if (!state) {
+      return null;
+    }
+    this.remember('restore', now);
+    return this.adopt(state, backup.save.lang, now);
   }
 
   /** @return Whether something happened that the other sessions await. */
@@ -287,7 +473,11 @@ export class Game {
   importSave(text: string, now: number): Notice[] | null {
     const save = decodeSave(text) as Save | null;
     const state = restoreState(save?.st, now);
-    return state ? this.adopt(state, save?.lang, now) : null;
+    if (!state) {
+      return null;
+    }
+    this.remember('load', now);
+    return this.adopt(state, save?.lang, now);
   }
 
   /** Lets the time since the last call pass, and tells what happened. */
@@ -346,6 +536,8 @@ export class Game {
     if (!count) {
       return;
     }
+    const spot = this.spots().water(0.3 + 0.4 * Math.random(), 0.9);
+    this.answer(spot, `+${count} ${t(id)}`);
     this.word = milestone
       ? t('toastMile', t(id), milestone)
       : firstEver
@@ -365,6 +557,10 @@ export class Game {
     if (!left || !visitor) {
       return;
     }
+    const spot = this.spots().visitor(visitor);
+    this.answer(spot, '+' + sim.fmt(left.n), true);
+    const {q, ...above} = this.spots().heart(spot);
+    this.mark('heart', above, {q});
     const t = this.t;
     const key = left.pearl
       ? 'toastGuestPearl'
@@ -377,16 +573,61 @@ export class Game {
   catchBubble(): void {
     const drift = this.session.drifts[0];
     if (drift) {
+      const spot = this.spots().drift(drift);
       this.word = '+' + sim.fmt(this.session.collectDrift(drift));
+      this.answer(spot, this.word, true);
     }
   }
 
   tap(): void {
     this.word = '+' + sim.fmt(this.session.tap());
+    const spots = this.spots();
+    const spot = spots.water(
+      0.3 + 0.4 * Math.random(),
+      0.2 + 0.5 * Math.random(),
+    );
+    this.answer(spot, this.word);
   }
 
-  springTide(): void {
+  private spots(): ReturnType<typeof spotsIn> {
+    return spotsIn(this.session, PANE_PICTURE);
+  }
+
+  private mark(kind: Effect['kind'], spot: Spot, more: object = {}): void {
+    this.effects.push({kind, ...spot, born: this.doneAt / 1000, ...more});
+    // a run of taps leaves only its last few marks
+    if (this.effects.length > EFFECTS_KEPT) {
+      this.effects.splice(0, this.effects.length - EFFECTS_KEPT);
+    }
+  }
+
+  /** Answers something done at `spot`: a ring there, and what it came to. */
+  private answer(spot: Spot, text: string, isBig = false): void {
+    this.mark('ripple', spot);
+    this.mark('float', spot, {text, isBig});
+  }
+
+  /**
+   * What was just done, as a picture to lie over the pane's pool and go on
+   * from `now`; empty when there is nothing left of it to see.
+   */
+  effectsPicture(now: number): string {
+    const time = now / 1000;
+    this.effects = this.effects.filter(
+      effect => time - effect.born < effectSeconds(effect.kind),
+    );
+    if (this.effects.length === 0) {
+      return '';
+    }
+    return effectsPicture(this.effects, {...PANE_PICTURE, time});
+  }
+
+  springTide(now: number): void {
+    this.remember('spring', now);
     const gain = this.session.springTide();
+    if (gain <= 0) {
+      this.before = null;
+    }
     if (gain > 0) {
       this.word = this.t('springBody', gain, sim.pearlCap(this.state))
         .split('\n')

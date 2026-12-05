@@ -2413,6 +2413,16 @@ const DECO = {
 };
 
 /**
+ * @param {number} W A picture's width.
+ * @param {number} H Its height.
+ * @return {number} The unit its details are sized by: 1 for a picture some
+ *     400 pixels on its shorter side, and never very far from that.
+ */
+function unitOf(W, H) {
+  return Math.max(0.6, Math.min(1.7, Math.min(W, H) / 400));
+}
+
+/**
  * Paints everything in the pool that never moves, once.
  * @param {number} W The pool's width.
  * @param {number} H Its height.
@@ -2431,7 +2441,7 @@ const DECO = {
  */
 function buildScene(W, H, dpr, level, hab, layer, plain = false) {
   const fy = H * FLOOR;
-  const u = Math.max(0.6, Math.min(1.7, Math.min(W, H) / 400));
+  const u = unitOf(W, H);
 
   // sky: what shows above the water line
   const [sky, s] = layer(W, H, dpr);
@@ -2991,4 +3001,4 @@ const icon88 = (c, id) => {
   put(c, id, a[0], a[1], a[2], 1, 0.5, ICON, 1, false);
 };
 
-export {ICON, rnd, put, blob, buildScene, icon88, ROCKS, FLOOR, DRAW};
+export {ICON, rnd, put, blob, buildScene, icon88, unitOf, ROCKS, FLOOR, DRAW};

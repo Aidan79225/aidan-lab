@@ -19,10 +19,19 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
   let saved: any;
   let version = 0;
   let interrupt: (() => void) | undefined;
-  on('store.get', (_, e) =>
-    e.isVersioned ? {value: saved, version} : {value: saved},
-  );
+  // and the saves kept behind it
+  let backups: any[] = [];
+  on('store.get', (_, e) => {
+    if (e.key === 'backups') {
+      return {value: backups, version: backups.length};
+    }
+    return e.isVersioned ? {value: saved, version} : {value: saved};
+  });
   on('store.set', (_, e) => {
+    if (e.key === 'backups') {
+      backups = JSON.parse(JSON.stringify(e.value));
+      return {value: {isSet: true, version: backups.length}};
+    }
     interrupt?.();
     interrupt = undefined;
     const isSet = e.ifVersion === undefined || e.ifVersion === version;
@@ -51,6 +60,8 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     for (let i = 0; i < 14; i++) {
       await ui.press({key: 'tap'});
     }
+    // what was done is shown over the pool, where there are pictures at all
+    expect(!!(await ui.find({key: 'done'}))).toBe(surface === 'desktop');
     await ui.press({key: 'buy-algae'});
     // one more is owned now, so the next costs more
     price = priceAfter(saved.st.counts.algae);
@@ -124,4 +135,8 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     expect(await label()).toBe('Algae  ' + price);
     await ui.unmount();
   }
+  // a backup was kept without anybody asking, of a pool that can be read
+  expect(backups.length).toBe(1);
+  expect(backups[0].why).toBe('hour');
+  expect(typeof backups[0].save.st.n).toBe('number');
 });

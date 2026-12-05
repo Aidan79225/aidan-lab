@@ -11,8 +11,16 @@ import {
   decodeSave,
 } from '../../application/save.js';
 import {presentHud} from '../../presenter/hud.js';
-import {paintPool, surfaceYOf} from '../../presenter/pool_painter.js';
 import {
+  EFFECT_SECONDS,
+  floatSize,
+  greetingHeart,
+  paintPool,
+  surfaceYOf,
+  tideLevelOf,
+} from '../../presenter/pool_painter.js';
+import {
+  spanText,
   languageFor,
   isLanguage,
   makeTranslator,
@@ -239,7 +247,7 @@ function pulse(x, y, amount, big) {
     y,
     a: 0,
     big,
-    size: big ? 22 : 15 + Math.min(combo, 12) * 0.7,
+    size: floatSize(big, combo),
     text: '+' + S.fmt(amount),
   });
   ripples.push({x, y, a: 0});
@@ -290,7 +298,7 @@ function greet() {
   const v = session.visitor;
   const res = session.greet();
   pulse(v.px, v.py, res.n, true);
-  hearts.push({x: v.px, y: v.py - 20 * scene.u, a: 0, q: 6 * scene.u});
+  hearts.push({...greetingHeart({x: v.px, y: v.py}, scene.u), a: 0});
   burst(24, true);
   toast(
     t(
@@ -833,13 +841,9 @@ function welcomeBack(seconds) {
   if (gained <= 0) {
     return;
   }
-  const span =
-    mins >= 60
-      ? Math.floor(mins / 60) + t('h') + ' ' + (mins % 60) + t('m')
-      : mins + t('m');
   dialog(
     t('backTitle'),
-    t('backBody', span, S.fmt(gained)),
+    t('backBody', spanText(t, mins), S.fmt(gained)),
     [{label: t('ok'), primary: true}],
     'back',
   );
@@ -1390,13 +1394,13 @@ function frame(now) {
     }
   }
   for (const f of floats) {
-    f.a += dt * 1.2;
+    f.a += dt / EFFECT_SECONDS.float;
   }
   for (const p of ripples) {
-    p.a += dt * 2;
+    p.a += dt / EFFECT_SECONDS.ripple;
   }
   for (const h of hearts) {
-    h.a += dt * 0.7;
+    h.a += dt / EFFECT_SECONDS.heart;
   }
   while (hearts.length && hearts[0].a >= 1) {
     hearts.shift();
@@ -1427,10 +1431,7 @@ function frame(now) {
   while (ripples.length && ripples[0].a >= 1) {
     ripples.shift();
   }
-  const high = S.isHighTide(st);
-  tideLevel +=
-    ((st.hab === 'reef' ? 0.5 : high ? 1 : 0) - tideLevel) *
-    Math.min(1, dt * 0.8);
+  tideLevel += (tideLevelOf(st) - tideLevel) * Math.min(1, dt * 0.8);
 
   drawPool(tm, S.rates(st));
   if (now - uiAt > 200) {

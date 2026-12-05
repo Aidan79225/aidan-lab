@@ -15,7 +15,10 @@ import {
   UNPAINTABLE,
 } from '../src/adapter/claude/look.js';
 import {renderPane} from '../src/adapter/claude/pane.js';
-import {storeSave} from '../src/infrastructure/claude/store_save.js';
+import {
+  storeBackups,
+  storeSave,
+} from '../src/infrastructure/claude/store_save.js';
 
 const PANE = 'tide-pool';
 const COMMAND = 'tidepool';
@@ -69,11 +72,12 @@ async function pass($: EngineInterface, playing: Game): Promise<void> {
   if (playing.takeNews() || isDue) {
     await playing.save(at);
   }
+  await playing.backUpIfDue(at);
   await redraw($, playing);
 }
 
 async function start($: EngineInterface): Promise<Game> {
-  const playing = new Game(storeSave($));
+  const playing = new Game(storeSave($), storeBackups($));
   const now = Date.now();
   try {
     tell($, await playing.load(now));
@@ -109,7 +113,7 @@ export const register: Register = on => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up.',
+        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one.',
     });
     try {
       await $.theme.set(FULL_LOOK);
@@ -135,9 +139,10 @@ export const register: Register = on => {
     if (verb === 'load') {
       const playing = game;
       const text = rest.join('');
+      let isKept = false;
       const notices = await inTurn(async () => {
         let told: Notice[] | null = null;
-        await playing.play(() => {
+        isKept = await playing.play(() => {
           told = playing.importSave(text, now);
         }, now);
         return told as Notice[] | null;
@@ -145,8 +150,50 @@ export const register: Register = on => {
       if (notices === null) {
         return {text: game.t('badSave')};
       }
+      if (!isKept) {
+        await redraw($, game);
+        return {text: game.t('poolBusy')};
+      }
       tell($, notices);
       await redraw($, game);
+    }
+    if (verb === 'backups') {
+      const backups = await game.backups();
+      if (backups === null) {
+        return {text: game.t('backupBusy')};
+      }
+      const lines = game.listBackups(backups, now);
+      const head = game.t(lines.length ? 'backupHead' : 'backupNone');
+      return {text: [head, ...lines].join('\n')};
+    }
+    if (verb === 'restore') {
+      const playing = game;
+      const backup = await playing.backupNumbered(Number(rest[0]));
+      if (backup === null) {
+        return {text: game.t('backupBusy')};
+      }
+      if (backup === undefined) {
+        return {text: game.t('backupWhich')};
+      }
+      let isKept = false;
+      const notices = await inTurn(async () => {
+        let told: Notice[] | null = null;
+        isKept = await playing.play(() => {
+          told = playing.restore(backup, now);
+        }, now);
+        return told as Notice[] | null;
+      });
+      if (notices === null) {
+        return {text: game.t('badSave')};
+      }
+      if (!isKept) {
+        await redraw($, game);
+        return {text: game.t('poolBusy')};
+      }
+      tell($, notices);
+      await redraw($, game);
+      await $.ui.open({id: PANE, title: game.t('title')});
+      return {text: game.t('backupRestored')};
     }
     await $.ui.open({id: PANE, title: game.t('title')});
 

@@ -6,8 +6,26 @@
  */
 
 import * as sim from '../../domain/sim.js';
-import {ICON, buildScene, icon88, put} from '../../presenter/art.js';
-import {SHOWN, paintPool} from '../../presenter/pool_painter.js';
+import {
+  FLOOR,
+  ICON,
+  buildScene,
+  icon88,
+  put,
+  unitOf,
+} from '../../presenter/art.js';
+import {
+  EFFECT_SECONDS,
+  SHOWN,
+  driftSpot,
+  floatSize,
+  greetingHeart,
+  paintEffects,
+  paintPool,
+  surfaceYOf,
+  tideLevelOf,
+  visitorSpot,
+} from '../../presenter/pool_painter.js';
 import {MOTION_STYLE, creatureMotion, sceneryMotion} from './svg_motion.js';
 import {ROOT_ATTRIBUTES, SvgContext} from './svg_context.js';
 
@@ -131,7 +149,7 @@ function paintPicture(session, options, detail) {
     scene,
     st: state,
     session: isCalm ? NOBODY_PASSING : session,
-    tideLevel: habitat === 'reef' ? 0.5 : sim.isHighTide(state) ? 1 : 0,
+    tideLevel: tideLevelOf(state),
     things: [],
     seen: {...state.counts},
     born: {},
@@ -180,6 +198,98 @@ export function poolPicture(session, options) {
     }
   }
   return picture;
+}
+
+/**
+ * Where things are in a picture of the pool, for whatever is to be shown
+ * happening there.
+ * @param {!Session} session
+ * @param {{width: number, height: number}} frame The picture's size.
+ * @return {{water: function(number, number): {x: number, y: number},
+ *     drift: function(!Object): {x: number, y: number},
+ *     visitor: function(!Object): {x: number, y: number},
+ *     heart: function({x: number, y: number}): !Object}} A spot in the
+ *     water, so far across and so far down it, each 0 to 1; a bubble's; a
+ *     visitor's; and the heart that answers a greeting at a spot.
+ */
+export function spotsIn(session, frame) {
+  const {width, height} = frame;
+  const tideLevel = tideLevelOf(session.state);
+  const top = surfaceYOf(height, tideLevel);
+  const floor = height * FLOOR;
+  return {
+    water: (across, down) => ({
+      x: across * width,
+      y: top + (floor - top) * down,
+    }),
+    drift: drift => driftSpot(width, height, tideLevel, drift),
+    visitor: visitor => visitorSpot(width, height, visitor),
+    heart: spot => greetingHeart(spot, unitOf(width, height)),
+  };
+}
+
+/**
+ * A passing mark lasts this many times as long here as on the web page: it
+ * is first seen a moment after it is made, and is not painted every frame.
+ */
+const EFFECT_SLOWNESS = 2;
+
+/**
+ * @param {string} kind 'float', 'heart' or 'ripple'.
+ * @return {number} How long such a mark lasts in a picture, in seconds.
+ */
+export function effectSeconds(kind) {
+  return EFFECT_SECONDS[kind] * EFFECT_SLOWNESS;
+}
+
+/**
+ * An answer to something done: a figure that floats up, a heart, or a ring
+ * on the water.
+ * @typedef {{kind: string, x: number, y: number, born: number,
+ *     text: (string|undefined), isBig: (boolean|undefined),
+ *     q: (number|undefined)}} Effect
+ */
+
+/**
+ * The marks of what was just done, to lie over a picture of the pool of the
+ * same size: nothing but them, each going on from how old it is.
+ * @param {!Array<!Effect>} effects Each born at a moment in seconds.
+ * @param {{width: number, height: number, time: number}} options The size
+ *     of the picture they lie over, and the moment, on the clock they were
+ *     born by.
+ * @return {string} An SVG document.
+ */
+export function effectsPicture(effects, options) {
+  const {width, height, time} = options;
+  const context = new SvgContext();
+  const aged = kind =>
+    effects
+      .filter(effect => effect.kind === kind)
+      .map(effect => ({
+        ...effect,
+        a: Math.max(0, (time - effect.born) / effectSeconds(kind)),
+      }))
+      .filter(effect => effect.a < 1);
+  const mark = makeMark(context);
+  paintEffects(context, {
+    hearts: aged('heart'),
+    ripples: aged('ripple'),
+    sparks: [],
+    floats: aged('float').map(float => ({
+      ...float,
+      big: float.isBig,
+      size: floatSize(!!float.isBig),
+    })),
+    mark: motion =>
+      mark(
+        motion && {
+          y: {...motion.y, period: motion.y.period * EFFECT_SLOWNESS},
+        },
+      ),
+  });
+  // the very frame the pool is put in, so that each mark lies where it is
+  const frame = 'preserveAspectRatio="xMidYMax slice"';
+  return write(frame, width, height, context, MOTION_STYLE);
 }
 
 /**
