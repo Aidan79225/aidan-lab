@@ -36,6 +36,17 @@ const scene = atom({plugin: 'little-tide-pool', key: 'scene'} as const, '', {
 let game: Game | undefined;
 let ticks = 0;
 
+// Every session plays the one pool, so each looks at the store before it
+// does anything to the pool. Those turns are taken one at a time: two at
+// once could take up a pool over a change just made to it.
+let turns: Promise<unknown> = Promise.resolve();
+
+function inTurn<T>(turn: () => Promise<T>): Promise<T> {
+  const taken = turns.then(turn, turn);
+  turns = taken.catch(() => undefined);
+  return taken;
+}
+
 function tell($: EngineInterface, notices: readonly Notice[]): void {
   for (const notice of notices) {
     $.ui.toast(notice.text);
@@ -52,8 +63,10 @@ async function redraw($: EngineInterface, playing: Game): Promise<void> {
 
 async function pass($: EngineInterface, playing: Game): Promise<void> {
   const at = Date.now();
+  await playing.sync(at);
   tell($, playing.tick(at));
-  if (++ticks % SAVE_EVERY_TICKS === 0) {
+  const isDue = ++ticks % SAVE_EVERY_TICKS === 0;
+  if (playing.takeGain() || isDue) {
     await playing.save(at);
   }
   await redraw($, playing);
@@ -62,11 +75,26 @@ async function pass($: EngineInterface, playing: Game): Promise<void> {
 async function start($: EngineInterface): Promise<Game> {
   const playing = new Game(storeSave($));
   const now = Date.now();
-  tell($, await playing.load(now));
+  try {
+    tell($, await playing.load(now));
+  } catch (error) {
+    // a store too busy to be read: the first tick takes the pool up instead
+    $.ui.log(String(error));
+  }
   tell($, playing.claimDaily(new Date(now)));
-  await playing.save(now);
+  await playing.save(now).catch(error => $.ui.log(String(error)));
+  // a tick waits its turn; while one is still waiting, the next is left out
+  let isWaiting = false;
   $.clock.every(TICK_MS, () => {
-    void pass($, playing);
+    if (isWaiting) {
+      return;
+    }
+    isWaiting = true;
+    void inTurn(() => pass($, playing))
+      .catch(error => $.ui.log(String(error)))
+      .finally(() => {
+        isWaiting = false;
+      });
   });
 
   return playing;
@@ -105,12 +133,19 @@ export const register: Register = on => {
       return {text: game.exportSave(now)};
     }
     if (verb === 'load') {
-      const notices = game.importSave(rest.join(''), now);
+      const playing = game;
+      const text = rest.join('');
+      const notices = await inTurn(async () => {
+        let told: Notice[] | null = null;
+        await playing.play(() => {
+          told = playing.importSave(text, now);
+        }, now);
+        return told as Notice[] | null;
+      });
       if (notices === null) {
         return {text: game.t('badSave')};
       }
       tell($, notices);
-      await game.save(now);
       await redraw($, game);
     }
     await $.ui.open({id: PANE, title: game.t('title')});
@@ -121,7 +156,10 @@ export const register: Register = on => {
   // every message sent is a ripple in the pool
   on('prompt.submit', async ($, e, next) => {
     if (game !== undefined && !e.command) {
-      game.session.tap();
+      const playing = game;
+      void inTurn(() =>
+        playing.play(() => playing.session.tap(), Date.now()),
+      ).catch(error => $.ui.log(String(error)));
     }
 
     return next(e);
@@ -141,12 +179,14 @@ export const register: Register = on => {
       isGlance: e.props.placement === 'widget',
       hasPictures: e.surface !== 'terminal',
       savedText: playing.tab === 'save' ? playing.exportSave(Date.now()) : '',
-      act: change => async () => {
-        playing.word = '';
-        change();
-        await playing.save(Date.now());
-        await redraw($, playing);
-      },
+      act: change => () =>
+        inTurn(async () => {
+          await playing.play(() => {
+            playing.word = '';
+            change();
+          }, Date.now());
+          await redraw($, playing);
+        }),
     });
   });
 

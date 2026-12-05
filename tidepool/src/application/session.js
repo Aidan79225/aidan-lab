@@ -351,6 +351,43 @@ export class Session {
   }
 
   /**
+   * Takes the pool as another sitting at it left it. Whoever is passing
+   * stays, unless that sitting went to another shore.
+   * @param {!Object<string, *>} state
+   */
+  share(state) {
+    const isSameWater =
+      sim.habOf(state) === sim.habOf(this.state) &&
+      (state.springs || 0) === (this.state.springs || 0);
+    if (!isSameWater) {
+      this.adopt(state);
+      return;
+    }
+    this.state = state;
+  }
+
+  /**
+   * @return {{visitor: ?Object<string, *>, drifts: !Array<!Object>}} Whoever
+   *     is passing as they are now, to bring back should what was done with
+   *     them have to be done over.
+   */
+  passers() {
+    return {
+      visitor: this.visitor && {...this.visitor},
+      drifts: this.drifts.map(drift => ({...drift})),
+    };
+  }
+
+  /**
+   * Brings back whoever was passing, as `passers` remembered them.
+   * @param {{visitor: ?Object<string, *>, drifts: !Array<!Object>}} passers
+   */
+  bringBack(passers) {
+    this.visitor = passers.visitor && {...passers.visitor};
+    this.drifts = passers.drifts.map(drift => ({...drift}));
+  }
+
+  /**
    * Starts over from nothing.
    * @param {number} now Milliseconds.
    */

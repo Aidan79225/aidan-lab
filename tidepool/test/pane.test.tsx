@@ -15,8 +15,24 @@ const PANE = {
 } as const;
 
 test('the game plays in the pane: a tap pays, and algae can be bought', async ($, on) => {
-  mock.store(on);
-  mock.clock(on);
+  // the store, kept here so that the test can save as another session would
+  let saved: any;
+  let version = 0;
+  let interrupt: (() => void) | undefined;
+  on('store.get', (_, e) =>
+    e.isVersioned ? {value: saved, version} : {value: saved},
+  );
+  on('store.set', (_, e) => {
+    interrupt?.();
+    interrupt = undefined;
+    const isSet = e.ifVersion === undefined || e.ifVersion === version;
+    if (isSet) {
+      saved = JSON.parse(JSON.stringify(e.value));
+      version++;
+    }
+    return {value: e.ifVersion === undefined ? undefined : {isSet, version}};
+  });
+  const clock = mock.clock(on);
   on('command.register', () => ({value: {command: 'tidepool'}}));
   on('ui.open', () => ({value: {isPlaced: true}}));
   on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
@@ -25,7 +41,8 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
   on('session.start', (_, e) => ({cwd: e.cwd}));
 
   await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
-  let price = 10;
+  const priceAfter = (owned: number) => Math.ceil(10 * 1.15 ** owned);
+  let price = priceAfter(0);
   for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({...PANE, surface});
     const label = async () => (await ui.find({key: 'buy-algae'}))?.text ?? '';
@@ -36,13 +53,40 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     }
     await ui.press({key: 'buy-algae'});
     // one more is owned now, so the next costs more
-    price = Math.ceil(price * 1.15);
+    price = priceAfter(saved.st.counts.algae);
     expect(await label()).toBe('Algae  ' + price);
     // every page draws: one that did not would take the whole pane with it
     for (const tab of ['pearls', 'decor', 'deeds', 'save', 'shop']) {
       await ui.press({key: 'tab-' + tab});
       expect((await ui.find({key: 'tab-' + tab}))?.text ?? '').not.toBe('');
     }
+    expect(await label()).toBe('Algae  ' + price);
+    // another session buys three algae: this one takes its pool up within a
+    // tick, and its next purchase is made on top of theirs
+    const owned: number = saved.st.counts.algae;
+    saved.by = 'another';
+    saved.st.counts.algae = owned + 3;
+    saved.st.n = 1e9;
+    saved.st.last += 1;
+    version++;
+    await clock.advance(1100);
+    await ui.press({key: 'buy-algae'});
+    expect(saved.st.counts.algae).toBe(owned + 4);
+    expect(saved.by).not.toBe('another');
+    price = priceAfter(owned + 4);
+    expect(await label()).toBe('Algae  ' + price);
+    // and when their save lands between this session's look at the store
+    // and its own save, the purchase is made over on their pool, once
+    interrupt = () => {
+      saved.by = 'another';
+      saved.st.counts.algae = owned + 6;
+      saved.st.last += 1;
+      version++;
+    };
+    await ui.press({key: 'buy-algae'});
+    expect(saved.st.counts.algae).toBe(owned + 7);
+    expect(saved.by).not.toBe('another');
+    price = priceAfter(owned + 7);
     expect(await label()).toBe('Algae  ' + price);
     await ui.unmount();
   }

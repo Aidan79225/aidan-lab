@@ -14,14 +14,44 @@ import {
 import {isLanguage, makeTranslator} from '../../presenter/translator.js';
 import {creatureIcon, pictureKey, poolPicture} from './pool_picture.js';
 
-/** What the store keeps, and what a copied save carries. */
-type Save = {st: unknown; lang: string};
+/**
+ * What the store keeps, and what a copied save carries: the pool, the
+ * language, and which sitting at the pool wrote it.
+ */
+type Save = {st: {last?: number} | null; lang: string; by?: string};
 
-/** Where a save is kept. */
+/**
+ * Where a save is kept. Every session keeps the one save there, so each
+ * reading says which version it read, and a save is only kept over the
+ * version its writer last read.
+ */
 export type SaveStore = {
-  read(): Promise<unknown>;
-  write(save: unknown): Promise<void>;
+  read(): Promise<{save: unknown; version: number}>;
+  write(
+    save: unknown,
+    version: number,
+  ): Promise<{isKept: boolean; version: number}>;
 };
+
+/** How often a thing done to the pool is tried against other sessions. */
+const PLAY_TRIES = 4;
+
+/**
+ * What time passing brings one sitting and no other, each with its own
+ * visitors and bubbles: worth saving at once, before another's save is
+ * taken up over it.
+ */
+const OWN_GAINS = new Set(['driftCollected', 'achievement', 'habitatOpened']);
+
+/** @return A name for one sitting at the pool, unlike any other's. */
+function newSitting(): string {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
+/** @return What tells one save from every other. */
+function stampOf(save: Save | null): string {
+  return save ? `${save.by}:${save.st?.last}` : '';
+}
 
 /** A happening worth a word to the player. */
 export type Notice = {text: string};
@@ -71,6 +101,14 @@ export class Game {
   word = '';
   readonly t: Translate = makeTranslator(() => this.language);
   private lastTick = Date.now();
+  /** This sitting, as its saves are signed. */
+  private readonly sitting = newSitting();
+  /** The version of the save last read, over which the next is kept. */
+  private version = 0;
+  /** The last save taken up from the store. */
+  private taken = '';
+  /** Whether time passing brought this sitting something of its own. */
+  private hasGain = false;
   private pictures = new Map<string, string>();
   private icons = new Map<string, string>();
 
@@ -82,7 +120,10 @@ export class Game {
 
   /** Reads the save, and pays for the time spent away. */
   async load(now: number): Promise<Notice[]> {
-    const save = (await this.store.read()) as Save | null;
+    const kept = await this.store.read();
+    const save = kept.save as Save | null;
+    this.version = kept.version;
+    this.taken = stampOf(save);
     const state = restoreState(save?.st, now);
     if (!state) {
       return [];
@@ -90,12 +131,47 @@ export class Game {
     return this.adopt(state, save?.lang, now);
   }
 
-  private adopt(state: object, language: unknown, now: number): Notice[] {
-    const away = secondsAway(state, now);
-    this.session.adopt(state);
+  /**
+   * Takes up the pool as another session left it, if one has saved since
+   * this one last looked: every session plays the one pool.
+   * @return Whether the pool was taken up afresh.
+   */
+  async sync(now: number): Promise<boolean> {
+    let kept;
+    try {
+      kept = await this.store.read();
+    } catch {
+      // a store too busy to be read has no news: the next look will tell
+      return false;
+    }
+    const save = kept.save as Save | null;
+    this.version = kept.version;
+    const stamp = stampOf(save);
+    if (!save || save.by === this.sitting || stamp === this.taken) {
+      return false;
+    }
+    const state = restoreState(save.st, now);
+    if (!state) {
+      return false;
+    }
+    this.taken = stamp;
+    this.session.share(state);
+    this.setLanguage(save.lang);
+    // the time since that save was made has still to pass here
+    this.lastTick = Math.min(now, save.st?.last ?? now);
+    return true;
+  }
+
+  private setLanguage(language: unknown): void {
     if (typeof language === 'string' && isLanguage(language)) {
       this.language = language;
     }
+  }
+
+  private adopt(state: object, language: unknown, now: number): Notice[] {
+    const away = secondsAway(state, now);
+    this.session.adopt(state);
+    this.setLanguage(language);
     this.lastTick = now;
     const {gained, minutes} = this.session.welcomeBack(away);
     if (gained <= 0) {
@@ -108,13 +184,52 @@ export class Game {
     return [{text: this.t('backBody', span, sim.fmt(gained))}];
   }
 
-  async save(now: number): Promise<void> {
+  /**
+   * @return Whether the save was kept: it is not when another session has
+   *     saved since this one last looked, whose pool `sync` then takes up.
+   */
+  async save(now: number): Promise<boolean> {
     this.state.last = now;
-    await this.store.write(this.snapshot());
+    const written = await this.store.write(this.snapshot(), this.version);
+    this.version = written.version;
+    return written.isKept;
+  }
+
+  /**
+   * Does one thing to the pool every session shares, and saves it.
+   * @return Whether it was kept; where other sessions kept saving first it is
+   *     not, and the next look at the store takes up their pool.
+   */
+  async play(change: () => void, now: number): Promise<boolean> {
+    await this.sync(now);
+    const shore = sim.habOf(this.state);
+    const passers = this.session.passers();
+    change();
+    for (let tries = 0; tries < PLAY_TRIES; tries++) {
+      if (await this.save(now)) {
+        return true;
+      }
+      // another session saved in that moment: do it to the pool as they left
+      // it, with whoever was passing as they were before it was first done
+      if (await this.sync(now)) {
+        if (sim.habOf(this.state) === shore) {
+          this.session.bringBack(passers);
+        }
+        change();
+      }
+    }
+    return false;
+  }
+
+  /** @return Whether the pool gained something no other session will. */
+  takeGain(): boolean {
+    const hadGain = this.hasGain;
+    this.hasGain = false;
+    return hadGain;
   }
 
   private snapshot(): Save {
-    return {st: this.state, lang: this.language};
+    return {st: this.state, lang: this.language, by: this.sitting};
   }
 
   /** The save as text, to carry to the web game or another computer. */
@@ -136,6 +251,7 @@ export class Game {
     this.lastTick = now;
     const notices: Notice[] = [];
     for (const event of this.session.advance(seconds)) {
+      this.hasGain ||= OWN_GAINS.has(event.type);
       const text = this.describe(event);
       if (text) {
         notices.push({text});

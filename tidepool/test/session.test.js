@@ -199,4 +199,25 @@ const fresh = () => new Session(sim.newState(0), seeded());
   });
 }
 
+// sessions sharing one pool: whoever is passing stays, and can be brought back
+{
+  const session = fresh();
+  session.callVisitor('turtle');
+  session.drifts.push({x: 0.5, p: 0.2, span: 8});
+  const passers = session.passers();
+  session.greet();
+  session.drifts.length = 0;
+  const theirs = sim.newState(0);
+  theirs.counts.algae = 3;
+  session.share(theirs);
+  assert.strictEqual(session.state.counts.algae, 3, 'their pool is taken up');
+  assert.ok(session.visitor && session.visitor.caught, 'the visitor stays');
+  session.bringBack(passers);
+  assert.ok(session.canGreet() && session.drifts.length === 1, 'as they were');
+  const sprung = sim.newState(0);
+  sprung.springs = 1;
+  session.share(sprung);
+  assert.strictEqual(session.visitor, null, 'new water, nobody passing');
+}
+
 console.log('session tests passed');
