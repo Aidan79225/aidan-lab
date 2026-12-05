@@ -10,8 +10,9 @@ const st = () => S.newState(0);
 // consumers starve in proportion to missing prey, and prey is shared between its consumers
 { const s = st(); s.counts.algae = 3; s.counts.barnacle = 2;
   assert.strictEqual(S.rates(s).per.barnacle.fed, 0.5);
-  s.counts.snail = 1;                       // demand 6 + 6 = 12 against 3 algae
-  const r = S.rates(s); assert.strictEqual(r.per.barnacle.fed, 0.25); assert.strictEqual(r.per.snail.fed, 0.25); assert.strictEqual(r.harmony, 0.25); }
+  s.counts.snail = 1;                       // demand 6 + 4 = 10 against 3 algae
+  const r = S.rates(s); assert.strictEqual(r.per.barnacle.fed, 0.3); assert.strictEqual(r.per.snail.fed, 0.3); assert.strictEqual(r.harmony, 0.3);
+  assert.ok(Math.abs(r.per.snail.out - 70 * 0.09) < 1e-9); }           // hunger bites twice
 
 // a fed, varied pool earns the harmony bonus; a starving one does not
 { const s = st(); s.counts.algae = 3; s.counts.barnacle = 1; assert.ok(Math.abs(S.rates(s).harmonyMult - 1.1) < 1e-9);
@@ -40,5 +41,23 @@ const st = () => S.newState(0);
 
 // number formatting
 { assert.strictEqual(S.fmt(0), "0"); assert.strictEqual(S.fmt(2.5), "2.5"); assert.strictEqual(S.fmt(999.9), "999"); assert.strictEqual(S.fmt(1500), "1.50K"); assert.strictEqual(S.fmt(2.5e7), "25.0M"); }
+
+// a kind past a milestone feeds more mouths
+{ const s = st(); s.counts.algae = 10; s.counts.barnacle = 6; assert.strictEqual(S.food(s, "algae"), 20); assert.strictEqual(S.rates(s).per.barnacle.fed, 1); }
+
+// bloom: fills while everyone is fed, doubles output, drains when someone goes hungry
+{ const s = st(); s.counts.algae = 3; s.counts.barnacle = 1; const base = S.rates(s).total; S.tick(s, 39); assert.strictEqual(S.rates(s).total, base); S.tick(s, 2);
+  assert.strictEqual(S.rates(s).total, base * 2); assert.strictEqual(s.blooms, 1); s.counts.barnacle = 5; S.tick(s, 1); assert.ok(s.bloom < 1); }
+
+// pearl upgrades: paid from unspent pearls, kept through a spring tide
+{ const s = st(); assert.ok(!S.upgrade(s, "tap")); s.pearls = 4; const v = S.tapValue(s); assert.ok(S.upgrade(s, "tap")); assert.strictEqual(S.tapValue(s), v * 2);
+  assert.strictEqual(S.pearlsFree(s), 3); assert.ok(S.upgrade(s, "tap")); assert.strictEqual(S.pearlsFree(s), 0); assert.ok(!S.upgrade(s, "room"));
+  s.pearls = 100; assert.ok(S.upgrade(s, "room")); assert.strictEqual(S.cap(s), 35); assert.ok(S.upgrade(s, "cheap")); assert.strictEqual(S.price(s, "algae"), 10); assert.strictEqual(S.price(s, "barnacle"), 114);
+  assert.ok(S.upgrade(s, "start")); s.life = S.PRESTIGE_AT; S.springTide(s); assert.strictEqual(s.n, 1000); assert.strictEqual(s.up.tap, 2); assert.strictEqual(s.springs, 1); }
+
+// achievements: earned once, kept, and each adds to output
+{ const s = st(); s.counts.algae = 50; const base = S.rates(s).total; const got = S.checkAchievements(s).map(a => a.id);
+  assert.deepStrictEqual(got, ["algae_50", "total_50"]); assert.strictEqual(S.checkAchievements(s).length, 0);
+  assert.ok(Math.abs(S.rates(s).total - base * 1.04) < 1e-6); s.life = S.PRESTIGE_AT; S.springTide(s); S.checkAchievements(s); assert.strictEqual(S.achCount(s), 3); } // the spring tide itself is one more
 
 console.log("sim tests passed");

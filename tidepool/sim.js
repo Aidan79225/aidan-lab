@@ -6,12 +6,16 @@
   const SPECIES = [
     { id: "algae", cost: 10, prod: 1, eats: null, need: 0 },
     { id: "barnacle", cost: 120, prod: 9, eats: "algae", need: 3 },
-    { id: "snail", cost: 1500, prod: 70, eats: "algae", need: 6 },
+    { id: "snail", cost: 1500, prod: 70, eats: "algae", need: 4 },
     { id: "crab", cost: 2.2e4, prod: 600, eats: "snail", need: 2 },
     { id: "anemone", cost: 3.5e5, prod: 6000, eats: "barnacle", need: 4 },
     { id: "goby", cost: 6e6, prod: 7e4, eats: "crab", need: 3 },
     { id: "starfish", cost: 1.1e8, prod: 9e5, eats: "anemone", need: 2 },
     { id: "octopus", cost: 2.5e9, prod: 1.4e7, eats: "goby", need: 3 },
+    { id: "lobster", cost: 6e10, prod: 2.4e8, eats: "starfish", need: 2 },
+    { id: "eel", cost: 1.5e12, prod: 4.5e9, eats: "octopus", need: 2 },
+    { id: "otter", cost: 4e13, prod: 9e10, eats: "lobster", need: 3 },
+    { id: "seal", cost: 1.2e15, prod: 2e12, eats: "eel", need: 2 },
   ];
   const BY_ID = Object.fromEntries(SPECIES.map(s => [s.id, s]));
   const COST_GROWTH = 1.15;
@@ -20,17 +24,55 @@
   const MAX_LEVEL = 14;
   const PRESTIGE_AT = 1e7;
   const OFFLINE_CAP = 4 * 3600, OFFLINE_RATE = 0.5;
+  const BLOOM_FILL = 40, BLOOM_DRAIN = 15, BLOOM_BONUS = 2; // seconds of everyone fed before the pool blooms
+  const ACH_BONUS = 0.02;
+
+  // What pearls buy. Each level costs base * grow^level.
+  const UPGRADES = [
+    { id: "tap", max: 5, base: 1, grow: 3 },      // a tap is worth twice as much
+    { id: "drift", max: 5, base: 2, grow: 3 },    // so is a drifting bubble
+    { id: "room", max: 5, base: 2, grow: 2 },     // ten more places in the pool
+    { id: "cheap", max: 5, base: 3, grow: 2 },    // creatures cost 5% less
+    { id: "tide", max: 4, base: 3, grow: 3 },     // high tide is worth a quarter more
+    { id: "harmony", max: 4, base: 4, grow: 3 },  // each kind adds 5% more when all are fed
+    { id: "offline", max: 5, base: 2, grow: 2 },  // four more hours of time away
+    { id: "start", max: 4, base: 2, grow: 4 },    // a new pool starts with nutrients in hand
+    { id: "auto", max: 1, base: 25, grow: 1 },    // drifting bubbles collect themselves
+  ];
+  const UP_BY_ID = Object.fromEntries(UPGRADES.map(u => [u.id, u]));
+
+  // Things to have done: [what is counted, how much of it]. Each one adds ACH_BONUS to all output, for good.
+  const ACHIEVEMENTS = [
+    ["algae", 50], ["algae", 100], ["algae", 200], ["total", 50], ["total", 100], ["total", 200], ["total", 300],
+    ["fed", 4], ["fed", 8], ["fed", 12], ["bloom", 1], ["bloom", 10], ["tides", 10], ["tides", 50], ["tides", 200],
+    ["taps", 100], ["taps", 1000], ["taps", 10000], ["drift", 10], ["drift", 100], ["drift", 500],
+    ["spring", 1], ["spring", 5], ["spring", 20], ["pearls", 10], ["pearls", 100], ["pearls", 1000],
+    ["level", 5], ["level", 10], ["level", 14], ["all", 1e9], ["all", 1e12], ["all", 1e15], ["all", 1e18],
+    ["mile", 100], ["mile", 200], ["dex", 12],
+  ].map(a => ({ id: a[0] + "_" + a[1], kind: a[0], n: a[1] }));
 
   function newState(now) {
     const counts = {};
     for (const s of SPECIES) counts[s.id] = 0;
-    return { n: 10, life: 0, counts, level: 0, pearls: 0, tideT: 0, last: now || 0, tides: 0 };
+    return {
+      n: 10, life: 0, counts, level: 0, tideT: 0, last: now || 0, bloom: 0,
+      // these outlive a spring tide
+      pearls: 0, spent: 0, up: {}, ach: {}, best: {}, tides: 0, taps: 0, driftsHit: 0, blooms: 0, springs: 0, allTime: 0,
+    };
   }
+  const KEPT = ["pearls", "spent", "up", "ach", "best", "tides", "taps", "driftsHit", "blooms", "springs", "allTime"];
+  const upLevel = (st, id) => (st.up && st.up[id]) || 0;
+  const upCost = (id, level) => UP_BY_ID[id].base * Math.pow(UP_BY_ID[id].grow, level);
+  const pearlsFree = st => st.pearls - (st.spent || 0);
+  const achCount = st => Object.keys(st.ach || {}).length;
 
   const total = st => SPECIES.reduce((a, s) => a + st.counts[s.id], 0);
   const capacity = level => 25 * (level + 1);
+  const cap = st => capacity(st.level) + 10 * upLevel(st, "room");
   const expandCost = level => Math.round(400 * Math.pow(7, level));
   const cost = (id, owned) => Math.ceil(BY_ID[id].cost * Math.pow(COST_GROWTH, owned));
+  // what the next one (or the one `ahead` after it) costs this player
+  const price = (st, id, ahead) => Math.ceil(cost(id, st.counts[id] + (ahead || 0)) * (1 - 0.05 * upLevel(st, "cheap")));
   const milestoneMult = owned => Math.pow(2, MILESTONES.filter(m => owned >= m).length);
   const nextMilestone = owned => MILESTONES.find(m => owned < m) || null;
   const isHighTide = st => (st.tideT % TIDE_PERIOD) >= TIDE_HIGH_FROM;
@@ -39,12 +81,16 @@
     return i === 0 || st.counts[SPECIES[i - 1].id] > 0 || st.counts[id] > 0;
   };
 
+  const food = (st, id) => st.counts[id] * milestoneMult(st.counts[id]);
+  const demandOn = (st, id) => SPECIES.reduce((a, s) => a + (s.eats === id ? st.counts[s.id] * s.need : 0), 0);
+
   // Prey is shared: if barnacles and snails together want more algae than exist, both go partly hungry.
   function rates(st) {
     const demand = {};
     for (const s of SPECIES) if (s.eats) demand[s.eats] = (demand[s.eats] || 0) + st.counts[s.id] * s.need;
     const supply = {};
-    for (const id in demand) supply[id] = demand[id] > 0 ? Math.min(1, st.counts[id] / demand[id]) : 1;
+    // a thriving kind feeds more mouths: its milestones multiply the food it offers as well as what it makes
+    for (const id in demand) supply[id] = demand[id] > 0 ? Math.min(1, food(st, id) / demand[id]) : 1;
 
     let harmony = 1, kinds = 0;
     for (const s of SPECIES) {
@@ -52,37 +98,46 @@
       if (s.eats && st.counts[s.id] > 0) harmony = Math.min(harmony, supply[s.eats]);
     }
     // A varied pool that is fully fed is worth more than the sum of its parts.
-    const harmonyMult = 1 + harmony * 0.1 * Math.max(0, kinds - 1);
+    const harmonyMult = 1 + harmony * (0.1 + 0.05 * upLevel(st, "harmony")) * Math.max(0, kinds - 1);
     const pearlMult = 1 + st.pearls * 0.1;
-    const tideMult = isHighTide(st) ? TIDE_BONUS : 1;
+    const tideMult = isHighTide(st) ? TIDE_BONUS + 0.25 * upLevel(st, "tide") : 1;
+    const bloomMult = st.bloom >= 1 ? BLOOM_BONUS : 1;
+    const achMult = 1 + ACH_BONUS * achCount(st);
 
     const per = {};
     let sum = 0;
     for (const s of SPECIES) {
       const fed = s.eats ? supply[s.eats] : 1;
-      const out = st.counts[s.id] * s.prod * milestoneMult(st.counts[s.id]) * fed;
+      // hunger bites twice: a half-fed creature does a quarter of its work
+      const out = st.counts[s.id] * s.prod * milestoneMult(st.counts[s.id]) * fed * fed;
       per[s.id] = { fed, out };
       sum += out;
     }
-    return { per, harmony, kinds, harmonyMult, pearlMult, tideMult, total: sum * harmonyMult * pearlMult * tideMult };
+    return { per, harmony, kinds, harmonyMult, pearlMult, tideMult, bloomMult, achMult, total: sum * harmonyMult * pearlMult * tideMult * bloomMult * achMult };
   }
 
-  function earn(st, amount) { st.n += amount; st.life += amount; }
+  function earn(st, amount) { st.n += amount; st.life += amount; st.allTime = (st.allTime || 0) + amount; }
 
   function tick(st, dt) {
-    earn(st, rates(st).total * dt);
+    const r = rates(st);
+    earn(st, r.total * dt);
+    // a pool where every mouth is fed slowly comes into bloom; hunger undoes it faster
+    const was = st.bloom || 0;
+    st.bloom = r.kinds >= 2 && r.harmony >= 0.999 ? Math.min(1, was + dt / BLOOM_FILL) : Math.max(0, was - dt / BLOOM_DRAIN);
+    if (was < 1 && st.bloom >= 1) st.blooms = (st.blooms || 0) + 1;
     const before = Math.floor(st.tideT / TIDE_PERIOD);
     st.tideT += dt;
     st.tides += Math.floor(st.tideT / TIDE_PERIOD) - before;
   }
 
   function canBuy(st, id) {
-    return unlocked(st, id) && total(st) < capacity(st.level) && st.n >= cost(id, st.counts[id]);
+    return unlocked(st, id) && total(st) < cap(st) && st.n >= price(st, id);
   }
   function buy(st, id) {
     if (!canBuy(st, id)) return false;
-    st.n -= cost(id, st.counts[id]);
+    st.n -= price(st, id);
     st.counts[id]++;
+    st.best[id] = Math.max(st.best[id] || 0, st.counts[id]);
     return true;
   }
   function canExpand(st) { return st.level < MAX_LEVEL && st.n >= expandCost(st.level); }
@@ -93,22 +148,60 @@
     return true;
   }
 
-  const tapValue = st => 1 + rates(st).total * 0.05;
-  const driftValue = st => 15 + rates(st).total * 20;
+  const tapValue = st => (1 + rates(st).total * 0.05) * Math.pow(2, upLevel(st, "tap"));
+  const driftValue = st => (15 + rates(st).total * 20) * Math.pow(2, upLevel(st, "drift"));
+  function tap(st) { const v = tapValue(st); earn(st, v); st.taps = (st.taps || 0) + 1; return v; }
+  function collect(st) { const v = driftValue(st); earn(st, v); st.driftsHit = (st.driftsHit || 0) + 1; return v; }
+
+  function canUpgrade(st, id) { const l = upLevel(st, id); return l < UP_BY_ID[id].max && pearlsFree(st) >= upCost(id, l); }
+  function upgrade(st, id) {
+    if (!canUpgrade(st, id)) return false;
+    st.spent = (st.spent || 0) + upCost(id, upLevel(st, id));
+    st.up[id] = upLevel(st, id) + 1;
+    return true;
+  }
+
+  function achValue(st, kind) {
+    switch (kind) {
+      case "algae": return st.counts.algae;
+      case "total": return total(st);
+      case "fed": { const r = rates(st); return r.harmony >= 0.999 ? r.kinds : 0; }
+      case "bloom": return st.blooms || 0;
+      case "tides": return st.tides || 0;
+      case "taps": return st.taps || 0;
+      case "drift": return st.driftsHit || 0;
+      case "spring": return st.springs || 0;
+      case "pearls": return st.pearls;
+      case "level": return st.level;
+      case "all": return st.allTime || 0;
+      case "mile": return Math.max(...SPECIES.map(s => st.counts[s.id]));
+      case "dex": return SPECIES.filter(s => (st.best[s.id] || 0) > 0).length;
+    }
+    return 0;
+  }
+  // Marks whatever has just been achieved and returns it.
+  function checkAchievements(st) {
+    const fresh = [];
+    for (const a of ACHIEVEMENTS) if (!st.ach[a.id] && achValue(st, a.kind) >= a.n) { st.ach[a.id] = true; fresh.push(a); }
+    return fresh;
+  }
 
   const pearlsOnReset = st => (st.life >= PRESTIGE_AT ? Math.floor(Math.sqrt(st.life / PRESTIGE_AT)) : 0);
   function springTide(st) {
     const gain = pearlsOnReset(st);
     if (gain < 1) return 0;
     const fresh = newState(st.last);
+    for (const k of KEPT) fresh[k] = st[k];
     fresh.pearls = st.pearls + gain;
+    fresh.springs = (st.springs || 0) + 1;
+    if (upLevel(st, "start")) fresh.n = 10 * Math.pow(100, upLevel(st, "start"));
     Object.assign(st, fresh);
     return gain;
   }
 
   // Time away pays at a reduced, capped rate with the tide averaged out.
   function offline(st, seconds) {
-    const t = Math.max(0, Math.min(seconds, OFFLINE_CAP));
+    const t = Math.max(0, Math.min(seconds, OFFLINE_CAP * (1 + upLevel(st, "offline"))));
     if (t < 60) return 0;
     const r = rates(st);
     const gained = (r.total / r.tideMult) * t * OFFLINE_RATE;
@@ -127,8 +220,10 @@
 
   const api = {
     SPECIES, BY_ID, MILESTONES, TIDE_PERIOD, TIDE_HIGH_FROM, MAX_LEVEL, PRESTIGE_AT,
-    newState, total, capacity, expandCost, cost, milestoneMult, nextMilestone, isHighTide, unlocked,
-    rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, pearlsOnReset, springTide, offline, fmt,
+    UPGRADES, ACHIEVEMENTS, ACH_BONUS, BLOOM_BONUS, OFFLINE_CAP,
+    newState, total, capacity, cap, expandCost, cost, price, milestoneMult, nextMilestone, isHighTide, unlocked,
+    rates, tick, canBuy, buy, canExpand, expand, tapValue, driftValue, tap, collect, earn, pearlsOnReset, springTide, offline, fmt,
+    food, demandOn, upLevel, upCost, pearlsFree, canUpgrade, upgrade, achCount, achValue, checkAchievements,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.Sim = api;
