@@ -26,6 +26,7 @@
       hintFull: "The pool is full. Expand it to make room.",
       hintHigh: "High tide! Tap the glowing bubbles.",
       hintTap: "Tap the water for a few extra nutrients.",
+      toastMile: "{0} ×{1} — output doubled!", toastNew: "New arrival: {0}!", toastExpand: "The pool grew!",
       hintSpring: "A spring tide is ready: start over with permanent pearls.",
       h: "h", m: "m",
     },
@@ -45,6 +46,7 @@
       hintFull: "潮池滿了，擴大它才有空位。",
       hintHigh: "漲潮了！點發亮的泡泡。",
       hintTap: "點水面可以多拿一點養分。",
+      toastMile: "{0}滿 {1} 隻 — 產量翻倍！", toastNew: "新住民：{0}！", toastExpand: "潮池變大了！",
       hintSpring: "大潮準備好了：重新開始可以拿到永久的珍珠。",
       h: "小時", m: "分",
     },
@@ -274,7 +276,7 @@
     }
     c.lineWidth = 2;
     for (const p of ripples) { c.strokeStyle = `rgba(255,255,255,${0.7 * (1 - p.a)})`; c.beginPath(); c.arc(p.x, p.y, 6 + p.a * 28, 0, 7); c.stroke(); }
-    for (const p of sparks) A.blob(c, p.x, p.y, p.q * (1 - p.a * 0.5), p.q * (1 - p.a * 0.5), `rgba(${p.gold ? "255,232,130" : "255,255,255"},${0.9 * (1 - p.a)})`);
+    for (const p of sparks) if (p.a >= 0) A.blob(c, p.x, p.y, p.q * (1 - p.a * 0.5), p.q * (1 - p.a * 0.5), `rgba(${p.gold ? "255,232,130" : "255,255,255"},${0.9 * (1 - p.a)})`);
     c.textAlign = "center"; c.lineJoin = "round";
     for (const f of floats) {
       const y = f.y - f.a * 38, al = 1 - f.a * f.a;
@@ -291,6 +293,17 @@
     }
   }
 
+  // bubbles rising off the sand: something was bought, or something worth celebrating happened
+  function burst(count, gold) {
+    for (let i = 0; i < count; i++) sparks.push({ x: W * (0.08 + Math.random() * 0.84), y: scene.fy + Math.random() * (H - scene.fy) * 0.5, vx: (Math.random() - 0.5) * 30, vy: -(60 + Math.random() * (gold ? 220 : 120)), a: -Math.random() * 0.3, q: 2 + Math.random() * 3.5, gold });
+  }
+  function shake() { const s = $("stage"); s.classList.remove("shake"); void s.offsetWidth; s.classList.add("shake"); }
+  let toastTimer = 0;
+  function toast(text, gold) {
+    const el = $("toast"); el.textContent = text; el.className = gold ? "gold" : ""; void el.offsetWidth; el.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
   function pulse(x, y, amount, big) {
     S.tick(st, 0); st.n += amount; st.life += amount;
     floats.push({ x, y, a: 0, big, text: "+" + S.fmt(amount) });
@@ -300,6 +313,7 @@
       sparks.push({ x, y, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v - 30, a: 0, q: 1.5 + Math.random() * 2.5, gold: big });
     }
     if (floats.length > 30) floats.shift();
+    if (big) shake();
     if (big) { const n = $("n"); n.classList.remove("bump"); void n.offsetWidth; n.classList.add("bump"); }
   }
   cv.addEventListener("pointerdown", e => {
@@ -340,21 +354,26 @@
       const cost = document.createElement("span"); cost.className = "cost";
       const info = document.createElement("span"); info.className = "info";
       const bar = document.createElement("span"); bar.className = "bar"; const barIn = document.createElement("i"); bar.appendChild(barIn);
-      b.append(ic, name, cost, info, bar); box.appendChild(b);
+      const own = document.createElement("span"); own.className = "own";
+      b.append(ic, name, cost, info, bar, own); box.appendChild(b);
       const c = ic.getContext("2d");
       const at = { goby: [46, 44, 2.3], octopus: [44, 40, 1.75], barnacle: [38, 66, 2.9], algae: [44, 80, 1.9], starfish: [44, 64, 2.6], crab: [44, 70, 1.9], anemone: [44, 76, 2], snail: [40, 68, 2.4] }[sp.id];
       A.put(c, sp.id, at[0], at[1], at[2], 1, 0.5, 0.3, 1, false);
       b.onclick = () => {
         const { k } = bulk(sp.id);
         if (!S.unlocked(st, sp.id) || !k) { beep(160, 0.08, 0.04); return; }
-        const firstEver = st.counts[sp.id] === 0;
+        const firstEver = st.counts[sp.id] === 0, before = S.milestoneMult(st.counts[sp.id]);
         for (let i = 0; i < k; i++) S.buy(st, sp.id);
         beep(firstEver ? 990 : 660, 0.12, 0.06);
+        burst(Math.min(k, 4) * 4, false);
+        const reached = S.MILESTONES.filter(m => m <= st.counts[sp.id]).pop();
+        if (S.milestoneMult(st.counts[sp.id]) > before) { toast(t("toastMile", t(sp.id), reached), true); burst(40, true); shake(); beep(784, 0.18, 0.07); setTimeout(() => beep(1047, 0.3, 0.07), 120); }
+        else if (firstEver) toast(t("toastNew", t(sp.id)), false);
         b.classList.remove("pop"); void b.offsetWidth; b.classList.add("pop");
         if (firstEver) Platform.happyTime();
         refresh(); save();
       };
-      cards[sp.id] = { b, name, cost, info, barIn };
+      cards[sp.id] = { b, name, cost, info, barIn, own };
     }
     fill($("btnLang"), t("lang"));
     fill($("btnMute"), muted ? "♪✕" : "♪");
@@ -367,6 +386,7 @@
     fill($("rate"), "+" + S.fmt(r.total) + t("perSec"));
     const hm = $("chipHarmony"); fill(hm, r.kinds > 1 ? t("harmony", Math.round(r.harmony * 100)) : ""); hm.className = r.harmony < 0.999 ? "warn" : "good";
     const td = $("chipTide"); fill(td, t(S.isHighTide(st) ? "high" : "low", tideLeft)); td.className = S.isHighTide(st) ? "high" : "";
+    td.style.setProperty("--p", Math.round((st.tideT % S.TIDE_PERIOD) / S.TIDE_PERIOD * 100) + "%");
     const full = S.total(st) >= S.capacity(st.level);
     const cp = $("chipCap"); fill(cp, t("cap", S.total(st), S.capacity(st.level))); cp.className = full ? "warn" : "";
     fill($("chipPearls"), st.pearls ? t("pearls", st.pearls, st.pearls * 10) : "");
@@ -375,14 +395,15 @@
     for (let i = 0; i < S.SPECIES.length; i++) {
       const sp = S.SPECIES[i], cd = cards[sp.id], own = st.counts[sp.id];
       if (!S.unlocked(st, sp.id)) {
-        cd.b.className = "card locked"; cd.barIn.style.width = "0%"; fill(cd.name, "???"); fill(cd.cost, ""); fill(cd.info, t("locked", t(S.SPECIES[i - 1].id)));
+        cd.b.className = "card locked"; cd.barIn.style.width = "0%"; fill(cd.name, "???"); fill(cd.cost, ""); fill(cd.own, ""); fill(cd.info, t("locked", t(S.SPECIES[i - 1].id)));
         continue;
       }
       const { k, sum } = bulk(sp.id);
       cd.b.className = "card " + (k ? "can" : "cant") + (cd.b.classList.contains("pop") ? " pop" : "");
       { const nx = S.nextMilestone(own), pv = [0].concat(S.MILESTONES).filter(m => m <= own).pop(); cd.barIn.style.width = (nx ? Math.round((own - pv) / (nx - pv) * 100) : 100) + "%"; }
-      fill(cd.name, t(sp.id) + (own ? " ×" + own : ""));
+      fill(cd.name, t(sp.id)); fill(cd.own, own ? String(own) : "");
       fill(cd.cost, (k > 1 ? "×" + k + " " : "") + S.fmt(sum));
+      cd.cost.style.setProperty("--p", (k ? 100 : Math.floor(Math.min(1, st.n / sum) * 100)) + "%");
       const bits = [t("each", S.fmt(sp.prod * S.milestoneMult(own)))];
       if (sp.eats) bits.push(t("eats", sp.need, t(sp.eats)));
       const nm = S.nextMilestone(own); if (nm) bits.push(t("nextAt", nm));
@@ -428,7 +449,7 @@
     dialog(t("backTitle"), t("backBody", span, S.fmt(gained)), [{ label: t("ok"), primary: true }]);
   }
 
-  $("btnExpand").onclick = () => { if (S.expand(st)) { beep(440, 0.2, 0.06); refresh(); save(); } else beep(160, 0.08, 0.04); };
+  $("btnExpand").onclick = () => { if (S.expand(st)) { beep(440, 0.2, 0.06); toast(t("toastExpand"), false); burst(24, false); shake(); refresh(); save(); } else beep(160, 0.08, 0.04); };
   $("btnSpring").onclick = () => dialog(t("springTitle"), t("springBody", S.pearlsOnReset(st)), [
     { label: t("cancel") },
     { label: t("go"), primary: true, run() { S.springTide(st); drifts.length = 0; washT = 0; beep(330, 0.5, 0.07); beep(660, 0.7, 0.05); Platform.happyTime(); refresh(); save(); } },
@@ -456,7 +477,7 @@
     for (let i = drifts.length - 1; i >= 0; i--) if (drifts[i].p >= 1) drifts.splice(i, 1);
     for (const f of floats) f.a += dt * 1.2;
     for (const p of ripples) p.a += dt * 2;
-    for (const p of sparks) { p.a += dt * 1.6; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 40 * dt; }
+    for (const p of sparks) { p.a += dt * 1.6; if (p.a < 0) continue; p.x += p.vx * dt; p.y += p.vy * dt; p.vy -= 40 * dt; }
     for (let i = sparks.length - 1; i >= 0; i--) if (sparks[i].a >= 1) sparks.splice(i, 1);
     if (washT >= 0) { washT += dt; if (washT > 1.3) washT = -1; }
     while (floats.length && floats[0].a >= 1) floats.shift();
