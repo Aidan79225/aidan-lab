@@ -19,9 +19,9 @@
   ];
   const BY_ID = Object.fromEntries(SPECIES.map(s => [s.id, s]));
   const COST_GROWTH = 1.15;
-  const MILESTONES = [10, 25, 50, 100, 200];
+  const MILESTONES = [10, 25, 50, 100, 200, 300, 400];
   const TIDE_PERIOD = 90, TIDE_HIGH_FROM = 60, TIDE_BONUS = 1.5;
-  const MAX_LEVEL = 14;
+  const MAX_LEVEL = 39; // a thousand places
   const PRESTIGE_AT = 1e7;
   const OFFLINE_CAP = 4 * 3600, OFFLINE_RATE = 0.5;
   const BLOOM_FILL = 40, BLOOM_DRAIN = 15, BLOOM_BONUS = 2; // seconds of everyone fed before the pool blooms
@@ -59,7 +59,8 @@
     ["fed", 4], ["fed", 8], ["fed", 12], ["bloom", 1], ["bloom", 10], ["tides", 10], ["tides", 50], ["tides", 200],
     ["taps", 100], ["taps", 1000], ["taps", 10000], ["drift", 10], ["drift", 100], ["drift", 500],
     ["spring", 1], ["spring", 5], ["spring", 20], ["pearls", 10], ["pearls", 100], ["pearls", 1000],
-    ["level", 5], ["level", 10], ["level", 14], ["all", 1e9], ["all", 1e12], ["all", 1e15], ["all", 1e18],
+    ["level", 5], ["level", 10], ["level", 14], ["level", 25], ["level", 39], ["all", 1e9], ["all", 1e12], ["all", 1e15], ["all", 1e18], ["all", 1e24], ["all", 1e30],
+    ["total", 500], ["total", 800], ["mile", 400],
     ["mile", 100], ["mile", 200], ["dex", 12], ["visit", 1], ["visit", 25], ["visit", 100], ["guests", 5], ["decor", 1], ["decor", 10], ["decor", 24],
   ].map(a => ({ id: a[0] + "_" + a[1], kind: a[0], n: a[1] }));
 
@@ -249,7 +250,7 @@
     return gained;
   }
 
-  const SUFFIX = ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"];
+  const SUFFIX = ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc", "Ud", "Dd", "Td", "Qad", "Qid", "Sxd", "Spd"];
   function fmt(x) {
     if (!isFinite(x)) return "∞";
     if (x < 1000) return x < 10 && x % 1 ? x.toFixed(1) : String(Math.floor(x));
