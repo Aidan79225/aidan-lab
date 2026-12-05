@@ -149,10 +149,14 @@
   };
 
   // mood 1 = fully fed. A hungry creature fades a little and its eyelids droop.
-  function put(c, id, x, y, scale, dir, tm, r, mood, shadow) {
+  // stretch > 1 pulls the body long and thin (a fish darting), < 1 squashes it; volume is kept either way.
+  const STILL = { algae: 1, barnacle: 1 };
+  function put(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
     c.save(); c.translate(x, y);
     if (shadow) blob(c, 0, 1.5 * scale, 11 * scale, 2.6 * scale, "rgba(40,30,10,0.16)");
     c.globalAlpha = 0.55 + 0.45 * mood; c.scale(scale * dir, scale);
+    const breath = STILL[id] ? 0 : Math.sin(tm * 2.4 + r * 20) * 0.035, k = stretch || 1;
+    c.scale(k * (1 + breath), (1 - breath) / k);
     DRAW[id](c, tm, r, mood); c.restore();
   }
 

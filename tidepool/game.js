@@ -95,6 +95,7 @@
   const floats = [], ripples = [], drifts = [], sparks = [];
   const seen = {}, born = {};
   let driftTimer = 2;
+  const tap = { x: 0, y: 0, t: -9 };
 
   function resize() {
     const box = cv.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -157,24 +158,52 @@
       for (let i = 0; i < n; i++) fn((i * 0.618034 + rnd(id.length * 13.7 + id.charCodeAt(1))) % 1, rnd(i * 3.1 + id.charCodeAt(0)), popScale(id, i, tm));
     };
     const sand = b => fy + 6 + b * (H - fy) * 0.62;
+    const near = b => 0.8 + 0.4 * b; // lower on the screen is nearer to you, so bigger
+    // a tap startles whoever is close to it
+    const hop = (x, y) => {
+      const k = tm - tap.t, d = Math.hypot(x - tap.x, y - tap.y), reach = 95 * u;
+      return k < 0 || k > 0.45 || d > reach ? 0 : Math.sin(k / 0.45 * Math.PI) * 15 * u * (1 - d / reach);
+    };
+
+    // far away: a school of small fish, only silhouettes
+    c.fillStyle = "rgba(14,92,122,0.38)";
+    for (let i = 0; i < 11; i++) {
+      const x = (((tm * 0.018 + i * 0.045 + rnd(i * 2.2) * 0.05) % 1.3) - 0.15) * W, y = sy + (fy - sy) * (0.32 + rnd(i * 3.7) * 0.16) + Math.sin(tm + i) * 4, q = (4 + rnd(i) * 2.5) * u;
+      c.beginPath(); c.ellipse(x, y, q, q * 0.42, 0, 0, 7); c.fill();
+      c.beginPath(); c.moveTo(x - q * 0.8, y); c.lineTo(x - q * 1.6, y - q * 0.5); c.lineTo(x - q * 1.6, y + q * 0.5); c.closePath(); c.fill();
+    }
 
     each("barnacle", (a, b, p) => {
       const k = A.ROCKS[Math.floor(a * 2.999)], ang = Math.PI * (1.14 + 0.72 * rnd(a * 91)), d = 0.5 + 0.38 * b;
       A.put(c, "barnacle", k.x * W + Math.cos(ang) * k.w * W * d, fy + 6 + Math.sin(ang) * k.h * H * d, u * 0.9 * p, 1, tm, a, mood("barnacle"), false);
     });
-    each("algae", (a, b, p) => A.put(c, "algae", (0.06 + 0.88 * a) * W, sand(b * 0.9) - 4, u * (0.9 + b * 0.5) * p, 1, tm, a, 1, false));
-    each("anemone", (a, b, p) => A.put(c, "anemone", (0.08 + 0.84 * a) * W, sand(b * 0.6), u * 1.15 * p, 1, tm, a, mood("anemone"), true));
-    each("starfish", (a, b, p) => A.put(c, "starfish", (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * p, 1, tm, a, mood("starfish"), true));
+
+    // everything on the sand is drawn back to front
+    const floor = [];
+    const lay = (id, x, y, sc, dir, a, shadow, jumps) => floor.push([id, x, y, sc, dir, a, shadow, jumps]);
+    each("algae", (a, b, p) => lay("algae", (0.06 + 0.88 * a) * W, sand(b * 0.9) - 4, u * near(b) * 1.15 * p, 1, a, false, false));
+    each("anemone", (a, b, p) => lay("anemone", (0.08 + 0.84 * a) * W, sand(b * 0.6), u * 1.2 * near(b * 0.6) * p, 1, a, true, false));
+    each("starfish", (a, b, p) => lay("starfish", (0.08 + 0.84 * a) * W, sand(0.15 + b * 0.8), u * 1.1 * near(b) * p, 1, a, true, true));
     each("snail", (a, b, p) => {
       const ph = tm * 0.12 + a * 6;
-      A.put(c, "snail", (0.13 + 0.74 * a) * W + Math.sin(ph) * 26 * u, sand(b), u * p, Math.cos(ph) >= 0 ? 1 : -1, tm, a, mood("snail"), true);
+      lay("snail", (0.13 + 0.74 * a) * W + Math.sin(ph) * 26 * u, sand(b), u * near(b) * p, Math.cos(ph) >= 0 ? 1 : -1, a, true, true);
     });
-    each("crab", (a, b, p) => A.put(c, "crab", (0.15 + 0.7 * a) * W + Math.sin(tm * 0.45 + a * 6) * 34 * u, sand(0.1 + b * 0.85), u * 1.1 * p, 1, tm, a, mood("crab"), true));
+    each("crab", (a, b, p) => {
+      const ph = tm * 0.45 + a * 6;
+      lay("crab", (0.15 + 0.7 * a) * W + Math.sin(ph) * 34 * u, sand(0.1 + b * 0.85) - Math.abs(Math.sin(tm * 8 + a * 9)) * 1.5 * u * Math.abs(Math.cos(ph)), u * 1.1 * near(b) * p, 1, a, true, true);
+    });
+    floor.sort((p, q) => p[2] - q[2]);
+    for (const f of floor) A.put(c, f[0], f[1], f[2] - (f[7] ? hop(f[1], f[2]) : 0), f[3], f[4], tm, f[5], mood(f[0]), f[6]);
+
     each("goby", (a, b, p) => {
-      const ph = tm * (0.25 + b * 0.2) + a * 6;
-      A.put(c, "goby", (0.5 + Math.sin(ph) * 0.36) * W, sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5, u * 1.2 * p, Math.cos(ph) >= 0 ? 1 : -1, tm, a, mood("goby"), false);
+      const ph = tm * (0.25 + b * 0.2) + a * 6, x = (0.5 + Math.sin(ph) * 0.36) * W, y = sy + 30 * u + b * (fy - sy - 60 * u) + Math.sin(tm + a * 9) * 5;
+      const dart = hop(x, y), dir = Math.cos(ph) >= 0 ? 1 : -1;
+      A.put(c, "goby", x + dir * dart * 2.5, y, u * 1.2 * near(b) * p, dir, tm, a, mood("goby"), false, 1 + dart * 0.012);
     });
-    each("octopus", (a, b, p) => A.put(c, "octopus", (0.16 + 0.68 * a) * W + Math.sin(tm * 0.2 + a * 6) * 30 * u, sy + 44 * u + b * (fy - sy - 96 * u) + Math.sin(tm * 0.9 + a * 9) * 8, u * 1.5 * p, 1, tm, a, mood("octopus"), false));
+    each("octopus", (a, b, p) => {
+      const x = (0.16 + 0.68 * a) * W + Math.sin(tm * 0.2 + a * 6) * 30 * u, bob = Math.sin(tm * 0.9 + a * 9), y = sy + 44 * u + b * (fy - sy - 96 * u) + bob * 8;
+      A.put(c, "octopus", x, y - hop(x, y), u * 1.5 * p, 1, tm, a, mood("octopus"), false, 1 - Math.cos(tm * 0.9 + a * 9) * 0.05);
+    });
 
     // drifting specks and bubbles
     for (let i = 0; i < 30; i++) {
@@ -251,6 +280,7 @@
     const hit = drifts.findIndex(d => Math.hypot(d.px - x, d.py - y) < 36);
     if (hit >= 0) { drifts.splice(hit, 1); pulse(x, y, S.driftValue(st), true); beep(880, 0.25, 0.08); beep(1320, 0.3, 0.05); return; }
     if (y < surfaceY() - 6) return;
+    tap.x = x; tap.y = y; tap.t = performance.now() / 1000;
     pulse(x, y, S.tapValue(st), false); beep(520 + Math.random() * 80, 0.08, 0.04);
   });
 
