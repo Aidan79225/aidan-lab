@@ -51,6 +51,7 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
       <Box flexDirection="column" gap="xs">
         {renderPool(game, host)}
         {renderCount(host, hud)}
+        {renderNext(host, hud)}
       </Box>
     );
   }
@@ -69,6 +70,7 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
         />
       </Box>
       {renderMeters(host, hud)}
+      {renderNext(host, hud)}
       <Box flexDirection="row" gap="sm" flexWrap="wrap">
         <Button
           key="tap"
@@ -122,6 +124,9 @@ const POOL_WIDTH = 4096;
 const POOL_HEIGHT = 300;
 const GLANCE_HEIGHT = 150;
 
+/** Nothing at all, of the pool's size: it keeps the pool's room in the pane. */
+const ROOM = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"/>';
+
 /**
  * The pool, as wide as the pane. It is a frame and not an image: the app
  * draws the pane afresh every second and makes a new image each time, which
@@ -136,36 +141,53 @@ function renderPool(game: Game, host: PaneHost): RenderElement | null {
 
   const height = host.isGlance ? GLANCE_HEIGHT : POOL_HEIGHT;
   const done = game.effectsPicture(host.now);
+  const pools = game.panePictures(host.now);
+  const layer = (key: string, picture: RenderElement | false) => (
+    <Box
+      key={key}
+      position="absolute"
+      flexDirection="column"
+      top={0}
+      left={0}
+      right={0}
+    >
+      {picture}
+    </Box>
+  );
 
   // The pool is a frame the app keeps going while its source and the boxes
-  // round it stay the same. What was just done lies over it as a picture of
-  // its own, so that showing it does not start the pool again.
+  // round it stay the same. It has two places, one over the other, both
+  // always there: a pool that looks new loads in the free one while the old
+  // picture still shows, so nothing blinks. An empty picture under them holds
+  // the height. What was just done lies over it all as a picture of its own, so
+  // that showing it does not start the pool again.
   return (
     <Box flexDirection="column">
-      <Svg
-        source={game.panePicture(host.now)}
-        alt={game.t('title')}
-        isInteractive
-        width={POOL_WIDTH}
-        height={height}
-      />
-      {done !== '' && (
-        <Box
-          key="done"
-          position="absolute"
-          flexDirection="column"
-          top={0}
-          left={0}
-          right={0}
-        >
+      <Svg source={ROOM} alt="" width={POOL_WIDTH} height={height} />
+      {pools.map((pool, place) =>
+        layer(
+          'pool-' + place,
+          pool !== null && (
+            <Svg
+              source={pool.source}
+              alt={pool.alt}
+              isInteractive
+              width={POOL_WIDTH}
+              height={height}
+            />
+          ),
+        ),
+      )}
+      {done !== '' &&
+        layer(
+          'done',
           <Svg
             source={done}
             alt={game.word}
             width={POOL_WIDTH}
             height={height}
-          />
-        </Box>
-      )}
+          />,
+        )}
     </Box>
   );
 }
@@ -211,6 +233,20 @@ function renderMeters(host: PaneHost, hud: any): RenderElement {
         {rest}
       </Text>
     </Box>
+  );
+}
+
+/** The one thing most worth doing now; nothing where there is none. */
+function renderNext(host: PaneHost, hud: any): RenderElement | null {
+  const {Text} = host.elements;
+  if (!hud.next) {
+    return null;
+  }
+
+  return (
+    <Text size="footnote" dimColor>
+      {'→ ' + hud.next}
+    </Text>
   );
 }
 
@@ -406,6 +442,9 @@ function renderSave(game: Game, host: PaneHost): RenderElement {
       </Text>
       <Text size="footnote" dimColor>
         {t('backupHint')}
+      </Text>
+      <Text size="footnote" dimColor>
+        {t('stirHint')}
       </Text>
     </Box>
   );

@@ -1,9 +1,10 @@
 /**
  * @fileoverview What the player is told about the pool, as plain values: the
- * counters, the shop and the hint. A screen only has to put them somewhere.
+ * counters, the shop, the hint and the next step. A screen only has to put them somewhere.
  */
 
 import * as sim from '../domain/sim.js';
+import {isFirstSpringDue, presentNextStep} from './next_step.js';
 
 const FED = 0.999;
 
@@ -116,7 +117,7 @@ function presentHint(session, t, cards, isFull, gain, isShellFull) {
   if (isShellFull) {
     return t('hintFull2');
   }
-  if (gain >= 3 && state.pearls === 0) {
+  if (isFirstSpringDue(state)) {
     return t('hintSpring');
   }
   if (creatures > 3 && Math.floor(state.tideT / 20) % 2) {
@@ -142,7 +143,7 @@ export function presentHud(session, t, mode) {
     presentCard(session, rates, t, mode, species, kinds[i - 1]),
   );
   const gain = sim.pearlsOnReset(state);
-  const isShellFull = gain >= sim.pearlCap(state);
+  const isShellFull = sim.isShellFull(state);
   const pearls = state.pearls;
   return {
     nutrients: sim.fmt(state.n),
@@ -165,5 +166,6 @@ export function presentHud(session, t, mode) {
     },
     canUpgrade: sim.UPGRADES.some(up => sim.canUpgrade(state, up.id)),
     hint: presentHint(session, t, cards, isFull, gain, isShellFull),
+    next: presentNextStep(session, t),
   };
 }

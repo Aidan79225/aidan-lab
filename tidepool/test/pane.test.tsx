@@ -48,6 +48,9 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
   on('ui.toast', () => ({value: undefined}));
   on('ui.log', () => ({value: undefined}));
   on('session.start', (_, e) => ({cwd: e.cwd}));
+  // what Claude does: a tool that ran, and a turn that ended
+  on('classic.PostToolUse', () => ({}));
+  on('turn.complete', (_, e) => ({text: e.answer}));
 
   await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
   const priceAfter = (owned: number) => Math.ceil(10 * 1.15 ** owned);
@@ -57,11 +60,17 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     const label = async () => (await ui.find({key: 'buy-algae'}))?.text ?? '';
 
     expect(await label()).toBe('Algae  ' + price);
+    // the next step is told on every surface, pictures or none
+    expect(await ui.find({type: 'Text', text: /^→ ./})).toBeTruthy();
     for (let i = 0; i < 14; i++) {
       await ui.press({key: 'tap'});
     }
     // what was done is shown over the pool, where there are pictures at all
     expect(!!(await ui.find({key: 'done'}))).toBe(surface === 'desktop');
+    // and the pool has its two places, for one picture to take over from another
+    for (const place of ['pool-0', 'pool-1']) {
+      expect(!!(await ui.find({key: place}))).toBe(surface === 'desktop');
+    }
     await ui.press({key: 'buy-algae'});
     // one more is owned now, so the next costs more
     price = priceAfter(saved.st.counts.algae);
@@ -135,6 +144,76 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     expect(await label()).toBe('Algae  ' + price);
     await ui.unmount();
   }
+  // work Claude does stirs the water: the next bubble is two seconds nearer
+  // for each tool call that ran, once the next tick gives them to the pool
+  const calm = {visitor: null, drifts: [], driftIn: 30, visitIn: 999};
+  saved.by = 'another';
+  saved.st.last += 1;
+  // low water, where the wait for a bubble stands still but for a stir
+  saved.st.tideT = 0;
+  saved.passing = {...calm, stirsLeft: 10};
+  version++;
+  await clock.advance(1100);
+  const written = version;
+  const {PostToolUse: toolRan} = $.classic;
+  const ran = {tool_name: 'Read', tool_input: {}, tool_response: ''};
+  for (let i = 0; i < 4; i++) {
+    await toolRan({...ran, tool_use_id: 'read-' + i});
+  }
+  // hearing of them writes nothing: the pool is as the other session left it
+  expect(version).toBe(written);
+  expect(saved.passing.driftIn).toBe(30);
+  await clock.advance(1100);
+  expect(saved.by).not.toBe('another');
+  expect(saved.passing.driftIn).toBe(22);
+  // an answer is worth three; a subagent's end, or an interrupted turn, none
+  const turn = {answer: 'Done.', durationMs: 5, isAborted: false};
+  await $.turn.complete({...turn, turnId: 'a', reason: 'answer'});
+  await $.turn.complete({
+    ...turn,
+    turnId: 'b',
+    reason: 'answer',
+    agentId: 'helper',
+  });
+  await $.turn.complete({
+    ...turn,
+    turnId: 'c',
+    reason: 'aborted',
+    isAborted: true,
+  });
+  await clock.advance(1100);
+  expect(saved.passing.driftIn).toBe(16);
+  // hundreds at once count for the three the water still takes, no more
+  for (let i = 0; i < 300; i++) {
+    await toolRan({...ran, tool_use_id: 'burst-' + i});
+  }
+  await clock.advance(1100);
+  expect(saved.passing.driftIn).toBe(10);
+  // stirring that another session's save came in ahead of is done on their
+  // pool instead, once
+  const theirs = () => {
+    saved.by = 'another';
+    saved.st.last += 1;
+    saved.passing = {...calm, stirsLeft: 10};
+    version++;
+  };
+  theirs();
+  await clock.advance(1100);
+  await toolRan({...ran, tool_use_id: 'late'});
+  interrupt = theirs;
+  await clock.advance(1100);
+  await clock.advance(1100);
+  expect(saved.by).not.toBe('another');
+  expect(saved.passing.driftIn).toBe(28);
+  // the small seat has room for the next step too
+  const glance = await $.ui.mount({
+    ...PANE,
+    props: {...PANE.props, placement: 'widget'},
+    surface: 'desktop',
+  });
+  expect(await glance.find({type: 'Text', text: /^→ ./})).toBeTruthy();
+  expect(await glance.find({key: 'tap'})).toBeFalsy();
+  await glance.unmount();
   // a backup was kept without anybody asking, of a pool that can be read
   expect(backups.length).toBe(1);
   expect(backups[0].why).toBe('hour');

@@ -17,6 +17,7 @@ import {
   restoreState,
   secondsAway,
 } from '../../application/save.js';
+import {presentTimeAway} from '../../presenter/time_away.js';
 import {
   isLanguage,
   makeTranslator,
@@ -62,6 +63,20 @@ export type SaveStore = {
  */
 const JOIN_WITHIN = 60;
 
+/**
+ * A session whose clock stood still this many seconds, the computer asleep
+ * under it, was away for them: under a minute the rules pay nothing for an
+ * absence, and the time simply passes.
+ */
+const AWAY_AFTER = 60;
+
+/**
+ * Alone at the pool, a session looks at the store on one pass of its clock
+ * in this many: nobody is there whose play it could miss. A session that
+ * sits down beside it saves at once, and is seen within that many passes.
+ */
+const LOOK_ALONE_EVERY = 2;
+
 /** How often a thing done to the pool is tried against other sessions. */
 const PLAY_TRIES = 4;
 
@@ -78,6 +93,19 @@ const NEWS = new Set([
   'achievement',
   'habitatOpened',
 ]);
+
+/**
+ * How much each piece of Claude's work stirs the water: a tool call that
+ * ran, and a turn answered, which is worth a few. How much stirring the
+ * water takes is the session's to say.
+ */
+export const STIRS: Readonly<Record<'tool' | 'turn', number>> = {
+  tool: 1,
+  turn: 3,
+};
+
+/** The most work remembered between two looks at the pool. */
+const MOST_HEARD = 1000;
 
 /** A save as it stood at one moment, and why it was kept. */
 export type Backup = {at: number; why: string; save: Save};
@@ -146,6 +174,21 @@ export const PORTRAIT_SIZE = 40;
 
 type Frame = typeof PANE_PICTURE | typeof BACKDROP_PICTURE;
 
+/**
+ * A picture of the pool in the pane: the look it is of, what it is called
+ * for those who cannot see it, and since when it has been shown.
+ */
+export type Shown = {key: string; source: string; alt: string; since: number};
+
+/**
+ * How long the picture before stays beside a new one, in milliseconds. The
+ * app does not say when a frame has loaded, so this is a generous guess.
+ */
+const HANDOVER_MS = 1500;
+
+/** A pane drawn every second and not asked for this long is not on show. */
+const UNSEEN_MS = 5000;
+
 /** How many the shop buys at once, by the name the pane gives each mode. */
 export const BUY_MODES: Readonly<Record<string, number>> = {
   '1': 1,
@@ -174,9 +217,30 @@ export class Game {
   private taken = '';
   /** Whether the store has been read: until it has, nothing is saved. */
   private hasRead = false;
+  /** The latest save another session signed, in milliseconds. */
+  private companyAt = -Infinity;
+  /** Passes of the clock since the store was last looked at. */
+  private unlooked = 0;
   /** Whether time passing brought something the other sessions await. */
   private hasNews = false;
+  /** Stirs heard of and not yet given to the water. */
+  private heard = 0;
+  /** Stirs the water took that no kept save holds yet. */
+  private unkept = 0;
+  /**
+   * What is to be said of time away that this session paid for and no save
+   * has kept yet: several sessions may each pay for the one absence, and
+   * only the one whose save is kept tells of it.
+   */
+  private backUnkept: Notice[] = [];
+  /** The same, once a save has kept what was paid: still to be told. */
+  private backKept: Notice[] = [];
   private pictures = new Map<string, string>();
+  // the pane's pool: the picture in each of its two places, and which of
+  // them holds the pool as it looks now
+  private shown: [Shown | null, Shown | null] = [null, null];
+  private newest: 0 | 1 = 0;
+  private askedAt = 0;
   private icons = new Map<string, string>();
 
   /** The pool as it was before a change, to keep once the change is. */
@@ -202,26 +266,55 @@ export class Game {
     return this.session.state;
   }
 
-  /** Reads the save, and pays for the time spent away. */
+  /**
+   * Reads the save, and pays for the time spent away. What that came to is
+   * not told here: `takeReturn` has it once a save has kept it.
+   */
   async load(now: number): Promise<Notice[]> {
     const kept = await this.store.read();
     const save = kept.save as Save | null;
     this.version = kept.version;
     this.taken = stampOf(save);
     this.hasRead = true;
+    this.meet(save, now);
     const state = restoreState(save?.st, now);
     if (!state) {
       return [];
     }
+    // whatever was owed for the pool this one takes the place of went with it
+    this.backUnkept = [];
     if (save?.by && save.passing && secondsAway(state, now) < JOIN_WITHIN) {
       // another session is at this pool now: sit down beside it, with
       // whoever is passing, and let the moment since its save pass here too
       this.session.share(state, save.passing);
+      this.stirAgain();
       this.setLanguage(save.lang);
       this.lastTick = Math.min(now, save.st?.last ?? now);
       return this.tick(now);
     }
-    return this.adopt(state, save?.lang, now);
+    this.owe(this.adopt(state, save?.lang, now));
+    return [];
+  }
+
+  /** Notes when a save was signed, if another session signed it. */
+  private meet(save: Save | null, now: number): void {
+    if (save?.by && save.by !== this.sitting) {
+      this.companyAt = Math.max(this.companyAt, save.st?.last ?? now);
+    }
+  }
+
+  /**
+   * The look at the store each pass of the clock takes. While another
+   * session is at the pool, or was a moment ago, that is every pass; alone,
+   * it is one pass in a few, the store being read by every session there is.
+   * @return Whether the pool was taken up afresh.
+   */
+  async look(now: number): Promise<boolean> {
+    const isAlone = now - this.companyAt >= JOIN_WITHIN * 1000;
+    if (this.hasRead && isAlone && ++this.unlooked < LOOK_ALONE_EVERY) {
+      return false;
+    }
+    return this.sync(now);
   }
 
   /**
@@ -230,6 +323,7 @@ export class Game {
    * @return Whether the pool was taken up afresh.
    */
   async sync(now: number): Promise<boolean> {
+    this.unlooked = 0;
     if (!this.hasRead) {
       // the store could not be read when the session began: begin now
       try {
@@ -248,6 +342,7 @@ export class Game {
     }
     const save = kept.save as Save | null;
     this.version = kept.version;
+    this.meet(save, now);
     const stamp = stampOf(save);
     // a save nobody signed is from a version that never looked at the
     // store, each session saving a pool of its own: it is not followed
@@ -259,7 +354,11 @@ export class Game {
       return false;
     }
     this.taken = stamp;
+    // whatever this session paid for time away is gone with its own pool:
+    // the session whose save was kept has paid for it, and tells of it
+    this.backUnkept = [];
     this.session.share(state, save.passing);
+    this.stirAgain();
     this.setLanguage(save.lang);
     // the time since that save was made has still to pass here
     this.lastTick = Math.min(now, save.st?.last ?? now);
@@ -277,12 +376,34 @@ export class Game {
     this.session.adopt(state);
     this.setLanguage(language);
     this.lastTick = now;
-    const {gained, minutes} = this.session.welcomeBack(away);
-    if (gained <= 0) {
-      return [];
-    }
-    const span = spanText(this.t, minutes);
-    return [{text: this.t('backBody', span, sim.fmt(gained))}];
+    return this.comeBack(away);
+  }
+
+  /**
+   * Pays for `seconds` in which nobody sat at the pool.
+   * @return What to say of them; nothing for an absence that paid nothing.
+   */
+  private comeBack(seconds: number): Notice[] {
+    const back = presentTimeAway(this.t, this.session.welcomeBack(seconds));
+    return back ? [{text: back.lines.join(' ')}] : [];
+  }
+
+  /** Holds what is to be said of time away until a save has kept it. */
+  private owe(notices: Notice[]): void {
+    this.backUnkept.push(...notices);
+    // and has it saved at once, for the other sessions not to pay it too
+    this.hasNews ||= notices.length > 0;
+  }
+
+  /**
+   * @return What to say of the time away, once: only when a save of this
+   *     session has kept what was paid for it. Where another session's save
+   *     came first, that session tells of it and this one has nothing to say.
+   */
+  takeReturn(): Notice[] {
+    const told = this.backKept;
+    this.backKept = [];
+    return told;
   }
 
   /**
@@ -299,6 +420,12 @@ export class Game {
     if (written.isKept) {
       // refused, it is a look at the store that says what is there now
       this.version = written.version;
+      this.unkept = 0;
+      this.backKept.push(...this.backUnkept);
+      this.backUnkept = [];
+    } else {
+      // most likely another session saved first: it is looked out for
+      this.companyAt = now;
     }
     return written.isKept;
   }
@@ -443,8 +570,40 @@ export class Game {
     if (!state) {
       return null;
     }
+    // the pool is put back as it stood: nobody was away from it meanwhile
+    state.last = now;
     this.remember('restore', now);
     return this.adopt(state, backup.save.lang, now);
+  }
+
+  /**
+   * Hears of work Claude did. Nothing is done to the pool here, so that the
+   * work is never kept waiting: `stir` gives it to the water later.
+   */
+  hear(work: keyof typeof STIRS): void {
+    this.heard = Math.min(MOST_HEARD, this.heard + STIRS[work]);
+  }
+
+  /**
+   * Stirs the water by the work heard of since the last call. What the
+   * water took is news, so that it is saved for the other sessions.
+   */
+  stir(): void {
+    const counted = this.session.stir(this.heard);
+    this.heard = 0;
+    this.unkept += counted;
+    this.hasNews ||= counted > 0;
+  }
+
+  /**
+   * Stirs over again on a pool just taken up from another session, where
+   * the stirring had not been saved before theirs was: once, not twice.
+   */
+  private stirAgain(): void {
+    if (this.unkept > 0) {
+      this.unkept = this.session.stir(this.unkept);
+      this.hasNews ||= this.unkept > 0;
+    }
   }
 
   /** @return Whether something happened that the other sessions await. */
@@ -482,8 +641,15 @@ export class Game {
 
   /** Lets the time since the last call pass, and tells what happened. */
   tick(now: number): Notice[] {
-    const seconds = Math.max(0, Math.min((now - this.lastTick) / 1000, 60));
+    const seconds = Math.max(0, (now - this.lastTick) / 1000);
     this.lastTick = now;
+    if (seconds >= AWAY_AFTER) {
+      // nobody sat here all that while, this session's own clock included.
+      // Had another session played on, `sync` would have taken its pool up
+      // and counted from its save instead
+      this.owe(this.comeBack(seconds));
+      return [];
+    }
     const notices: Notice[] = [];
     for (const event of this.session.advance(seconds)) {
       this.hasNews ||= NEWS.has(event.type);
@@ -678,9 +844,51 @@ export class Game {
     return pictureKey(this.session, true);
   }
 
-  /** The pool as the pane shows it, moving on from `now`. */
-  panePicture(now: number): string {
-    return this.picture('pane', PANE_PICTURE, now);
+  /**
+   * The pool as the pane shows it, moving on from `now`: two pictures, the
+   * second lying over the first, either of which may be missing. A pool
+   * that has come to look different is painted into whichever place is free
+   * while the picture before it stays where it was, and that one is taken
+   * away only once the new one has had time to load: a frame is blank while
+   * it loads, and shown alone it would blink at every purchase.
+   */
+  panePictures(now: number): readonly [Shown | null, Shown | null] {
+    // its name is read out in the player's language, so that is its look too
+    const key = this.language + pictureKey(this.session, false);
+    const other = this.newest === 0 ? 1 : 0;
+    // asked after a long while, the pane was shut meanwhile: no picture of
+    // the pool is on show, so there is none to hand over from
+    if (Math.abs(now - this.askedAt) > UNSEEN_MS) {
+      this.shown = [null, null];
+    }
+    this.askedAt = now;
+    const current = this.shown[this.newest];
+    if (current === null) {
+      this.shown[this.newest] = this.paint(key, now);
+      return this.shown;
+    }
+    if (this.shown[other] !== null) {
+      // while one is handed over to the other, a newer look waits its turn
+      if (Math.abs(now - current.since) < HANDOVER_MS) {
+        return this.shown;
+      }
+      this.shown[other] = null;
+    }
+    if (current.key !== key) {
+      this.shown[other] = this.paint(key, now);
+      this.newest = other;
+    }
+
+    return this.shown;
+  }
+
+  private paint(key: string, now: number): Shown {
+    const source: string = poolPicture(this.session, {
+      ...PANE_PICTURE,
+      time: now / 1000,
+    });
+
+    return {key, source, alt: this.t('title'), since: now};
   }
 
   /** The pool as it lies behind the conversation, moving on from `now`. */

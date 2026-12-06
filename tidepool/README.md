@@ -58,6 +58,15 @@ and the figure it came to, and a heart for a visitor greeted.
 
 The pool saves itself, and every session plays the same one: what is done in
 one shows in the others within a second, visitors and bubbles included.
+Every message you send is a tap, and the work Claude does stirs the water:
+each tool call, and each answer for three, brings the next bubble and visitor
+two seconds nearer, ten stirs at once at most, then one more every six seconds. Catching and greeting stay
+yours to do.
+
+When nobody sat at the pool for a while, the session that comes back first is
+told how long it was and what the pool gathered meanwhile, as the web game
+tells it. That is paid once and told once, however many sessions are open; a
+session that starts beside one still playing has not been away at all.
 
 What differs from the web game: the pane has no canvas to touch, so everything
 is a button (tap the water, catch a bubble, greet a visitor), ornaments are set

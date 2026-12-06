@@ -245,7 +245,10 @@ const st = () => S.newState(0);
   s.pearls = 300;
   assert.deepStrictEqual(S.openHabitats(s), ['reef']);
   assert.strictEqual(S.pearlMax(s), 2000);
+  // open is not yet seen: a shore is seen once the player has stood on it
+  assert.ok(S.habSeen(s, 'tide') && !S.habSeen(s, 'reef'));
   assert.strictEqual(S.switchTo(s, 'reef', 1000), 0);
+  assert.ok(S.habSeen(s, 'tide') && S.habSeen(s, 'reef'));
   assert.strictEqual(s.hab, 'reef');
   assert.strictEqual(s.counts.algae, 0);
   assert.strictEqual(s.n, 10);
@@ -260,6 +263,7 @@ const st = () => S.newState(0);
   assert.ok(!S.isHighTide(s));
   const back = S.switchTo(s, 'tide', 1000 + 3600e3);
   assert.ok(back > 0);
+  assert.ok(S.habSeen(s, 'tide') && S.habSeen(s, 'reef'));
   assert.strictEqual(s.counts.algae, 20);
   assert.strictEqual(s.level, 2);
   assert.strictEqual(s.decor.length, 1);

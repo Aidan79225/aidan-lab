@@ -172,6 +172,21 @@ button {
       inset 0 0 0 1.5px rgba(255, 255, 255, 0.5);
   }
 }
+#next {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.8;
+  text-shadow:
+    0 2px 0 rgba(8, 50, 75, 0.55),
+    0 0 8px rgba(8, 50, 75, 0.5);
+}
+#next::before {
+  content: '→ ';
+}
+#next:empty {
+  display: none;
+}
 #hint {
   position: absolute;
   left: 50%;

@@ -66,12 +66,16 @@ async function redraw($: EngineInterface, playing: Game): Promise<void> {
 
 async function pass($: EngineInterface, playing: Game): Promise<void> {
   const at = Date.now();
-  await playing.sync(at);
+  await playing.look(at);
+  // the work heard of since the last pass stirs the pool as it now stands
+  playing.stir();
   tell($, playing.tick(at));
   const isDue = ++ticks % SAVE_EVERY_TICKS === 0;
   if (playing.takeNews() || isDue) {
     await playing.save(at);
   }
+  // time away is told by the session whose save kept what it paid
+  tell($, playing.takeReturn());
   await playing.backUpIfDue(at);
   await redraw($, playing);
 }
@@ -87,6 +91,7 @@ async function start($: EngineInterface): Promise<Game> {
   }
   tell($, playing.claimDaily(new Date(now)));
   await playing.save(now).catch(error => $.ui.log(String(error)));
+  tell($, playing.takeReturn());
   // a tick waits its turn; while one is still waiting, the next is left out
   let isWaiting = false;
   $.clock.every(TICK_MS, () => {
@@ -207,6 +212,23 @@ export const register: Register = on => {
       void inTurn(() =>
         playing.play(() => playing.session.tap(), Date.now()),
       ).catch(error => $.ui.log(String(error)));
+    }
+
+    return next(e);
+  });
+
+  // work Claude does stirs the water. It is only counted here, and given
+  // to the pool by the next tick: a tool call or an answer waits for nothing
+  on('classic.PostToolUse', ($, e, next) => {
+    game?.hear('tool');
+
+    return next(e);
+  });
+
+  on('turn.complete', ($, e, next) => {
+    // a subagent's tools were heard already; its end is not the answer
+    if (e.agentId === undefined && e.reason === 'answer') {
+      game?.hear('turn');
     }
 
     return next(e);

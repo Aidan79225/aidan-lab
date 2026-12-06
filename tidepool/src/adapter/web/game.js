@@ -11,6 +11,7 @@ import {
   decodeSave,
 } from '../../application/save.js';
 import {presentHud} from '../../presenter/hud.js';
+import {presentTimeAway} from '../../presenter/time_away.js';
 import {
   EFFECT_SECONDS,
   floatSize,
@@ -20,7 +21,6 @@ import {
   tideLevelOf,
 } from '../../presenter/pool_painter.js';
 import {
-  spanText,
   languageFor,
   isLanguage,
   makeTranslator,
@@ -694,6 +694,7 @@ function refresh() {
     fill(sp, hud.spring.text);
   }
   fill($('hint'), hud.hint);
+  fill($('next'), hud.next);
 }
 
 // ---------- title screen ----------
@@ -837,13 +838,13 @@ function dialog(title, body, buttons, art) {
   Platform.gameplayStop();
 }
 function welcomeBack(seconds) {
-  const {gained, minutes: mins} = session.welcomeBack(seconds);
-  if (gained <= 0) {
+  const back = presentTimeAway(t, session.welcomeBack(seconds));
+  if (!back) {
     return;
   }
   dialog(
-    t('backTitle'),
-    t('backBody', spanText(t, mins), S.fmt(gained)),
+    back.title,
+    back.lines.join('\n'),
     [{label: t('ok'), primary: true}],
     'back',
   );

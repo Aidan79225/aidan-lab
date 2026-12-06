@@ -22,6 +22,9 @@ import {Session} from '../src/application/session.js';
 import * as sim from '../src/domain/sim.js';
 import {presentDecor, presentPearls} from '../src/presenter/book.js';
 import {presentHud} from '../src/presenter/hud.js';
+import {presentNextStep} from '../src/presenter/next_step.js';
+import {TEXT} from '../src/presenter/text.js';
+import {presentTimeAway} from '../src/presenter/time_away.js';
 import {makeTranslator} from '../src/presenter/translator.js';
 
 const t = makeTranslator(() => 'en');
@@ -112,6 +115,180 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(hud.hint.includes('Barnacle'), 'the hungriest is named');
   assert.strictEqual(presentPearls(session.state, t).head, t('pearlNone'));
   assert.strictEqual(presentDecor(session.state, t).pieces.length, 12);
+}
+
+// coming back: how long it was, and what the pool gathered meanwhile
+{
+  const zh = makeTranslator(() => 'zh');
+  const session = fresh();
+  session.state.counts.algae = 10;
+  // under a minute nothing is paid, and nothing is said
+  const short = session.welcomeBack(30);
+  assert.deepStrictEqual(short, {gained: 0, minutes: 0, awayMinutes: 0});
+  assert.strictEqual(presentTimeAway(t, short), null);
+  // two hours and five minutes, all of them paid for
+  const back = session.welcomeBack(2 * 3600 + 5 * 60 + 20);
+  assert.strictEqual(back.minutes, 125);
+  assert.strictEqual(back.awayMinutes, 125);
+  assert.strictEqual(back.gained, 20 * (125 * 60 + 20) * 0.5);
+  const told = presentTimeAway(t, back);
+  assert.strictEqual(told.title, t('backTitle'));
+  assert.deepStrictEqual(told.lines, [
+    'You were away for 2h 5m.',
+    `The pool gathered ${sim.fmt(back.gained)} nutrients meanwhile.`,
+  ]);
+  assert.deepStrictEqual(presentTimeAway(zh, back).lines, [
+    '你離開了 2小時 5分。',
+    `這段時間潮池累積了 ${sim.fmt(back.gained)} 養分。`,
+  ]);
+  // longer than the pool gathers for: both spans are told, the real one first
+  const long = session.welcomeBack(9 * 3600 + 12 * 60);
+  assert.strictEqual(long.minutes, sim.OFFLINE_CAP / 60);
+  assert.strictEqual(long.awayMinutes, 552);
+  assert.deepStrictEqual(presentTimeAway(t, long).lines, [
+    'You were away for 9h 12m.',
+    `The pool gathered ${sim.fmt(long.gained)} nutrients in the first 4h 0m, then rested.`,
+  ]);
+  assert.ok(presentTimeAway(zh, long).lines[1].includes('4小時 0分'));
+  // Long nights in the book makes the pool gather for longer
+  session.state.up = {offline: 1};
+  assert.strictEqual(session.welcomeBack(1e9).minutes, 480);
+  // a pool with nobody in it gathers nothing, however long: not told
+  assert.strictEqual(presentTimeAway(t, fresh().welcomeBack(1e6)), null);
+}
+
+// the next step: one line, the most useful thing to do now
+{
+  const next = session => presentNextStep(session, t);
+  // an empty pool: the first of a kind, which brings the kind after it
+  let session = fresh();
+  assert.strictEqual(next(session), t('nextBuyNew', 'Algae', '10'));
+  assert.strictEqual(presentHud(session, t, 1).next, next(session));
+  // nothing in reach: the soonest to pay for itself, and how long it takes
+  // at one a second. A barnacle would go hungry on one alga, and waits.
+  session.buy('algae', 1);
+  assert.strictEqual(next(session), t('nextSave', 'Algae', '12', '12s'));
+  // with nothing coming in, there is only the water to tap
+  session.state.counts.algae = 0;
+  session.state.n = 4;
+  assert.strictEqual(next(session), t('nextTap', 'Algae', '6'));
+
+  // one that would eat the others' food is not the best buy, however cheap
+  session = fresh();
+  Object.assign(session.state.counts, {algae: 3, barnacle: 1});
+  session.state.n = 1e6;
+  assert.strictEqual(next(session), t('nextBuy', 'Algae', '16'));
+  // fed well, the new kind in reach is, and it brings another
+  Object.assign(session.state.counts, {algae: 20, barnacle: 4});
+  assert.strictEqual(next(session), t('nextBuyNew', 'Snail', '1.50K'));
+
+  // whoever is passing comes before everything
+  session.state.pearls = 20;
+  session.callVisitor('turtle');
+  session.drifts.push({x: 0.5, p: 0, span: 8});
+  assert.strictEqual(next(session), t('nextGreet', 'Sea turtle'));
+  session.greet();
+  assert.strictEqual(next(session), t('nextBubble'));
+  // a bubble that collects itself needs nobody
+  session.state.up.auto = 1;
+  session.state.spent = 25;
+  assert.notStrictEqual(next(session), t('nextBubble'));
+  session.state.up.auto = 0;
+  session.state.spent = 0;
+  session.drifts.length = 0;
+  // then unspent pearls: the cheapest thing they buy
+  assert.strictEqual(next(session), t('nextPearl', 20, 'Strong fingers', 1));
+  session.state.spent = 20;
+  // the turtle's two shells wait for a moment with nothing to buy; then
+  // the dearest piece they reach is named
+  assert.strictEqual(next(session), t('nextBuyNew', 'Snail', '1.50K'));
+  session.state.n = 0;
+  assert.strictEqual(next(session), t('nextDecor', 2, 'Red stem plant', 2));
+  sim.decorate(session.state, 'red');
+  assert.ok(next(session).startsWith('Save for Snail (1.50K): about '));
+  session.state.shells = 3;
+  assert.strictEqual(next(session), t('nextDecor', 3, 'Seiryu stone', 3));
+
+  // a shore that lies open and was never gone to
+  session.state.shells = 0;
+  session.state.pearls = 300;
+  session.state.spent = 300;
+  session.advance(0.3);
+  assert.strictEqual(next(session), t('nextShore', 'Coral reef'));
+  session.goTo('reef', 1000);
+  session.goTo('tide', 2000);
+  assert.notStrictEqual(next(session), t('nextShore', 'Coral reef'));
+
+  // a full pool can only grow: now, or after a wait told in its own units
+  session = fresh();
+  session.state.counts.algae = 25;
+  session.state.n = 0;
+  assert.strictEqual(next(session), t('nextExpandWait', '400', '4s'));
+  session.state.shells = 2;
+  assert.strictEqual(next(session), t('nextDecor', 2, 'Red stem plant', 2));
+  session.state.shells = 0;
+  session.state.n = 400;
+  assert.strictEqual(next(session), t('nextExpand', '400'));
+  session.state.level = 3;
+  session.state.counts.algae = 100;
+  session.state.n = 0;
+  assert.strictEqual(next(session), t('nextExpandWait', '137K', '2m'));
+
+  // the spring tide, only when the game itself would have it come: a first
+  // one worth three pearls, or a shell that is full
+  session = fresh();
+  session.state.counts.algae = 5;
+  session.state.life = sim.PRESTIGE_AT * 4;
+  assert.notStrictEqual(next(session), t('nextSpring', 2));
+  session.state.life = sim.PRESTIGE_AT * 9;
+  assert.strictEqual(next(session), t('nextSpring', 3));
+  // a pearl a visitor left, spent since, does not make it any less the first
+  session.state.pearls = 1;
+  session.state.spent = 1;
+  assert.strictEqual(next(session), t('nextSpring', 3));
+  session.state.springs = 1;
+  assert.notStrictEqual(next(session), t('nextSpring', 3));
+  session.state.life = sim.PRESTIGE_AT * 900;
+  assert.strictEqual(next(session), t('nextSpring', 30));
+  // near the most pearls there can ever be, the shell is full with fewer
+  session.state.pearls = sim.pearlMax(session.state) - 4;
+  session.state.spent = session.state.pearls;
+  assert.strictEqual(next(session), t('nextSpring', 4));
+  assert.ok(sim.isShellFull(session.state));
+  session.state.pearls = sim.pearlMax(session.state);
+  session.state.spent = session.state.pearls;
+  assert.ok(!sim.isShellFull(session.state), 'no pearls to bring: not full');
+
+  // a purchase that would end the bloom is weighed without the bloom
+  session = fresh();
+  Object.assign(session.state.counts, {algae: 18, barnacle: 11});
+  session.state.level = 3;
+  session.state.bloom = 1;
+  session.state.n = 1751;
+  const inBloom = sim.rates(session.state).total;
+  const line = next(session);
+  assert.ok(!line.includes(t('snail')), 'not the snail that would starve it');
+  for (const species of sim.speciesOf(session.state)) {
+    if (
+      !line.includes(t(species.id)) ||
+      !sim.canBuy(session.state, species.id)
+    ) {
+      continue;
+    }
+    const state = structuredClone(session.state);
+    sim.buy(state, species.id);
+    for (let i = 0; i < 30; i++) {
+      sim.tick(state, 1);
+    }
+    assert.ok(
+      sim.rates(state).total >= inBloom,
+      'what is advised does not leave the pool making less: ' + line,
+    );
+  }
+
+  // every line is written in both languages
+  const keys = Object.keys(TEXT.en).filter(key => key.startsWith('next'));
+  assert.ok(keys.length >= 12 && keys.every(key => TEXT.zh[key]));
 }
 
 // the pool as a picture: the web page's own painter, within what Claude takes
@@ -246,6 +423,87 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(session.visitor === null && session.drifts.length === 0);
 }
 
+// work beside the pool stirs the water: the next come sooner, within bounds
+{
+  const session = fresh();
+  session.bringBack({drifts: [], visitor: null, driftIn: 30, visitIn: 80});
+  assert.strictEqual(session.stir(3), 3);
+  let passers = session.passers();
+  assert.strictEqual(passers.driftIn, 24, 'two seconds nearer for each');
+  assert.strictEqual(passers.visitIn, 74);
+  assert.strictEqual(passers.stirsLeft, 7);
+  assert.strictEqual(session.stir(0.5), 0, 'only a whole stir counts');
+  assert.strictEqual(session.stir(NaN), 0);
+  assert.strictEqual(session.stir(-4), 0);
+  assert.deepStrictEqual(session.passers(), passers, 'and nothing moved');
+  // a burst of hundreds counts for what the water still takes, then nothing
+  assert.strictEqual(session.stir(500), 7);
+  assert.strictEqual(session.stir(500), 0);
+  passers = session.passers();
+  assert.strictEqual(passers.driftIn, 10);
+  assert.strictEqual(passers.visitIn, 60);
+  // it takes one more for every six seconds of rest, and never over ten
+  session.advance(6);
+  assert.strictEqual(session.stir(500), 1);
+  for (let i = 0; i < 600; i++) {
+    session.advance(1);
+  }
+  assert.strictEqual(session.stir(500), 10);
+  // so a minute of nothing but work brings twenty seconds, however much work
+  const busy = fresh();
+  busy.bringBack({drifts: [], visitor: null, driftIn: 999, visitIn: 999});
+  busy.stir(500);
+  const visitIn = busy.passers().visitIn;
+  for (let i = 0; i < 60; i++) {
+    busy.advance(1);
+    busy.stir(100);
+  }
+  // no creatures live here, so nobody came and the wait only ran down
+  const gone = visitIn - busy.passers().visitIn;
+  // (a stir whose rest is a hair short of whole waits for the next second)
+  assert.ok(gone > 60 + 17 && gone < 60 + 20 + 1e-6, 'twenty at most');
+  // never nearer than a second, and what is nearer already is left alone
+  const near = fresh();
+  near.bringBack({drifts: [], visitor: null, driftIn: 4, visitIn: 0.5});
+  assert.strictEqual(near.stir(5), 5);
+  assert.strictEqual(near.passers().driftIn, 1);
+  assert.strictEqual(near.passers().visitIn, 0.5);
+  // with somebody here, the next visitor is counted from their leaving
+  const visited = fresh();
+  visited.callVisitor('turtle');
+  const before = visited.passers().visitIn;
+  visited.stir(2);
+  assert.strictEqual(visited.passers().visitIn, before);
+  // nothing is earned by it: the pool is as rich as it was
+  const rich = fresh();
+  const had = JSON.stringify(rich.state);
+  rich.stir(10);
+  assert.strictEqual(JSON.stringify(rich.state), had);
+  // sittings at one pool share what the water still takes, within its bounds
+  rich.bringBack({...visited.passers(), stirsLeft: 8});
+  assert.strictEqual(rich.stir(500), 8);
+  rich.bringBack({...visited.passers(), stirsLeft: 1e9});
+  assert.strictEqual(rich.stir(500), 10);
+  rich.bringBack({drifts: [], visitor: null});
+  assert.strictEqual(rich.stir(500), 0, 'one that does not say is not asked');
+  // and a stirred pool does bring its bubble sooner
+  const bubbleAfter = stirs => {
+    const tide = new Session(sim.newState(0), () => 0.5);
+    tide.state.tideT = sim.TIDE_HIGH_FROM;
+    tide.bringBack({drifts: [], visitor: null, driftIn: 20, visitIn: 999});
+    tide.stir(stirs);
+    let seconds = 0;
+    while (tide.drifts.length === 0) {
+      tide.advance(0.5);
+      seconds += 0.5;
+    }
+    return seconds;
+  };
+  assert.strictEqual(bubbleAfter(0), 20);
+  assert.strictEqual(bubbleAfter(4), 12);
+  assert.strictEqual(bubbleAfter(500), 1);
+}
+
 // the saves kept behind the one in play
 {
   const hour = 3600 * 1000;
@@ -326,6 +584,10 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(half.includes('+5 &lt;b>'), 'the figure, safely written');
   assert.ok(half.includes('class="o"'), 'each happens once');
   assert.ok(half.includes('--d:-0.5s'), 'and is half a second in');
+  assert.ok(
+    effectsPicture(marks, {...frame, time: 10.37}).includes('--d:-0.37s'),
+    'to the hundredth: two pictures of one pool have to agree',
+  );
   assert.ok(half.includes('<circle'), 'the ring is still there');
   const later = effectsPicture(marks, {
     ...frame,

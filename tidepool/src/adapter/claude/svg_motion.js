@@ -46,10 +46,11 @@ function whole(value) {
 
 /**
  * @param {number} value Seconds.
- * @return {string} A CSS time, to a tenth of a second: fine for a start.
+ * @return {string} A CSS time, to a hundredth of a second: two pictures of
+ *     one pool, one taking over from the other, have to agree to the eye.
  */
 function seconds(value) {
-  return (Math.round(value * 10) / 10 || 0) + 's';
+  return (Math.round(value * 100) / 100 || 0) + 's';
 }
 
 /**

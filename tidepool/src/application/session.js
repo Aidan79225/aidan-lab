@@ -30,16 +30,51 @@ const MOST_BOUGHT_AT_ONCE = 500;
 const CHECK_EVERY = 0.2;
 
 /**
+ * Work done beside the pool stirs the water: each stir brings the next
+ * bubble and the next visitor this many seconds nearer, never nearer than
+ * the floor. A bubble still has to be caught and a visitor greeted.
+ */
+const STIR_SECONDS = 2;
+const STIR_FLOOR = 1;
+/**
+ * How many stirs the water takes at once, and how long it rests for each
+ * one after. Work that goes on so brings 20 seconds in 60: a visitor, due
+ * every 50 to 100 seconds, then comes about a quarter sooner, much as one
+ * level of the `guests` upgrade does; a burst of hundreds counts as ten,
+ * 20 seconds more, once.
+ */
+const STIRS_AT_ONCE = 10;
+const STIR_REST = 6;
+
+/**
  * Something that happened while time passed, for whoever shows the game.
  * @typedef {{type: string, id?: string, drift?: !Object<string, *>, amount?: number,
  *     achievement?: {kind: string, n: number}}} SessionEvent
  */
 
 /**
- * Whoever is passing through a pool, and when the next are due.
+ * Whoever is passing through a pool, when the next are due, and how many
+ * stirs the water still takes.
  * @typedef {{visitor: ?Object<string, *>, drifts: !Array<!Object>,
- *     driftIn: number, visitIn: number}} Passers
+ *     driftIn: number, visitIn: number, stirsLeft: (number|undefined)}}
+ *     Passers
  */
+
+/**
+ * What a stretch with nobody at the pool came to: what was gathered, over
+ * how many minutes the rules paid for, of how many spent away.
+ * @typedef {{gained: number, minutes: number, awayMinutes: number}} TimeAway
+ */
+
+/**
+ * @param {number} wait Seconds until something is due.
+ * @param {number} seconds How much sooner a stir would have it.
+ * @return {number} The wait after the stir: never under the floor, unless
+ *     it already was.
+ */
+function stirred(wait, seconds) {
+  return Math.min(wait, Math.max(STIR_FLOOR, wait - seconds));
+}
 
 /** One sitting at the pool. */
 export class Session {
@@ -60,6 +95,8 @@ export class Session {
     this.driftIn_ = FIRST_DRIFT_AFTER;
     /** @private */
     this.visitIn_ = FIRST_VISIT_AFTER;
+    /** @private */
+    this.stirsLeft_ = STIRS_AT_ONCE;
     /** @private */
     this.checkIn_ = 0;
     this.settle_();
@@ -83,6 +120,8 @@ export class Session {
   advance(dt, {encounters = true} = {}) {
     const events = [];
     sim.tick(this.state, dt);
+    const rested = this.stirsLeft_ + dt / STIR_REST;
+    this.stirsLeft_ = Math.min(STIRS_AT_ONCE, rested);
     this.advanceDrifts_(dt, events);
     if (encounters) {
       this.advanceVisitor_(dt, events);
@@ -244,6 +283,28 @@ export class Session {
   }
 
   /**
+   * Stirs the water, so the next bubble and the next visitor come sooner.
+   * Only whole stirs count, and only as many as the water still takes: it
+   * takes a few at once and one more for every few seconds of rest.
+   * @param {number} amount How many stirs.
+   * @return {number} How many counted.
+   */
+  stir(amount) {
+    const counted = Math.floor(Math.min(amount, this.stirsLeft_));
+    if (!(counted > 0)) {
+      return 0;
+    }
+    this.stirsLeft_ -= counted;
+    const seconds = counted * STIR_SECONDS;
+    this.driftIn_ = stirred(this.driftIn_, seconds);
+    if (!this.visitor) {
+      // with somebody here, the next is only counted from their leaving
+      this.visitIn_ = stirred(this.visitIn_, seconds);
+    }
+    return counted;
+  }
+
+  /**
    * What buying in the given mode would get right now.
    * @param {string} id A species.
    * @param {number} mode How many are wanted at once; Infinity for all.
@@ -323,18 +384,27 @@ export class Session {
   /**
    * Pays for time spent away.
    * @param {number} seconds
-   * @return {{gained: number, minutes: number}} What was gathered, over how
-   *     many paid minutes; nothing for a short absence, which simply passes.
+   * @return {!TimeAway} What was gathered, over how many paid minutes of
+   *     how many away; nothing for a short absence, which simply passes.
    */
   welcomeBack(seconds) {
     const state = this.state;
+    // still water is rested water
+    this.stirsLeft_ = Math.min(
+      STIRS_AT_ONCE,
+      this.stirsLeft_ + Math.max(0, seconds) / STIR_REST,
+    );
     const gained = sim.offline(state, seconds);
     if (gained <= 0) {
       sim.tick(state, Math.max(0, Math.min(seconds, 60)));
-      return {gained: 0, minutes: 0};
+      return {gained: 0, minutes: 0, awayMinutes: 0};
     }
     const paid = sim.OFFLINE_CAP * (1 + sim.upLevel(state, 'offline'));
-    return {gained, minutes: Math.floor(Math.min(seconds, paid) / 60)};
+    return {
+      gained,
+      minutes: Math.floor(Math.min(seconds, paid) / 60),
+      awayMinutes: Math.floor(seconds / 60),
+    };
   }
 
   /**
@@ -386,6 +456,7 @@ export class Session {
       drifts: this.drifts.map(drift => ({...drift})),
       driftIn: this.driftIn_,
       visitIn: this.visitIn_,
+      stirsLeft: this.stirsLeft_,
     };
   }
 
@@ -402,6 +473,10 @@ export class Session {
     }
     if (Number.isFinite(passers.visitIn)) {
       this.visitIn_ = passers.visitIn;
+    }
+    if (Number.isFinite(passers.stirsLeft)) {
+      const left = Math.max(0, passers.stirsLeft);
+      this.stirsLeft_ = Math.min(STIRS_AT_ONCE, left);
     }
   }
 

@@ -269,6 +269,8 @@ const unlocked = (st, id) => {
   );
 };
 const habOpen = (st, hab) => hab === 'tide' || !!(st.habs && st.habs[hab]);
+// a shore is seen once the player has stood on it: where they are now, or one set aside
+const habSeen = (st, hab) => habOf(st) === hab || !!(st.away && st.away[hab]);
 const pearlMax = st =>
   1200 +
   800 * HABITATS.filter(h => h.id !== 'tide' && habOpen(st, h.id)).length;
@@ -355,15 +357,18 @@ function earn(st, amount) {
   st.allTime = (st.allTime || 0) + amount;
 }
 
+// A pool of two kinds or more with every mouth fed comes into bloom, and
+// stays in it only while that is so.
+const blooms = r => r.kinds >= 2 && r.harmony >= 0.999;
+
 function tick(st, dt) {
   const r = rates(st);
   earn(st, r.total * dt);
   // a pool where every mouth is fed slowly comes into bloom; hunger undoes it faster
   const was = st.bloom || 0;
-  st.bloom =
-    r.kinds >= 2 && r.harmony >= 0.999
-      ? Math.min(1, was + dt / BLOOM_FILL)
-      : Math.max(0, was - dt / BLOOM_DRAIN);
+  st.bloom = blooms(r)
+    ? Math.min(1, was + dt / BLOOM_FILL)
+    : Math.max(0, was - dt / BLOOM_DRAIN);
   if (was < 1 && st.bloom >= 1) {
     st.blooms = (st.blooms || 0) + 1;
   }
@@ -547,6 +552,12 @@ const pearlsOnReset = st =>
         ),
       )
     : 0;
+// Whether a spring tide now would bring all the pearls one can ever bring
+// as things stand: waiting longer would add nothing.
+const isShellFull = st => {
+  const gain = pearlsOnReset(st);
+  return gain >= 1 && gain >= Math.min(pearlCap(st), pearlMax(st) - st.pearls);
+};
 function springTide(st) {
   const gain = pearlsOnReset(st);
   if (gain < 1) {
@@ -693,9 +704,12 @@ export {
   pearlsOnReset,
   pearlCap,
   pearlMax,
+  isShellFull,
+  blooms,
   HABITATS,
   habOf,
   habOpen,
+  habSeen,
   openHabitats,
   speciesOf,
   phase,
