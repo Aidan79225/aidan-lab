@@ -6,6 +6,7 @@
   "scripts": {
     "start": "python3 -m http.server 8765",
     "test": "node test/sim.test.js && node test/session.test.js",
+    "pacing": "node tools/pacing.js",
     "lint": "eslint . && prettier --check .",
     "format": "eslint --fix . ; prettier --write ."
   },
