@@ -21,6 +21,10 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
   let interrupt: (() => void) | undefined;
   // and the saves kept behind it
   let backups: any[] = [];
+  // the store, held by another session for this many writes
+  let busyFor = 0;
+  // where each line the mod logged went
+  const logged: string[] = [];
   on('store.get', (_, e) => {
     if (e.key === 'backups') {
       return {value: backups, version: backups.length};
@@ -34,6 +38,10 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
     }
     interrupt?.();
     interrupt = undefined;
+    if (busyFor > 0) {
+      busyFor--;
+      throw new Error('Lock file is already being held');
+    }
     const isSet = e.ifVersion === undefined || e.ifVersion === version;
     if (isSet) {
       saved = JSON.parse(JSON.stringify(e.value));
@@ -46,7 +54,10 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
   on('ui.open', () => ({value: {isPlaced: true}}));
   on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
   on('ui.toast', () => ({value: undefined}));
-  on('ui.log', () => ({value: undefined}));
+  on('ui.log', (_, e) => {
+    logged.push(e.to);
+    return {value: undefined};
+  });
   on('session.start', (_, e) => ({cwd: e.cwd}));
   // what Claude does: a tool that ran, and a turn that ended
   on('classic.PostToolUse', () => ({}));
@@ -205,6 +216,16 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
   await clock.advance(1100);
   expect(saved.by).not.toBe('another');
   expect(saved.passing.driftIn).toBe(28);
+  // a store another session holds refuses a save: the next tick saves it,
+  // and the person is told nothing of it
+  await toolRan({...ran, tool_use_id: 'held'});
+  busyFor = 1;
+  const before = version;
+  await clock.advance(1100);
+  expect(busyFor).toBe(0);
+  expect(version).toBe(before);
+  expect(logged.length).toBeGreaterThan(0);
+  expect(logged.every(to => to === 'debug')).toBe(true);
   // the small seat has room for the next step too
   const glance = await $.ui.mount({
     ...PANE,

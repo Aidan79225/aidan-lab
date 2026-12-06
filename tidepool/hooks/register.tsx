@@ -50,6 +50,13 @@ function inTurn<T>(turn: () => Promise<T>): Promise<T> {
   return taken;
 }
 
+// A store another session is writing to refuses this one for a moment. The
+// next tick tries again, so it is nothing to tell the person: it goes to the
+// debug log alone.
+function busy($: EngineInterface, error: unknown): void {
+  $.ui.log(String(error), {to: 'debug'});
+}
+
 function tell($: EngineInterface, notices: readonly Notice[]): void {
   for (const notice of notices) {
     $.ui.toast(notice.text);
@@ -87,10 +94,10 @@ async function start($: EngineInterface): Promise<Game> {
     tell($, await playing.load(now));
   } catch (error) {
     // a store too busy to be read: the first tick takes the pool up instead
-    $.ui.log(String(error));
+    busy($, error);
   }
   tell($, playing.claimDaily(new Date(now)));
-  await playing.save(now).catch(error => $.ui.log(String(error)));
+  await playing.save(now).catch(error => busy($, error));
   tell($, playing.takeReturn());
   // a tick waits its turn; while one is still waiting, the next is left out
   let isWaiting = false;
@@ -100,7 +107,7 @@ async function start($: EngineInterface): Promise<Game> {
     }
     isWaiting = true;
     void inTurn(() => pass($, playing))
-      .catch(error => $.ui.log(String(error)))
+      .catch(error => busy($, error))
       .finally(() => {
         isWaiting = false;
       });
@@ -211,7 +218,7 @@ export const register: Register = on => {
       const playing = game;
       void inTurn(() =>
         playing.play(() => playing.session.tap(), Date.now()),
-      ).catch(error => $.ui.log(String(error)));
+      ).catch(error => busy($, error));
     }
 
     return next(e);
