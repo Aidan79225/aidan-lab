@@ -22,7 +22,7 @@ import {Session} from '../src/application/session.js';
 import * as sim from '../src/domain/sim.js';
 import {presentDecor, presentPearls} from '../src/presenter/book.js';
 import {presentHud} from '../src/presenter/hud.js';
-import {presentNextStep} from '../src/presenter/next_step.js';
+import {presentNextStep, spendings} from '../src/presenter/next_step.js';
 import {TEXT} from '../src/presenter/text.js';
 import {presentTimeAway} from '../src/presenter/time_away.js';
 import {makeTranslator} from '../src/presenter/translator.js';
@@ -105,7 +105,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
 {
   const session = fresh();
   let hud = presentHud(session, t, 1);
-  assert.strictEqual(hud.hint, t('hintFirst'));
+  assert.strictEqual(hud.hint, t('hintFirst', t('algae')));
   assert.strictEqual(hud.cards[0].name, 'Algae');
   assert.strictEqual(hud.cards[1].isLocked, true);
   session.state.counts.algae = 1;
@@ -189,10 +189,10 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.strictEqual(next(session), t('nextGreet', 'Sea turtle'));
   session.greet();
   assert.strictEqual(next(session), t('nextBubble'));
-  // a bubble that collects itself needs nobody
+  // the current only brings in a bubble nobody caught: catching one is still worth telling
   session.state.up.auto = 1;
   session.state.spent = 25;
-  assert.notStrictEqual(next(session), t('nextBubble'));
+  assert.strictEqual(next(session), t('nextBubble'));
   session.state.up.auto = 0;
   session.state.spent = 0;
   session.drifts.length = 0;
@@ -232,25 +232,25 @@ const fresh = () => new Session(sim.newState(0), seeded());
   session.state.level = 3;
   session.state.counts.algae = 100;
   session.state.n = 0;
-  assert.strictEqual(next(session), t('nextExpandWait', '137K', '2m'));
+  assert.strictEqual(next(session), t('nextExpandWait', '1.35K', '1s'));
 
-  // the spring tide, only when the game itself would have it come: a first
-  // one worth three pearls, or a shell that is full
+  // the spring tide, only when the shell is full, the first one too
   session = fresh();
   session.state.counts.algae = 5;
-  session.state.life = sim.PRESTIGE_AT * 4;
-  assert.notStrictEqual(next(session), t('nextSpring', 2));
-  session.state.life = sim.PRESTIGE_AT * 9;
-  assert.strictEqual(next(session), t('nextSpring', 3));
+  session.state.life = sim.lifeFor(19);
+  assert.notStrictEqual(next(session), t('nextSpring', 19));
+  session.state.life = sim.lifeFor(20);
+  assert.strictEqual(next(session), t('nextSpring', 20));
   // a pearl a visitor left, spent since, does not make it any less the first
-  session.state.pearls = 1;
+  sim.visit(session.state, 'seahorse');
   session.state.spent = 1;
-  assert.strictEqual(next(session), t('nextSpring', 3));
+  assert.strictEqual(next(session), t('nextSpring', 20));
   session.state.springs = 1;
-  assert.notStrictEqual(next(session), t('nextSpring', 3));
-  session.state.life = sim.PRESTIGE_AT * 900;
+  assert.notStrictEqual(next(session), t('nextSpring', 20));
+  session.state.life = sim.lifeFor(30);
   assert.strictEqual(next(session), t('nextSpring', 30));
   // near the most pearls there can ever be, the shell is full with fewer
+  session.state.life = sim.lifeFor(sim.pearlMax(session.state));
   session.state.pearls = sim.pearlMax(session.state) - 4;
   session.state.spent = session.state.pearls;
   assert.strictEqual(next(session), t('nextSpring', 4));
@@ -597,6 +597,252 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(!later.includes('<circle') && later.includes('<text'));
   const late = effectsPicture(marks, {...frame, time: 99});
   assert.ok(!late.includes('<text') && !late.includes('<path'));
+}
+
+// tending: the button tends as many times as the buy mode says, the hud
+// shows it once there is a pool, and a full pool at its biggest is told to
+{
+  const session = fresh();
+  assert.ok(!presentHud(session, t, 1).tend.isShown);
+  session.state.counts.algae = 25;
+  session.state.level = sim.MAX_LEVEL;
+  session.state.counts.algae = sim.cap(session.state);
+  session.advance(0.3);
+  const cost = sim.careCost(session.state);
+  session.state.n = cost * 20;
+  const hud = presentHud(session, t, 10);
+  assert.ok(hud.tend.isShown && hud.tend.canTend);
+  // the label tells what a press does in this mode: ten tendings, each dearer than the last
+  const quote = session.quoteTend(10);
+  assert.strictEqual(quote.count, 10);
+  assert.ok(quote.sum > cost * 10);
+  assert.strictEqual(hud.tend.text, t('tend', '×10 ' + sim.fmt(quote.sum), 34));
+  assert.strictEqual(
+    presentHud(session, t, 1).tend.text,
+    t('tend', sim.fmt(cost), 3),
+  );
+  assert.strictEqual(hud.next, t('nextTend', sim.fmt(cost)));
+  const had = session.state.n;
+  assert.strictEqual(session.tend(10), 10);
+  assert.strictEqual(session.state.care, 10);
+  assert.ok(Math.abs(had - session.state.n - quote.sum) < 1e-6 * quote.sum);
+  session.state.n = 0;
+  assert.strictEqual(session.tend(1), 0);
+  assert.ok(presentHud(session, t, 1).next.startsWith('Save to tend'));
+}
+
+// buying several at once stops before one that would leave the pool making less
+{
+  const session = fresh();
+  const state = session.state;
+  state.n = 1e12;
+  state.level = 10;
+  state.counts.algae = 6;
+  state.counts.barnacle = 1;
+  // barnacles eat algae: past two, each more starves the rest
+  const {count} = session.quote('barnacle', Infinity);
+  assert.ok(count >= 1);
+  const counts = {...state.counts, barnacle: state.counts.barnacle + count};
+  const after = sim.rates({...state, counts}).total;
+  const more = {...counts, barnacle: counts.barnacle + 1};
+  assert.ok(sim.rates({...state, counts: more}).total <= after);
+  assert.strictEqual(session.buy('barnacle', Infinity).count, count);
+  // one at a time is still the player's to choose
+  assert.strictEqual(session.buy('barnacle', 1).count, 1);
+}
+
+// a save from the first rules, once: pearls spent on upgrades that now work otherwise come back, the
+// shell it had filled is given, and the shores are tended enough to make what they made before
+{
+  const old = {
+    ...sim.newState(0),
+    pearls: 230,
+    spent: 15,
+    up: {tap: 3, drift: 1},
+    springs: 3,
+    life: 9.4e14,
+  };
+  old.counts.algae = 25;
+  delete old.rules;
+  for (const later of ['care', 'carry', 'gifts', 'peak']) {
+    delete old[later];
+  }
+  const before =
+    (sim.rates({...old, up: {}}).total / (1 + 230 * sim.PEARL_BONUS)) *
+    (1 + 230 * 0.1);
+  const state = restoreState(JSON.parse(JSON.stringify(old)), 0);
+  assert.deepStrictEqual(state.up, {});
+  // the first rules had a shell of 50 ready: it is given beside the pearls the life counts
+  assert.strictEqual(state.pearls, 280);
+  assert.strictEqual(state.gifts, 50);
+  assert.strictEqual(sim.pearlsEarned(state), 230);
+  assert.strictEqual(sim.pearlsFree(state), 280);
+  assert.ok(sim.habOpen(state, 'reef'));
+  assert.ok(state.care > 0);
+  assert.ok(sim.rates(state).total >= before * 0.999);
+  assert.ok(sim.rates(state).total < before * (1 + sim.CARE_STEP));
+  assert.deepStrictEqual(state.refund, {
+    pearls: 15,
+    ups: ['tap', 'drift'],
+    shell: 50,
+    care: state.care,
+    was: 0.1,
+    spent: 0,
+    springs: 3,
+  });
+  assert.strictEqual(state.rules, sim.RULES);
+  const session = new Session(state, seeded());
+  const line = presentNextStep(session, t, 0);
+  assert.ok(line.startsWith(t('nextRules', 2, 10)));
+  assert.ok(
+    line.includes(t('nextRefund', 15, 'Strong fingers and Fat bubbles')),
+  );
+  // and names something other than what it just gave back
+  assert.ok(!line.includes('Strong fingers costs'));
+  const zh = makeTranslator(() => 'zh');
+  assert.ok(!presentNextStep(session, zh, 0).includes('。 '));
+  // bought again and read back, nothing is given twice, a spring tide or not
+  sim.upgrade(state, 'tap');
+  assert.ok(!presentNextStep(session, t, 0).includes('rules have changed'));
+  state.life = sim.lifeFor(sim.pearlsEarned(state) + 1);
+  sim.springTide(state);
+  const again = restoreState(JSON.parse(JSON.stringify(state)), 0);
+  assert.strictEqual(again.up.tap, 1);
+  assert.strictEqual(again.care, state.care);
+  assert.strictEqual(sim.pearlsFree(again), sim.pearlsFree(state));
+  // a pool begun under these rules is never given anything
+  const today = restoreState(
+    JSON.parse(
+      JSON.stringify({...sim.newState(0), up: {tap: 1}, spent: 1, pearls: 5}),
+    ),
+    0,
+  );
+  assert.strictEqual(today.up.tap, 1);
+  assert.strictEqual(today.refund, undefined);
+  assert.strictEqual(today.care, 0);
+  assert.strictEqual(today.pearls, 5);
+  assert.ok(
+    !presentNextStep(new Session(today, seeded()), t, 0).includes(
+      'rules have changed',
+    ),
+  );
+}
+
+/** A save as the first rules kept it, with these fields. */
+function fromFirstRules(fields) {
+  const save = {...sim.newState(0), ...fields};
+  for (const later of ['rules', 'care', 'carry', 'gifts', 'peak']) {
+    delete save[later];
+  }
+  return save;
+}
+
+// what was done when the rules changed is told beside the next step, not in place of it, and only
+// until a pearl is spent or a spring tide ridden: with no pearl free, the tide is still named
+{
+  const old = fromFirstRules({
+    pearls: sim.upCost('room', 0),
+    spent: sim.upCost('room', 0),
+    up: {room: 1},
+    springs: 2,
+  });
+  old.counts.algae = 10;
+  const state = restoreState(old, 0);
+  assert.strictEqual(sim.pearlsFree(state), 0);
+  assert.ok(state.refund && state.refund.care > 0);
+  const session = new Session(state, seeded());
+  state.life = sim.lifeFor(sim.pearlsEarned(state) + 200);
+  assert.ok(sim.isShellFull(state));
+  const line = presentNextStep(session, t, 0);
+  assert.ok(line.startsWith(t('nextRules', 2, 10)));
+  assert.ok(line.endsWith(t('nextSpring', sim.pearlsOnReset(state))));
+  session.springTide();
+  assert.ok(!presentNextStep(session, t, 0).includes('rules have changed'));
+}
+
+// with the reef open the first rules let a pool own 2000 pearls, all of which counted then: the
+// tending given makes up for every one
+{
+  const old = fromFirstRules({pearls: 1500, habs: {reef: true}, springs: 9});
+  old.counts.algae = 10;
+  const before =
+    (sim.rates(old).total / (1 + 1500 * sim.PEARL_BONUS)) * (1 + 1500 * 0.1);
+  const state = restoreState(old, 0);
+  assert.ok(sim.rates(state).total >= before * 0.999);
+  assert.ok(sim.rates(state).total < before * (1 + sim.CARE_STEP));
+}
+
+// reading a save back leaves what was stored as it was, and a shore set aside before some kinds
+// existed is given none of them, so that it goes on working
+{
+  const old = fromFirstRules({
+    hab: 'reef',
+    habs: {reef: true},
+    pearls: 300,
+    up: {tap: 2},
+    spent: sim.upCost('tap', 0) + sim.upCost('tap', 1),
+    away: {
+      tide: {n: 5, life: 0, counts: {algae: 4, barnacle: 1}, level: 0, last: 1},
+    },
+  });
+  const kept = JSON.stringify(old);
+  const state = restoreState(old, 0);
+  assert.strictEqual(JSON.stringify(old), kept);
+  assert.strictEqual(restoreState(old, 0).refund.pearls, state.refund.pearls);
+  assert.ok(state.refund.pearls > 0);
+  assert.strictEqual(state.away.tide.counts.coral, 0);
+  const session = new Session(state, seeded());
+  session.advance(1);
+  assert.ok(Number.isFinite(state.n) && state.n > 0);
+}
+
+// a tap is worth its full share once a second: tapping faster brings no more
+{
+  const session = fresh();
+  session.state.counts.algae = 10;
+  session.advance(1);
+  const full = sim.tapValue(session.state);
+  assert.strictEqual(session.tap(), full);
+  let fast = 0;
+  for (let i = 0; i < 5; i++) {
+    session.advance(0.2);
+    fast += session.tap();
+  }
+  assert.ok(Math.abs(fast - full) / full < 0.01);
+}
+
+// the current brings in only the bubbles nobody caught, as they fade
+{
+  const session = fresh();
+  session.state.counts.algae = 10;
+  session.state.up.auto = 1;
+  const drift = {x: 0.5, p: 0.5, span: 8};
+  session.drifts.push(drift);
+  session.advance(1);
+  assert.ok(session.drifts.includes(drift));
+  session.advance(3);
+  assert.ok(!session.drifts.includes(drift));
+}
+
+// tending is weighed for every shore it makes stronger, and so is the wait
+{
+  const session = fresh();
+  const state = session.state;
+  state.habs = {reef: true};
+  state.counts.algae = 25;
+  sim.switchTo(state, 'reef', 0);
+  state.counts.coral = 1;
+  const rates = sim.rates(state);
+  const tending = spendings(state, rates).find(p => p.isCare);
+  assert.ok(
+    Math.abs(tending.more - sim.everyShore(state) * sim.CARE_STEP) < 1e-9,
+  );
+  assert.ok(sim.everyShore(state) > rates.total);
+  // tending outlives the tide, so it is weighed above what it adds; a kind slower than it is not named
+  assert.ok(tending.payback < tending.price / tending.more);
+  for (const purchase of spendings(state, rates)) {
+    assert.ok(purchase.isCare || purchase.payback <= tending.payback * 1.25);
+  }
 }
 
 console.log('session tests passed');

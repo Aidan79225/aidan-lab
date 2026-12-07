@@ -78,7 +78,7 @@ const st = () => S.newState(0);
 {
   const s = st();
   assert.strictEqual(S.springTide(s), 0);
-  s.life = 4 * S.PRESTIGE_AT;
+  s.life = S.lifeFor(2);
   s.counts.algae = 7;
   s.level = 2;
   assert.strictEqual(S.springTide(s), 2);
@@ -86,7 +86,7 @@ const st = () => S.newState(0);
   assert.strictEqual(s.level, 0);
   assert.strictEqual(s.pearls, 2);
   s.counts.algae = 1;
-  assert.ok(Math.abs(S.rates(s).total - 1.2) < 1e-9);
+  assert.ok(Math.abs(S.rates(s).total - 1.04) < 1e-9);
 }
 
 // offline: nothing under a minute, half rate, capped at four hours, tide averaged out
@@ -152,7 +152,7 @@ const st = () => S.newState(0);
   assert.strictEqual(S.price(s, 'algae'), 10);
   assert.strictEqual(S.price(s, 'barnacle'), 114);
   assert.ok(S.upgrade(s, 'start'));
-  s.life = S.PRESTIGE_AT;
+  s.life = S.lifeFor(s.pearls + 1);
   S.springTide(s);
   assert.strictEqual(s.n, 1000);
   assert.strictEqual(s.up.tap, 2);
@@ -168,7 +168,7 @@ const st = () => S.newState(0);
   assert.deepStrictEqual(got, ['algae_50', 'total_50']);
   assert.strictEqual(S.checkAchievements(s).length, 0);
   assert.ok(Math.abs(S.rates(s).total - base * 1.04) < 1e-6);
-  s.life = S.PRESTIGE_AT;
+  s.life = S.lifeFor(1);
   S.springTide(s);
   S.checkAchievements(s);
   assert.strictEqual(S.achCount(s), 3);
@@ -199,7 +199,7 @@ const st = () => S.newState(0);
   assert.strictEqual(s.blooms, 1);
   assert.strictEqual(S.achValue(s, 'visit'), 3);
   assert.strictEqual(S.achValue(s, 'guests'), 3);
-  s.life = S.PRESTIGE_AT;
+  s.life = S.lifeFor(1);
   S.springTide(s);
   assert.strictEqual(s.visits.turtle, 1);
 }
@@ -208,11 +208,11 @@ const st = () => S.newState(0);
   const s = S.newState(0);
   s.pearls = S.pearlMax(s) - 5;
   s.springs = 50;
-  s.life = 1e30;
+  s.life = 1e60;
   assert.strictEqual(S.pearlsOnReset(s), 5);
   S.springTide(s);
   assert.strictEqual(s.pearls, S.pearlMax(s));
-  s.life = 1e30;
+  s.life = 1e60;
   assert.strictEqual(S.pearlsOnReset(s), 0);
   S.visit(s, 'seahorse');
   assert.strictEqual(s.pearls, S.pearlMax(s));
@@ -230,11 +230,11 @@ const st = () => S.newState(0);
   assert.strictEqual(s.decor.length, S.DECOR_MAX);
   assert.ok(S.undecorate(s, 'carpet'));
   assert.strictEqual(S.decorOwned(s, 'carpet'), 0);
-  s.life = S.PRESTIGE_AT;
+  s.life = S.lifeFor(1);
   S.springTide(s);
   assert.strictEqual(s.decor.length, S.DECOR_MAX - 1);
 }
-// a second shore: opens with pearls, keeps its own pool, and is paid for the time it was left
+// a second shore: opens with pearls, keeps its own pool, shares the nutrients, and keeps working
 {
   const s = S.newState(0);
   s.counts.algae = 20;
@@ -242,39 +242,125 @@ const st = () => S.newState(0);
   s.level = 2;
   s.decor.push({id: 'wood', x: 0.5, y: 0.5, f: 0});
   assert.strictEqual(S.switchTo(s, 'reef', 1000), -1);
-  s.pearls = 300;
+  s.pearls = 250;
   assert.deepStrictEqual(S.openHabitats(s), ['reef']);
   assert.strictEqual(S.pearlMax(s), 2000);
   // open is not yet seen: a shore is seen once the player has stood on it
   assert.ok(S.habSeen(s, 'tide') && !S.habSeen(s, 'reef'));
+  const alone = S.rates(s).total;
   assert.strictEqual(S.switchTo(s, 'reef', 1000), 0);
   assert.ok(S.habSeen(s, 'tide') && S.habSeen(s, 'reef'));
   assert.strictEqual(s.hab, 'reef');
   assert.strictEqual(s.counts.algae, 0);
-  assert.strictEqual(s.n, 10);
+  assert.strictEqual(s.n, 500);
   assert.strictEqual(s.decor.length, 0);
   assert.ok(!S.canBuy(s, 'algae'));
   assert.ok(S.buy(s, 'coral'));
   assert.ok(S.unlocked(s, 'urchin'));
   assert.ok(!S.unlocked(s, 'shrimp'));
+  // the shore set aside keeps working: its output comes here, and a tap counts it
+  assert.strictEqual(S.everyShore(s), alone + S.rates(s).total);
+  const had = s.n;
+  S.tick(s, 1);
+  assert.strictEqual(s.n, had + S.everyShore(s));
+  assert.ok(S.tapValue(s) > alone * 0.1);
+  // and so it does while the game is closed, at the rate time away pays
+  const still = S.offline(s, 100);
+  assert.ok(still >= (alone / S.rates({...s, hab: 'tide'}).tideMult) * 50);
   s.tideT = 10;
   assert.ok(S.isHighTide(s));
   s.tideT = 300;
   assert.ok(!S.isHighTide(s));
-  const back = S.switchTo(s, 'tide', 1000 + 3600e3);
-  assert.ok(back > 0);
+  assert.strictEqual(S.switchTo(s, 'tide', 1000 + 3600e3), 0);
   assert.ok(S.habSeen(s, 'tide') && S.habSeen(s, 'reef'));
   assert.strictEqual(s.counts.algae, 20);
   assert.strictEqual(s.level, 2);
   assert.strictEqual(s.decor.length, 1);
   assert.strictEqual(s.away.reef.counts.coral, 1);
-  s.life = S.PRESTIGE_AT;
+  s.life = S.lifeFor(1);
   S.springTide(s);
   assert.strictEqual(s.away.reef.counts.coral, 1);
   assert.strictEqual(s.hab, 'tide');
   assert.strictEqual(s.shells, 0);
   S.visit(s, 'turtle');
   assert.strictEqual(s.shells, 2);
+}
+// a shore set aside before nutrients were shared still has its own: they come along on crossing
+{
+  const s = S.newState(0);
+  s.habs = {reef: true};
+  s.away = {reef: {...S.newState(0), n: 70, last: 1}};
+  s.n = 30;
+  S.switchTo(s, 'reef', 1000);
+  assert.strictEqual(s.n, 100);
+  // none stay behind, and a game from before sharing finds a number there, not nothing
+  assert.strictEqual(s.away.tide.n, 0);
+  S.switchTo(s, 'tide', 2000);
+  assert.strictEqual(s.n, 100);
+}
+// tending: costs what the shores make at their best, adds to every shore, and outlives a spring tide
+{
+  const s = S.newState(0);
+  assert.ok(!S.canTend(s));
+  s.counts.algae = 10;
+  S.tick(s, 1);
+  const rate = S.rates(s).total;
+  assert.strictEqual(S.careCost(s), Math.ceil(S.CARE_SECONDS * rate));
+  // a step big enough to count as a purchase of its own, within reach in a sitting or two
+  assert.ok(S.CARE_STEP >= 0.03 && S.CARE_SECONDS <= 2 * 3600);
+  s.n = S.careCost(s) - 1;
+  assert.ok(!S.tend(s));
+  s.n = S.careCost(s) * 3;
+  const first = S.careCost(s);
+  assert.ok(S.tend(s));
+  assert.strictEqual(s.care, 1);
+  assert.ok(Math.abs(S.rates(s).total - rate * (1 + S.CARE_STEP)) < 1e-9);
+  // the next one costs for the stronger shore: the price follows the pool
+  assert.ok(Math.abs(S.careCost(s) - first * (1 + S.CARE_STEP)) <= 1);
+  // it does not get cheaper for a smaller pool, nor for a tide ridden
+  s.life = S.lifeFor(1);
+  S.springTide(s);
+  assert.strictEqual(s.care, 1);
+  s.counts.algae = 1;
+  assert.ok(S.careCost(s) > first);
+  assert.ok(Math.abs(S.rates(s).total - 1 * 1.02 * (1 + S.CARE_STEP)) < 1e-9);
+}
+// pearls are counted over all the life the tides have carried off: when a tide is ridden changes nothing
+{
+  const early = S.newState(0);
+  early.life = S.lifeFor(10);
+  assert.strictEqual(S.springTide(early), 10);
+  early.life = S.lifeFor(20) - S.lifeFor(10);
+  assert.strictEqual(S.springTide(early), 10);
+  const late = S.newState(0);
+  late.life = S.lifeFor(20);
+  assert.strictEqual(S.springTide(late), 20);
+  assert.strictEqual(early.pearls, late.pearls);
+  // what the shell cannot hold waits for the next tide
+  const over = S.newState(0);
+  over.life = S.lifeFor(50);
+  assert.strictEqual(S.pearlsWaiting(over), 50);
+  assert.strictEqual(S.springTide(over), 20);
+  assert.strictEqual(over.life, 0);
+  assert.strictEqual(S.pearlsOnReset(over), 30);
+  assert.strictEqual(S.springTide(over), 30);
+  assert.strictEqual(over.pearls, 50);
+  // a single pearl is enough to ride for
+  const one = S.newState(0);
+  one.life = S.lifeFor(1);
+  assert.ok(S.canRide(one) && !S.isShellFull(one));
+}
+// a pearl a seahorse gives is beside the count: it takes nothing from what is waiting
+{
+  const s = S.newState(0);
+  s.counts.algae = 5;
+  s.pearls = 100;
+  s.life = S.lifeFor(115) - S.lifeFor(100);
+  assert.strictEqual(S.pearlsOnReset(s), 15);
+  S.visit(s, 'seahorse');
+  assert.strictEqual(s.pearls, 101);
+  assert.strictEqual(s.gifts, 1);
+  assert.ok(S.pearlsOnReset(s) >= 15);
 }
 // a gift of shells once a day, growing with the days in a row
 {
@@ -293,4 +379,24 @@ const st = () => S.newState(0);
   S.visit(s, 'hermit');
   assert.strictEqual(s.shells, b + 2);
 }
+// tending is priced by the best shore alone: a second shore as good as the first has it come twice as often
+{
+  const s = S.newState(0);
+  s.habs = {reef: true};
+  s.counts.algae = 10;
+  S.tick(s, 1);
+  const one = S.careCost(s);
+  S.switchTo(s, 'reef', 0);
+  s.counts.coral = 10;
+  S.tick(s, 1);
+  assert.ok(S.everyShore(s) > S.rates(s).total * 1.5);
+  assert.ok(Math.abs(S.careCost(s) - one) <= 1);
+  // a stronger reef sets the price instead
+  s.counts.coral = 20;
+  S.tick(s, 1);
+  assert.ok(S.careCost(s) > one * 1.5);
+  // and no kind waits for anything but the kind before it
+  assert.ok(S.SPECIES.every(k => !k.care));
+}
+
 console.log('sim tests passed');

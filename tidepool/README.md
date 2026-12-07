@@ -10,6 +10,38 @@ places from one codebase:
 Both run the same rules, the same game flow, the same words and the same
 drawings. A save copied from one loads in the other.
 
+## How it plays
+
+- **Creatures** make nutrients, and each eats the kind before it: a pool
+  where every mouth is fed blooms. Buying x10 or max stops before a creature
+  that would leave the pool making less than it did.
+- **Taps and bubbles** are a bonus on what the creatures make, never the bulk
+  of it. A tap is worth a little under half a second of what every shore
+  makes, and its full share comes at most once a second: tapping faster
+  shares it out. A glowing bubble is worth two and a half seconds. The
+  Helpful current only brings in a bubble nobody caught, as it fades, for a
+  twentieth of its worth.
+- **Pearls** come with a spring tide, from all the life the tides have ever
+  carried off, so when a tide is ridden changes nothing. Each pearl adds +2%
+  to everything, spent or not. The shell holds 20 new pearls the first time
+  and 10 more after each tide; what it cannot hold waits for the next one.
+  A spring tide carries off the creatures on the shore you stand on; the
+  other shore and the tending stay, and nutrients start afresh. At 250
+  pearls the reef opens: both shores keep working, and time away pays for
+  both.
+- **Tending** makes everything on every shore 3% stronger, for good: it takes
+  no room and the spring tide leaves it be. A tending costs what your best
+  shore made in about an hour at its best. Buying x10 or max tends that many times at once,
+  and the button says so.
+- A save from 0.1.6 or before is brought to these rules once: the pearls spent
+  on Strong fingers and Fat bubbles come back, the pearls a spring tide
+  would have brought then are given, and the shores are tended enough that
+  they make no less than they did. The next-step line tells what was done,
+  beside the next step, until a pearl is spent or a spring tide ridden.
+
+`npm run pacing` plays the game by itself as several kinds of player and says
+how long each stage took (`node tools/pacing.js [days] [seeds] [player]`).
+
 ## Layers
 
 Dependencies point inwards only: nothing in a layer knows the ones below it in

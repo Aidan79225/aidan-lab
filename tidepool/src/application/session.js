@@ -24,10 +24,16 @@ const FIRST_DRIFT_AFTER = 2;
 const FIRST_VISIT_AFTER = 35;
 const DRIFT_SECONDS = 8;
 const DRIFTS_AT_ONCE = 3;
-const DRIFT_RIPE_AT = 0.55;
+/** The current only brings in a bubble nobody caught, as it fades. */
+const DRIFT_FADING_AT = 0.95;
 const CREATURES_BEFORE_VISITS = 5;
 const MOST_BOUGHT_AT_ONCE = 500;
 const CHECK_EVERY = 0.2;
+/**
+ * A tap is worth its full share once in this many seconds: quicker taps
+ * share it between them, so tapping faster brings no more.
+ */
+const TAP_REST = 1;
 
 /**
  * Work done beside the pool stirs the water: each stir brings the next
@@ -99,6 +105,8 @@ export class Session {
     this.stirsLeft_ = STIRS_AT_ONCE;
     /** @private */
     this.checkIn_ = 0;
+    /** @private Seconds since the last tap, as far as TAP_REST. */
+    this.tapRest_ = TAP_REST;
     this.settle_();
   }
 
@@ -120,6 +128,7 @@ export class Session {
   advance(dt, {encounters = true} = {}) {
     const events = [];
     sim.tick(this.state, dt);
+    this.tapRest_ = Math.min(TAP_REST, this.tapRest_ + dt);
     const rested = this.stirsLeft_ + dt / STIR_REST;
     this.stirsLeft_ = Math.min(STIRS_AT_ONCE, rested);
     this.advanceDrifts_(dt, events);
@@ -165,12 +174,12 @@ export class Session {
       drift.p += dt / DRIFT_SECONDS;
     }
     if (sim.upLevel(state, 'auto')) {
-      const ripe = this.drifts.find(drift => drift.p > DRIFT_RIPE_AT);
-      if (ripe) {
+      const fading = this.drifts.filter(drift => drift.p > DRIFT_FADING_AT);
+      for (const drift of fading) {
         events.push({
           type: 'driftCollected',
-          drift: ripe,
-          amount: this.collectDrift(ripe),
+          drift,
+          amount: this.collectDrift(drift, sim.AUTO_SHARE),
         });
       }
     }
@@ -266,20 +275,27 @@ export class Session {
   /**
    * Catches a glowing bubble.
    * @param {!Object<string, *>} drift One of `drifts`.
+   * @param {number=} share What part of its worth is had; all of it unless
+   *     said.
    * @return {number} What it was worth.
    */
-  collectDrift(drift) {
+  collectDrift(drift, share) {
     const at = this.drifts.indexOf(drift);
     if (at < 0) {
       return 0;
     }
     this.drifts.splice(at, 1);
-    return sim.collect(this.state);
+    return sim.collect(this.state, share);
   }
 
-  /** @return {number} What the tap was worth. */
+  /**
+   * Taps the water. Taps closer together than a second share one full tap.
+   * @return {number} What the tap was worth.
+   */
   tap() {
-    return sim.tap(this.state);
+    const share = this.tapRest_ / TAP_REST;
+    this.tapRest_ = 0;
+    return sim.tap(this.state, share);
   }
 
   /**
@@ -305,7 +321,9 @@ export class Session {
   }
 
   /**
-   * What buying in the given mode would get right now.
+   * What buying in the given mode would get right now. Buying several at
+   * once stops before one that would leave the pool making less than it did
+   * with one fewer: a press of x10 or max never undoes itself.
    * @param {string} id A species.
    * @param {number} mode How many are wanted at once; Infinity for all.
    * @return {{count: number, sum: number}} How many, and for how much; with
@@ -315,9 +333,17 @@ export class Session {
     const state = this.state;
     const room = sim.cap(state) - sim.total(state);
     const limit = Math.min(mode, room, MOST_BOUGHT_AT_ONCE);
+    const counts = {...state.counts};
+    let made = sim.rates(state).total;
     let count = 0;
     let sum = 0;
     while (count < limit && sum + sim.price(state, id, count) <= state.n) {
+      counts[id]++;
+      const after = sim.rates({...state, counts}).total;
+      if (count > 0 && after <= made) {
+        break;
+      }
+      made = after;
       sum += sim.price(state, id, count);
       count++;
     }
@@ -352,6 +378,37 @@ export class Session {
     };
   }
 
+  /**
+   * What tending in the given mode would get right now: each tending costs
+   * more than the last.
+   * @param {number} mode How many are wanted at once; Infinity for all.
+   * @return {{count: number, sum: number}} How many, and for how much; with
+   *     none affordable, the price of one.
+   */
+  quoteTend(mode) {
+    const state = this.state;
+    const limit = Math.min(mode, MOST_BOUGHT_AT_ONCE);
+    const trial = {...state, peak: {...state.peak}};
+    let count = 0;
+    while (count < limit && sim.tend(trial)) {
+      count++;
+    }
+    return {count, sum: count ? state.n - trial.n : sim.careCost(state)};
+  }
+
+  /**
+   * Tends the shores, as many times as the mode allows and the pool can pay.
+   * @param {number} mode
+   * @return {number} How many times it was tended.
+   */
+  tend(mode) {
+    const {count} = this.quoteTend(mode);
+    for (let i = 0; i < count; i++) {
+      sim.tend(this.state);
+    }
+    return count;
+  }
+
   /** @return {boolean} Whether the pool grew. */
   expand() {
     return sim.expand(this.state);
@@ -370,8 +427,9 @@ export class Session {
    * Goes to another shore.
    * @param {string} habitat
    * @param {number} now Milliseconds.
-   * @return {number} What that shore gathered alone; -1 when it is closed
-   *     or is where the player already is.
+   * @return {number} 0, a shore set aside having gathered into the shared
+   *     nutrients all along; -1 when it is closed or is where the player
+   *     already is.
    */
   goTo(habitat, now) {
     const gained = sim.switchTo(this.state, habitat, now);

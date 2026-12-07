@@ -334,6 +334,14 @@ function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
           dimColor={!hud.expand.canExpand}
           onPress={host.act(() => game.expand())}
         />
+        {hud.tend.isShown && (
+          <Button
+            key="tend"
+            label={hud.tend.text}
+            dimColor={!hud.tend.canTend}
+            onPress={host.act(() => game.tend())}
+          />
+        )}
         {hud.spring.isReady && (
           <Button
             key="spring"

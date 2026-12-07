@@ -99,7 +99,8 @@ function presentHint(session, t, cards, isFull, gain, isShellFull) {
     .filter(card => card.isHungry)
     .sort((a, b) => a.fed - b.fed)[0];
   if (creatures === 0) {
-    return t('hintFirst');
+    // the first kind of the shore stood on: algae here, coral on the reef
+    return t('hintFirst', t(sim.speciesOf(state)[0].id));
   }
   if (session.canGreet()) {
     return t('hintGuest');
@@ -145,13 +146,24 @@ export function presentHud(session, t, mode) {
   const gain = sim.pearlsOnReset(state);
   const isShellFull = sim.isShellFull(state);
   const pearls = state.pearls;
+  // the button tends as many times as the shop buys at once, and says so
+  const tending = session.quoteTend(mode);
+  const tendings = Math.max(1, tending.count);
   return {
     nutrients: sim.fmt(state.n),
-    rate: '+' + sim.fmt(rates.total) + t('perSec'),
+    // every shore gathers into the same nutrients
+    rate: '+' + sim.fmt(sim.everyShore(state)) + t('perSec'),
     harmony: presentHarmony(state, rates, t),
     cycle: presentCycle(state, rates, t),
     room: {text: t('cap', creatures, room), isFull},
-    pearls: pearls ? t('pearls', pearls, pearls * 10, sim.pearlMax(state)) : '',
+    pearls: pearls
+      ? t(
+          'pearls',
+          pearls,
+          Math.round(pearls * sim.PEARL_BONUS * 100),
+          sim.pearlMax(state),
+        )
+      : '',
     cards,
     expand: {
       text:
@@ -159,6 +171,20 @@ export function presentHud(session, t, mode) {
           ? t('expandMax')
           : t('expand', sim.fmt(sim.expandCost(state.level))),
       canExpand: sim.canExpand(state),
+    },
+    tend: {
+      isShown: creatures > 0,
+      text: t(
+        'tend',
+        (tendings > 1 ? '×' + tendings + ' ' : '') + sim.fmt(tending.sum),
+        Math.round((Math.pow(1 + sim.CARE_STEP, tendings) - 1) * 100),
+      ),
+      hint: t(
+        'tendHint',
+        Math.round(sim.CARE_STEP * 100),
+        Math.round(sim.CARE_SECONDS / 60),
+      ),
+      canTend: sim.canTend(state),
     },
     spring: {
       isReady: gain >= 1,

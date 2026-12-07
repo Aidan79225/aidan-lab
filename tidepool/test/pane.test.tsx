@@ -1,5 +1,7 @@
 import {expect, mock, test} from 'claude-code/testing';
 
+import * as sim from '../src/domain/sim.js';
+
 const PANE = {
   plugin: 'little-tide-pool',
   component: 'Pane',
@@ -14,7 +16,7 @@ const PANE = {
   },
 } as const;
 
-test('the game plays in the pane: a tap pays, and algae can be bought', async ($, on) => {
+test('the game plays in the pane: a tap pays, algae can be bought, the shores tended', async ($, on) => {
   // the store, kept here so that the test can save as another session would
   let saved: any;
   let version = 0;
@@ -239,4 +241,35 @@ test('the game plays in the pane: a tap pays, and algae can be bought', async ($
   expect(backups.length).toBe(1);
   expect(backups[0].why).toBe('hour');
   expect(typeof backups[0].save.st.n).toBe('number');
+  // the shores are tended from the pane: once a press on x1, for what the
+  // best shore makes in CARE_SECONDS at its best, and every shore is the
+  // stronger for it
+  const best = 1e6;
+  const cost = Math.ceil(sim.CARE_SECONDS * best);
+  saved.by = 'another';
+  saved.st.last += 1;
+  saved.st.counts.algae = 10;
+  saved.st.n = 1e12;
+  saved.st.peak = {tide: best};
+  saved.st.care = 0;
+  saved.passing = {visitor: null, drifts: [], driftIn: 999, visitIn: 999};
+  version++;
+  await clock.advance(1100);
+  const shop = await $.ui.mount({...PANE, surface: 'desktop'});
+  const tend = await shop.find({key: 'tend'});
+  expect(tend?.text).toBe(`Tend the shores (+3%) — ${sim.fmt(cost)}`);
+  const had: number = saved.st.n;
+  await shop.press({key: 'tend'});
+  expect(saved.st.care).toBe(1);
+  expect(saved.by).not.toBe('another');
+  // what ten algae made in the moment between is all the difference
+  expect(Math.abs(saved.st.n - (had - cost))).toBeLessThan(1000);
+  expect(
+    Math.abs(saved.st.peak.tide / (best * (1 + sim.CARE_STEP)) - 1),
+  ).toBeLessThan(1e-9);
+  // and the next one costs for the stronger shore
+  expect((await shop.find({key: 'tend'}))?.text).toBe(
+    `Tend the shores (+3%) — ${sim.fmt(Math.ceil(sim.CARE_SECONDS * best * (1 + sim.CARE_STEP)))}`,
+  );
+  await shop.unmount();
 });

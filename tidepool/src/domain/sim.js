@@ -9,11 +9,11 @@ const SPECIES = [
   {id: 'anemone', cost: 3.5e5, prod: 6000, eats: 'barnacle', need: 4},
   {id: 'goby', cost: 6e6, prod: 7e4, eats: 'crab', need: 3},
   {id: 'starfish', cost: 1.1e8, prod: 9e5, eats: 'anemone', need: 2},
-  {id: 'octopus', cost: 2.5e9, prod: 1.4e7, eats: 'goby', need: 3},
-  {id: 'lobster', cost: 6e10, prod: 2.4e8, eats: 'starfish', need: 2},
-  {id: 'eel', cost: 1.5e12, prod: 4.5e9, eats: 'octopus', need: 2},
-  {id: 'otter', cost: 4e13, prod: 9e10, eats: 'lobster', need: 3},
-  {id: 'seal', cost: 1.2e15, prod: 2e12, eats: 'eel', need: 2},
+  {id: 'octopus', cost: 1e10, prod: 1.4e7, eats: 'goby', need: 3},
+  {id: 'lobster', cost: 1.2e12, prod: 2.4e8, eats: 'starfish', need: 2},
+  {id: 'eel', cost: 1.5e14, prod: 4.5e9, eats: 'octopus', need: 2},
+  {id: 'otter', cost: 2e16, prod: 9e10, eats: 'lobster', need: 3},
+  {id: 'seal', cost: 5e17, prod: 2e12, eats: 'eel', need: 2},
   // the reef: a second shore with a chain of its own
   {id: 'coral', hab: 'reef', cost: 10, prod: 1, eats: null, need: 0},
   {id: 'urchin', hab: 'reef', cost: 150, prod: 11, eats: 'coral', need: 3},
@@ -29,41 +29,73 @@ const SPECIES = [
     eats: 'urchin',
     need: 3,
   },
-  {id: 'ray', hab: 'reef', cost: 3.5e9, prod: 2e7, eats: 'mantis', need: 2},
-  {id: 'grouper', hab: 'reef', cost: 8e10, prod: 3.4e8, eats: 'lion', need: 2},
-  {id: 'shark', hab: 'reef', cost: 2e12, prod: 6e9, eats: 'ray', need: 2},
+  {id: 'ray', hab: 'reef', cost: 1.4e10, prod: 2e7, eats: 'mantis', need: 2},
+  {
+    id: 'grouper',
+    hab: 'reef',
+    cost: 1.6e12,
+    prod: 3.4e8,
+    eats: 'lion',
+    need: 2,
+  },
+  {id: 'shark', hab: 'reef', cost: 2e15, prod: 2e10, eats: 'ray', need: 2},
   {
     id: 'dolphin',
     hab: 'reef',
-    cost: 5e13,
-    prod: 1.2e11,
+    cost: 2.5e19,
+    prod: 2e12,
     eats: 'grouper',
     need: 3,
   },
-  {id: 'orca', hab: 'reef', cost: 1.5e15, prod: 2.6e12, eats: 'shark', need: 2},
+  {id: 'orca', hab: 'reef', cost: 4e22, prod: 1e14, eats: 'shark', need: 2},
 ];
 for (const s of SPECIES) {
   s.hab = s.hab || 'tide';
 }
-// Each shore keeps its own nutrients, creatures, size and decorations; pearls and the book are shared.
+// Each shore keeps its own creatures, size and decorations; nutrients, pearls and the book are shared.
 // The reef has no tide: it is the sun that feeds it, for the first part of every day.
 const HABITATS = [
   {id: 'tide', pearls: 0},
-  {id: 'reef', pearls: 300},
+  {id: 'reef', pearls: 250},
 ];
 const DAY = 360;
 const SUN_UNTIL = 0.45;
-const RUN = ['n', 'life', 'counts', 'level', 'bloom', 'decor'];
+const RUN = ['life', 'counts', 'level', 'bloom', 'decor'];
 const BY_ID = Object.fromEntries(SPECIES.map(s => [s.id, s]));
 const COST_GROWTH = 1.15;
 const MILESTONES = [10, 25, 50, 100, 200, 300, 400];
 const TIDE_PERIOD = 90;
 const TIDE_HIGH_FROM = 60;
 const TIDE_BONUS = 1.5;
-const MAX_LEVEL = 39; // a thousand places
-const PRESTIGE_AT = 1e7;
+// Room is cheap and plentiful: a pool is held back by what its creatures cost, not by its size, so
+// there is something to buy all the way up.
+const MAX_LEVEL = 299; // seven and a half thousand places
+// Pearls are counted over all the life the tides have ever carried off, whichever tide it was made in:
+// to have earned p pearls takes PRESTIGE_AT * p^PEARL_POWER * e^(p / PEARL_SPAN) of it, so the first
+// pearls come quickly and each later one takes a steady share more than the last.
+// When a spring tide is ridden changes nothing.
+const PRESTIGE_AT = 1.6e8;
+const PEARL_POWER = 4.3;
+const PEARL_SPAN = 50;
+// Tending makes everything on every shore CARE_STEP stronger, for good: the spring tide leaves it be.
+// A tending costs what the best shore made in CARE_SECONDS at its best: a second shore as good as the
+// first has it come twice as often.
+const CARE_STEP = 0.03;
+const CARE_SECONDS = 3700;
+// The rules a pool is kept by; a pool from before there was a mark was kept by the first.
+const RULES = 3;
 const OFFLINE_CAP = 4 * 3600;
 const OFFLINE_RATE = 0.5;
+const PEARL_BONUS = 0.02; // what each pearl adds to all output
+const EXPAND_GROWTH = 1.5;
+// What a press and a bubble are worth beside a second of the pool's own output, and how much of that
+// each level of their upgrade adds. They are a bonus on what the creatures make, never the bulk of it.
+const TAP_SHARE = 0.43;
+const TAP_STEP = 0.3;
+const DRIFT_SECONDS = 2.5;
+const DRIFT_FLAT = 15; // what a bubble is worth to a pool that makes nothing
+const DRIFT_STEP = 0.2;
+const AUTO_SHARE = 0.05; // of a bubble, when the current brings it in by itself
 const BLOOM_FILL = 40;
 const BLOOM_DRAIN = 15;
 const BLOOM_BONUS = 2; // seconds of everyone fed before the pool blooms
@@ -71,8 +103,8 @@ const ACH_BONUS = 0.02;
 
 // What pearls buy. Each level costs base * grow^level.
 const UPGRADES = [
-  {id: 'tap', max: 5, base: 1, grow: 3}, // a tap is worth twice as much
-  {id: 'drift', max: 5, base: 2, grow: 3}, // so is a drifting bubble
+  {id: 'tap', max: 5, base: 1, grow: 3}, // a tap is worth TAP_STEP more
+  {id: 'drift', max: 5, base: 2, grow: 3}, // a drifting bubble DRIFT_STEP more
   {id: 'room', max: 5, base: 2, grow: 2}, // ten more places in the pool
   {id: 'cheap', max: 5, base: 3, grow: 2}, // creatures cost 5% less
   {id: 'tide', max: 4, base: 3, grow: 3}, // high tide is worth a quarter more
@@ -82,15 +114,23 @@ const UPGRADES = [
   {id: 'auto', max: 1, base: 25, grow: 1}, // drifting bubbles collect themselves
   {id: 'guests', max: 3, base: 40, grow: 2}, // visitors come a fifth sooner
   {id: 'bloom', max: 3, base: 50, grow: 2}, // a pool in bloom gives half as much again
-  {id: 'shells', max: 2, base: 80, grow: 3}, // every visitor leaves one more shell
+  {id: 'shells', max: 2, base: 80, grow: 2}, // every visitor leaves one more shell
 ];
+const VISIT_GAIN = 2.4;
 // Visitors pass through on their own. Greeting one pays `gain` glowing bubbles' worth; some bring more.
 const VISITORS = [
-  {id: 'hermit', weight: 30, gain: 3, shells: 1},
-  {id: 'puffer', weight: 25, gain: 4, shells: 1},
-  {id: 'turtle', weight: 20, gain: 6, shells: 2},
-  {id: 'jelly', weight: 20, gain: 2, shells: 2, night: true, bloom: true},
-  {id: 'seahorse', weight: 5, gain: 2, shells: 3, pearl: 1},
+  {id: 'hermit', weight: 30, gain: VISIT_GAIN, shells: 1},
+  {id: 'puffer', weight: 25, gain: VISIT_GAIN * 1.5, shells: 1},
+  {id: 'turtle', weight: 20, gain: VISIT_GAIN * 2, shells: 2},
+  {
+    id: 'jelly',
+    weight: 20,
+    gain: VISIT_GAIN,
+    shells: 2,
+    night: true,
+    bloom: true,
+  },
+  {id: 'seahorse', weight: 0.25, gain: VISIT_GAIN, shells: 3, pearl: 1},
 ];
 // Things to arrange a shore with, paid for in the shells visitors leave. They change nothing but the view;
 // each further copy of one costs its price again on top.
@@ -179,6 +219,7 @@ function newState(now) {
     life: 0,
     counts,
     level: 0,
+    care: 0,
     tideT: 0,
     last: now || 0,
     bloom: 0,
@@ -198,12 +239,18 @@ function newState(now) {
     driftsHit: 0,
     blooms: 0,
     springs: 0,
+    carry: 0,
+    gifts: 0,
+    peak: {},
     allTime: 0,
     visits: {},
     decor: [],
+    rules: RULES,
   };
 }
 const KEPT = [
+  'rules',
+  'refund',
   'pearls',
   'spent',
   'up',
@@ -214,6 +261,9 @@ const KEPT = [
   'driftsHit',
   'blooms',
   'springs',
+  'gifts',
+  'care',
+  'peak',
   'allTime',
   'visits',
   'decor',
@@ -232,7 +282,7 @@ const achCount = st => Object.keys(st.ach || {}).length;
 const total = st => SPECIES.reduce((a, s) => a + st.counts[s.id], 0);
 const capacity = level => 25 * (level + 1);
 const cap = st => capacity(st.level) + 10 * upLevel(st, 'room');
-const expandCost = level => Math.round(400 * Math.pow(7, level));
+const expandCost = level => Math.round(400 * Math.pow(EXPAND_GROWTH, level));
 const cost = (id, owned) =>
   Math.ceil(BY_ID[id].cost * Math.pow(COST_GROWTH, owned));
 // what the next one (or the one `ahead` after it) costs this player
@@ -245,6 +295,9 @@ const milestoneMult = owned =>
 const nextMilestone = owned => MILESTONES.find(m => owned < m) || null;
 const habOf = st => st.hab || 'tide';
 const speciesOf = st => SPECIES.filter(s => s.hab === habOf(st));
+// how many times the shores have been tended, over all tides
+const careLevel = st => st.care || 0;
+const careMult = st => Math.pow(1 + CARE_STEP, careLevel(st));
 // the good part of the cycle: high tide in the pool, sunlight on the reef
 function phase(st) {
   if (habOf(st) === 'reef') {
@@ -294,6 +347,15 @@ const demandOn = (st, id) =>
     0,
   );
 
+// The most the best shore has ever made in a second, the tide left out: a second shore as good as
+// the first makes tending come twice as often. A save from before that was kept has what the shore
+// makes now.
+const peakOf = st =>
+  Math.max(0, ...Object.values(st.peak || {})) ||
+  rates(st).total / rates(st).tideMult;
+// what the next tending costs
+const careCost = st => Math.ceil(CARE_SECONDS * peakOf(st));
+
 // Prey is shared: if barnacles and snails together want more algae than exist, both go partly hungry.
 function rates(st) {
   const demand = {};
@@ -322,7 +384,7 @@ function rates(st) {
   const harmonyMult =
     1 +
     harmony * (0.1 + 0.05 * upLevel(st, 'harmony')) * Math.max(0, kinds - 1);
-  const pearlMult = 1 + Math.min(st.pearls, pearlMax(st)) * 0.1;
+  const pearlMult = 1 + Math.min(st.pearls, pearlMax(st)) * PEARL_BONUS;
   const tideMult = isHighTide(st) ? TIDE_BONUS + 0.25 * upLevel(st, 'tide') : 1;
   const bloomMult =
     st.bloom >= 1 ? BLOOM_BONUS + 0.5 * upLevel(st, 'bloom') : 1;
@@ -347,9 +409,26 @@ function rates(st) {
     tideMult,
     bloomMult,
     achMult,
-    total: sum * harmonyMult * pearlMult * tideMult * bloomMult * achMult,
+    total:
+      sum *
+      harmonyMult *
+      pearlMult *
+      tideMult *
+      bloomMult *
+      achMult *
+      careMult(st),
   };
 }
+
+// A shore set aside keeps working as it was left: the rates of each, by shore.
+const awayRates = st =>
+  Object.keys(st.away || {}).map(hab => ({
+    hab,
+    r: rates({...st, ...st.away[hab], hab}),
+  }));
+// What every shore makes in a second, taken together.
+const everyShore = st =>
+  awayRates(st).reduce((sum, shore) => sum + shore.r.total, rates(st).total);
 
 function earn(st, amount) {
   st.n += amount;
@@ -363,7 +442,15 @@ const blooms = r => r.kinds >= 2 && r.harmony >= 0.999;
 
 function tick(st, dt) {
   const r = rates(st);
-  earn(st, r.total * dt);
+  const shores = [{hab: habOf(st), r}, ...awayRates(st)];
+  earn(st, shores.reduce((sum, shore) => sum + shore.r.total, 0) * dt);
+  st.peak = st.peak || {};
+  for (const shore of shores) {
+    st.peak[shore.hab] = Math.max(
+      st.peak[shore.hab] || 0,
+      shore.r.total / shore.r.tideMult,
+    );
+  }
   // a pool where every mouth is fed slowly comes into bloom; hunger undoes it faster
   const was = st.bloom || 0;
   st.bloom = blooms(r)
@@ -389,6 +476,23 @@ function buy(st, id) {
   st.best[id] = Math.max(st.best[id] || 0, st.counts[id]);
   return true;
 }
+// Tending takes no place in the pool; there has to be a pool to tend.
+function canTend(st) {
+  return total(st) > 0 && st.n >= careCost(st);
+}
+function tend(st) {
+  if (!canTend(st)) {
+    return false;
+  }
+  st.n -= careCost(st);
+  // every shore is the stronger for it at once, and so is its best
+  st.peak = st.peak || {};
+  for (const hab of Object.keys(st.peak)) {
+    st.peak[hab] *= 1 + CARE_STEP;
+  }
+  st.care = careLevel(st) + 1;
+  return true;
+}
 function canExpand(st) {
   return st.level < MAX_LEVEL && st.n >= expandCost(st.level);
 }
@@ -401,18 +505,24 @@ function expand(st) {
   return true;
 }
 
+// The flat part, which is all an empty pool has, doubles with each level as before; the share of the
+// shores' output only grows by a step. A press, a bubble and a visitor are counted on every shore.
 const tapValue = st =>
-  (1 + rates(st).total * 0.05) * Math.pow(2, upLevel(st, 'tap'));
+  Math.pow(2, upLevel(st, 'tap')) +
+  everyShore(st) * TAP_SHARE * (1 + TAP_STEP * upLevel(st, 'tap'));
 const driftValue = st =>
-  (15 + rates(st).total * 20) * Math.pow(2, upLevel(st, 'drift'));
-function tap(st) {
-  const v = tapValue(st);
+  DRIFT_FLAT * Math.pow(2, upLevel(st, 'drift')) +
+  everyShore(st) * DRIFT_SECONDS * (1 + DRIFT_STEP * upLevel(st, 'drift'));
+// `share` is what part of a full tap it is: taps closer together than the session allows share one
+function tap(st, share) {
+  const v = tapValue(st) * (share === undefined ? 1 : share);
   earn(st, v);
   st.taps = (st.taps || 0) + 1;
   return v;
 }
-function collect(st) {
-  const v = driftValue(st);
+// `share` is what part of the bubble is had: one the current carries in by itself is worth less
+function collect(st, share) {
+  const v = driftValue(st) * (share || 1);
   earn(st, v);
   st.driftsHit = (st.driftsHit || 0) + 1;
   return v;
@@ -459,7 +569,10 @@ function visit(st, id) {
   const n = driftValue(st) * v.gain;
   earn(st, n);
   if (v.pearl) {
-    st.pearls = Math.min(pearlMax(st), st.pearls + v.pearl);
+    // a pearl that is given is not one the shores' life has paid for
+    const given = Math.min(pearlMax(st), st.pearls + v.pearl) - st.pearls;
+    st.pearls += given;
+    st.gifts = (st.gifts || 0) + given;
   }
   const shells = v.shells + upLevel(st, 'shells');
   st.shells = (st.shells || 0) + shells;
@@ -541,17 +654,38 @@ function checkAchievements(st) {
 
 // The shell only holds so many new pearls at a time; each spring tide you ride lets it hold ten more.
 const pearlCap = st => 20 + 10 * (st.springs || 0);
+// The life a spring tide here would turn into pearls: what earlier tides carried over, on any shore,
+// and what this shore has made since its last one.
+const lifeWaiting = st => (st.carry || 0) + st.life;
+// The life it takes to have earned so many pearls, from none.
+const lifeFor = pearls =>
+  PRESTIGE_AT * Math.pow(pearls, PEARL_POWER) * Math.exp(pearls / PEARL_SPAN);
+// The pearls the shores' life has paid for; those a visitor gave are beside the count.
+const pearlsEarned = st => st.pearls - (st.gifts || 0);
+// What the life waiting comes to in pearls, were the shell to hold them all.
+function pearlsWaiting(st) {
+  const earned = pearlsEarned(st);
+  const life = lifeFor(earned) + lifeWaiting(st);
+  // the most pearls that much life pays for: lifeFor only ever grows, so halve the span it lies in
+  let low = earned;
+  let high = earned + pearlMax(st) + 1;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (lifeFor(mid) <= life * (1 + 1e-12)) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  return low - earned;
+}
 const pearlsOnReset = st =>
-  st.life >= PRESTIGE_AT
-    ? Math.max(
-        0,
-        Math.min(
-          pearlCap(st),
-          pearlMax(st) - st.pearls,
-          Math.floor(Math.sqrt(st.life / PRESTIGE_AT)),
-        ),
-      )
-    : 0;
+  Math.max(
+    0,
+    Math.min(pearlCap(st), pearlMax(st) - st.pearls, pearlsWaiting(st)),
+  );
+// A tide can be ridden for a single pearl: what it washes away is soon grown again, and the tending stays.
+const canRide = st => pearlsOnReset(st) >= 1;
 // Whether a spring tide now would bring all the pearls one can ever bring
 // as things stand: waiting longer would add nothing.
 const isShellFull = st => {
@@ -568,6 +702,12 @@ function springTide(st) {
     fresh[k] = st[k];
   }
   fresh.pearls = st.pearls + gain;
+  // the life the shell had no room for waits for the next tide
+  const earned = pearlsEarned(st);
+  fresh.carry = Math.max(
+    0,
+    lifeWaiting(st) - (lifeFor(earned + gain) - lifeFor(earned)),
+  );
   fresh.springs = (st.springs || 0) + 1;
   if (upLevel(st, 'start')) {
     fresh.n = 10 * Math.pow(100, upLevel(st, 'start'));
@@ -576,20 +716,22 @@ function springTide(st) {
   return gain;
 }
 
-// Go to another shore. This one is set aside as it is, and the other is paid for the time it was left alone.
+// Go to another shore. This one is set aside as it is and keeps working, and the other is found as it
+// was left; the nutrients come along.
 function switchTo(st, hab, now) {
   if (hab === habOf(st) || !habOpen(st, hab)) {
     return -1;
   }
   st.away = st.away || {};
-  const stash = {last: now};
+  // none of the nutrients stay behind; an older game that still keeps them by shore finds none here, not
+  // a missing number
+  const stash = {last: now, n: 0};
   for (const k of RUN) {
     stash[k] = st[k];
   }
   st.away[habOf(st)] = stash;
   const fresh = newState(now);
   const next = st.away[hab] || {
-    n: fresh.n,
     life: 0,
     counts: fresh.counts,
     level: 0,
@@ -601,11 +743,13 @@ function switchTo(st, hab, now) {
   for (const k of RUN) {
     st[k] = next[k];
   }
+  // a shore set aside before nutrients were shared still has its own: they join the rest
+  st.n += next.n || 0;
   st.hab = hab;
-  return next.last ? offline(st, (now - next.last) / 1000) : 0;
+  return 0;
 }
 
-// Time away pays at a reduced, capped rate with the tide averaged out.
+// Time away pays at a reduced, capped rate with the tide averaged out, on every shore.
 function offline(st, seconds) {
   const t = Math.max(
     0,
@@ -614,8 +758,11 @@ function offline(st, seconds) {
   if (t < 60) {
     return 0;
   }
-  const r = rates(st);
-  const gained = (r.total / r.tideMult) * t * OFFLINE_RATE;
+  const still = [{r: rates(st)}, ...awayRates(st)].reduce(
+    (sum, shore) => sum + shore.r.total / shore.r.tideMult,
+    0,
+  );
+  const gained = still * t * OFFLINE_RATE;
   earn(st, gained);
   return gained;
 }
@@ -640,6 +787,12 @@ const SUFFIX = [
   'Qid',
   'Sxd',
   'Spd',
+  'Ocd',
+  'Nod',
+  'Vg',
+  'Uvg',
+  'Dvg',
+  'Tvg',
 ];
 function fmt(x) {
   if (!isFinite(x)) {
@@ -657,6 +810,7 @@ function fmt(x) {
 }
 
 export {
+  RULES,
   SPECIES,
   BY_ID,
   MILESTONES,
@@ -679,6 +833,22 @@ export {
   ACH_BONUS,
   BLOOM_BONUS,
   OFFLINE_CAP,
+  AUTO_SHARE,
+  PEARL_BONUS,
+  CARE_STEP,
+  CARE_SECONDS,
+  careLevel,
+  careMult,
+  careCost,
+  peakOf,
+  everyShore,
+  canTend,
+  tend,
+  lifeWaiting,
+  lifeFor,
+  pearlsWaiting,
+  pearlsEarned,
+  canRide,
   newState,
   total,
   capacity,

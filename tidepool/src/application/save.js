@@ -6,6 +6,89 @@
 import * as sim from '../domain/sim.js';
 
 /**
+ * Upgrades that do something else under these rules than under the first:
+ * a tap and a bubble were doubled by each level, and are now a share of
+ * what the shores make that each level adds to.
+ */
+const CHANGED_UPGRADES = ['tap', 'drift'];
+
+/**
+ * The first rules, as far as a save from them needs: what a pearl added to
+ * everything, and how pearls were counted.
+ */
+const FIRST = {pearlBonus: 0.1, prestigeAt: 1e7};
+/** The most pearls a pool could own under the first rules: 800 more for each shore beyond the first. */
+const firstPearlMax = state =>
+  1200 + 800 * Object.values(state.habs || {}).filter(Boolean).length;
+/** The pearls a shell held under the first rules, after so many spring tides. */
+const firstShell = springs => 20 + 10 * (springs || 0);
+
+/**
+ * Once, for a save from the first rules, so that nobody has less on the day
+ * the rules change than they had the day before:
+ * - the pearls spent on an upgrade that now does something else are given
+ *   back to be spent again, and the upgrade is taken off;
+ * - the pearls a spring tide would have brought then are given, beside the
+ *   ones the shores' life is counted in, like a seahorse's;
+ * - a pearl adds less than it did, so the shores are tended as many times
+ *   as make up for it: they make at least what they made before.
+ * What was done is kept, for the next step to tell of it.
+ * @param {!Object<string, *>} state
+ */
+function bringToTheseRules(state) {
+  let pearls = 0;
+  const ups = [];
+  for (const id of CHANGED_UPGRADES) {
+    const level = sim.upLevel(state, id);
+    for (let i = 0; i < level; i++) {
+      pearls += sim.upCost(id, i);
+    }
+    if (level > 0) {
+      ups.push(id);
+      delete state.up[id];
+    }
+  }
+  state.spent = Math.max(0, (state.spent || 0) - pearls);
+  // the shores that were open then, before these rules open any more
+  const most = firstPearlMax(state);
+  const had = Math.min(state.pearls, most);
+  const ready =
+    state.life >= FIRST.prestigeAt
+      ? Math.floor(Math.sqrt(state.life / FIRST.prestigeAt))
+      : 0;
+  const shell = Math.max(
+    0,
+    Math.min(firstShell(state.springs), most - had, ready),
+  );
+  if (shell > 0) {
+    state.pearls += shell;
+    state.gifts = (state.gifts || 0) + shell;
+    // the life that filled the shell has been paid for
+    state.life = 0;
+  }
+  sim.openHabitats(state);
+  const before = 1 + had * FIRST.pearlBonus;
+  const now = 1 + Math.min(state.pearls, sim.pearlMax(state)) * sim.PEARL_BONUS;
+  const care = Math.max(
+    0,
+    Math.ceil(Math.log(before / now) / Math.log(1 + sim.CARE_STEP)),
+  );
+  state.care = (state.care || 0) + care;
+  if (pearls > 0 || shell > 0 || care > 0) {
+    // what had been spent once this was done: the next step tells of it until more is
+    state.refund = {
+      pearls,
+      ups,
+      shell,
+      care,
+      was: FIRST.pearlBonus,
+      spent: state.spent,
+      springs: state.springs || 0,
+    };
+  }
+}
+
+/**
  * Brings a stored pool up to date with the rules as they are now.
  * @param {*} stored Whatever came out of storage.
  * @param {number} now Milliseconds.
@@ -15,14 +98,39 @@ export function restoreState(stored, now) {
   if (!stored || typeof stored.n !== 'number') {
     return null;
   }
+  // what is read back is the pool's own from here on, and what was stored stays as it was
+  stored = structuredClone(stored);
   const fresh = sim.newState(now);
   const state = Object.assign(fresh, stored, {
     counts: Object.assign(fresh.counts, stored.counts),
   });
+  // a shore set aside before some kinds existed has none of them, and keeps working all the same
+  for (const [hab, shore] of Object.entries(state.away || {})) {
+    state.away[hab] = Object.assign(
+      {life: 0, level: 0, bloom: 0, decor: []},
+      shore,
+      {
+        counts: Object.assign(sim.newState(now).counts, shore.counts),
+      },
+    );
+  }
   if (state.shells === 0 && !stored.hab) {
     // visitors greeted before shells existed still left theirs
     state.shells = Object.values(state.visits).reduce((a, b) => a + b, 0);
   }
+  // an upgrade that has since got cheaper gives the difference back; none is ever charged more
+  const worth = sim.UPGRADES.reduce((sum, up) => {
+    for (let level = 0; level < sim.upLevel(state, up.id); level++) {
+      sum += sim.upCost(up.id, level);
+    }
+    return sum;
+  }, 0);
+  state.spent = Math.min(state.spent || 0, worth);
+  // a save without the mark of the rules it was kept by is from the first ones, 0.1.6 and before
+  if (!stored.rules) {
+    bringToTheseRules(state);
+  }
+  state.rules = sim.RULES;
   sim.openHabitats(state);
   // saves from before there was a limit
   state.pearls = Math.min(state.pearls, sim.pearlMax(state));

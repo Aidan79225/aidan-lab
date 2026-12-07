@@ -688,6 +688,11 @@ function refresh() {
   const ex = $('btnExpand');
   fill(ex, hud.expand.text);
   ex.className = 'wide' + (hud.expand.canExpand ? ' can' : '');
+  const tn = $('btnTend');
+  tn.hidden = !hud.tend.isShown;
+  fill(tn, hud.tend.text);
+  tn.title = hud.tend.hint;
+  tn.className = 'wide' + (hud.tend.canTend ? ' can' : '');
   const sp = $('btnSpring');
   sp.hidden = !hud.spring.isReady;
   if (hud.spring.isReady) {
@@ -1097,7 +1102,7 @@ function goTo(hab) {
   for (const k of Object.keys(moved)) {
     delete moved[k];
   }
-  const gained = session.goTo(hab, Date.now());
+  session.goTo(hab, Date.now());
   Object.assign(moved, movedAway[hab]);
   delete movedAway[hab];
   for (const sp of S.SPECIES) {
@@ -1112,14 +1117,6 @@ function goTo(hab) {
   resize();
   refresh();
   save();
-  if (gained > 0) {
-    dialog(
-      t('awayTitle'),
-      t('awayBody', S.fmt(gained)),
-      [{label: t('ok'), primary: true}],
-      'back',
-    );
-  }
 }
 
 $('btnExpand').onclick = () => {
@@ -1128,6 +1125,15 @@ $('btnExpand').onclick = () => {
     toast(t('toastExpand'), false);
     burst(24, false);
     shake();
+    refresh();
+    save();
+  } else {
+    beep(160, 0.08, 0.04);
+  }
+};
+$('btnTend').onclick = () => {
+  if (session.tend(mode)) {
+    beep(520, 0.12, 0.05);
     refresh();
     save();
   } else {

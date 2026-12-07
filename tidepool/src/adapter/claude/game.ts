@@ -717,6 +717,10 @@ export class Game {
     }
   }
 
+  tend(): void {
+    this.session.tend(BUY_MODES[this.mode] ?? 1);
+  }
+
   greet(): void {
     const visitor = this.session.visitor;
     const left = this.session.greet();
@@ -803,10 +807,7 @@ export class Game {
   }
 
   goTo(habitat: string, now: number): void {
-    const gained = this.session.goTo(habitat, now);
-    if (gained > 0) {
-      this.word = this.t('awayBody', sim.fmt(gained));
-    }
+    this.session.goTo(habitat, now);
   }
 
   upgrade(id: string): void {
