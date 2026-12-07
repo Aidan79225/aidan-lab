@@ -9,14 +9,19 @@ import {spanText} from './translator.js';
 
 /**
  * @param {function(string, ...*): string} t
- * @param {{gained: number, minutes: number, awayMinutes: number}} back What
- *     the session paid for the time away.
+ * @param {{gained: number, minutes: number, awayMinutes: number,
+ *     ate: (number|undefined)}} back What the session paid for the time
+ *     away, and what the residents ate meanwhile.
  * @return {?{title: string, lines: !Array<string>}} What to tell, a
- *     sentence a line; null when nothing was gathered, which is not told.
+ *     sentence a line; null when nothing was gathered or eaten, which is
+ *     not told.
  */
 export function presentTimeAway(t, back) {
   if (!(back.gained > 0)) {
-    return null;
+    // a pool that made nothing still lost what its residents ate
+    return back.ate > 0
+      ? {title: t('backTitle'), lines: [t('backAte', back.ate)]}
+      : null;
   }
   const gained = sim.fmt(back.gained);
   // the pool gathers for so long and no longer: a longer absence says so
@@ -28,6 +33,7 @@ export function presentTimeAway(t, back) {
       isCapped
         ? t('backGatheredCapped', gained, spanText(t, back.minutes))
         : t('backGathered', gained),
+      ...(back.ate > 0 ? [t('backAte', back.ate)] : []),
     ],
   };
 }

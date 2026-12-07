@@ -3,6 +3,7 @@
  * can be arranged with, and the deeds done.
  */
 
+import * as R from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
 
 /**
@@ -68,5 +69,33 @@ export function presentDeeds(state, t) {
       text: t('ach_' + deed.kind, sim.fmt(deed.n)),
       isDone: !!state.ach[deed.id],
     })),
+  };
+}
+
+/**
+ * @param {!Object<string, *>} state
+ * @param {function(string, ...*): string} t A translator.
+ * @return {{head: string, seen: number, total: number,
+ *     forms: !Array<{id: string, name: string, stageName: string,
+ *     isSeen: boolean, note: string}>}} Every form a resident can take,
+ *     named once one has been seen, and how many have been.
+ */
+export function presentForms(state, t) {
+  const seen = (state.res && state.res.seen) || {};
+  const count = R.FORMS.filter(form => seen[form.id]).length;
+  return {
+    head: t('formsHead', count, R.FORMS.length),
+    seen: count,
+    total: R.FORMS.length,
+    forms: R.FORMS.map(form => {
+      const isSeen = !!seen[form.id];
+      return {
+        id: form.id,
+        name: isSeen ? t('rf_' + form.id) : t('formUnseen'),
+        stageName: t('stage_' + R.STAGES[form.stage]),
+        isSeen,
+        note: isSeen ? t('rd_' + form.id) : '',
+      };
+    }),
   };
 }

@@ -33,6 +33,19 @@ drawings. A save copied from one loads in the other.
   no room and the spring tide leaves it be. A tending costs what your best
   shore made in about an hour at its best. Buying x10 or max tends that many times at once,
   and the button says so.
+- **Residents** are creatures raised one by one. Once a goby has been bought,
+  a Rivetroe is laid in the sand; it hatches and grows through six stages,
+  and how it is raised decides what it becomes: what it eats (shelled
+  creatures or fish), whether it is kept full or lean, how much it is petted
+  and fed by hand, how many bubbles are caught by hand (twice as many while
+  Claude's work stirs the water), how often the shores are tended, and how
+  many spring tides it lives through. Its card always says what it will
+  become if raised the same way. When it is ready, Molt changes its form;
+  an Auto molt switch does it unasked. Residents eat creatures from the pool
+  now and then and sleep when there is nothing to eat. Spring tides leave
+  them and their progress be. Up to three live in the pool at once; each
+  stage adds a little to everything the shores make. The Tide Roe line has
+  sixteen forms and six ends; more lines will come.
 - A save from 0.1.6 or before is brought to these rules once: the pearls spent
   on Strong fingers and Fat bubbles come back, the pearls a spring tide
   would have brought then are given, and the shores are tended enough that

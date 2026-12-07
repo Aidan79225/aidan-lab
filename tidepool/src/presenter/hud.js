@@ -4,6 +4,7 @@
  */
 
 import * as sim from '../domain/sim.js';
+import {presentNest} from './nest.js';
 import {isFirstSpringDue, presentNextStep} from './next_step.js';
 
 const FED = 0.999;
@@ -193,5 +194,6 @@ export function presentHud(session, t, mode) {
     canUpgrade: sim.UPGRADES.some(up => sim.canUpgrade(state, up.id)),
     hint: presentHint(session, t, cards, isFull, gain, isShellFull),
     next: presentNextStep(session, t),
+    nest: presentNest(session, t),
   };
 }

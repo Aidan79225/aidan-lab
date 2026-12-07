@@ -1,5 +1,6 @@
 // Run: node tidepool/test/sim.test.js
 import assert from 'assert';
+import * as R from '../src/domain/residents.js';
 import * as S from '../src/domain/sim.js';
 
 const st = () => S.newState(0);
@@ -397,6 +398,510 @@ const st = () => S.newState(0);
   assert.ok(S.careCost(s) > one * 1.5);
   // and no kind waits for anything but the kind before it
   assert.ok(S.SPECIES.every(k => !k.care));
+}
+
+// ---------- residents ----------
+
+// a pool with a goby once in it, and an egg laid
+const withEgg = () => {
+  const s = st();
+  s.best.goby = 1;
+  R.layEggs(s);
+  return s;
+};
+// one resident brought to a form, ready or not, with this much in its gauge
+const raised = (form, gauge = {}, ready = true) => {
+  const s = withEgg();
+  const r = s.res.list[0];
+  r.form = form;
+  r.growth = ready ? R.need(r) : 0;
+  Object.assign(r.gauge, gauge);
+  return [s, r];
+};
+
+// a new pool has no residents; any spoilt or missing residents load as safe ones
+{
+  assert.deepStrictEqual(st().res, R.newResidents());
+  assert.deepStrictEqual(R.restoreResidents(undefined), R.newResidents());
+  assert.deepStrictEqual(R.restoreResidents('junk'), R.newResidents());
+  assert.deepStrictEqual(R.restoreResidents([1, 2]), R.newResidents());
+  const raw = {
+    t: 'x',
+    top: NaN,
+    laid: 2,
+    auto: 'yes',
+    seen: {rivetroe: true, scutlet: 'no'},
+    list: [
+      {
+        uid: 'r0',
+        form: 'scutlet',
+        name: 'Bo\u0007b\u0000   ',
+        growth: -3,
+        diet: 'coral',
+        portion: 'huge',
+        gauge: {shell: 'many', care: 2},
+        route: 'no',
+        mine: 'kept',
+      },
+      {uid: 'r1', form: 'moonroe', name: 4, anything: [1]},
+      null,
+      {uid: 'r2', form: 'rivetroe', name: 99},
+      {uid: 'r3', form: 'rivetroe'},
+    ],
+  };
+  const kept = JSON.stringify(raw);
+  const res = R.restoreResidents(raw);
+  assert.strictEqual(JSON.stringify(raw), kept, 'what was stored is untouched');
+  assert.strictEqual(res.t, 0);
+  assert.strictEqual(res.top, 1, 'the highest stage of a known resident');
+  assert.strictEqual(res.auto, true);
+  assert.deepStrictEqual(res.seen, {rivetroe: true});
+  assert.strictEqual(res.list.length, R.SLOTS_MAX);
+  const [one, unknown, egg] = res.list;
+  assert.strictEqual(one.name, 'Bob');
+  assert.strictEqual(one.growth, 0);
+  assert.strictEqual(one.diet, 'shell');
+  assert.strictEqual(one.portion, 'full');
+  assert.strictEqual(one.gauge.shell, 0);
+  assert.strictEqual(one.gauge.care, 2);
+  assert.strictEqual(one.gauge.springs, 0);
+  assert.deepStrictEqual(one.route, ['scutlet']);
+  assert.strictEqual(one.mine, 'kept', 'a field this version does not know');
+  assert.strictEqual(egg.name, 0);
+  // a form from a newer version is kept whole, takes a place, and is left be
+  assert.deepStrictEqual(unknown, raw.list[1]);
+  assert.ok(!R.isKnown(unknown));
+  const s = st();
+  s.res = res;
+  s.best.goby = 1;
+  s.counts.barnacle = 5;
+  s.res.auto = false;
+  R.tickResidents(s, 1000);
+  R.markBubble(s);
+  assert.deepStrictEqual(s.res.list[1], raw.list[1]);
+  assert.strictEqual(R.giftMult(s), 1 + R.GIFT[1]);
+  assert.deepStrictEqual(R.layEggs(s), [], 'every place is taken');
+  assert.strictEqual(
+    R.restoreResidents({list: [{form: 'x', name: '  '}]}).list[0].name,
+    '  ',
+  );
+  assert.strictEqual(
+    R.restoreResidents({list: [{form: 'scutlet', name: ' \n '}]}).list[0].name,
+    0,
+  );
+}
+
+// a save that lost its count of eggs laid never lays one with a uid already here
+{
+  const s = st();
+  s.best.goby = 1;
+  s.res = R.restoreResidents({top: 5, list: [{uid: 'r0', form: 'reefwall'}]});
+  assert.ok(s.res.laid >= 1);
+  R.layEggs(s);
+  const uids = s.res.list.map(r => r.uid);
+  assert.strictEqual(new Set(uids).size, uids.length);
+}
+
+// an egg comes once a goby has ever lived here, one to each place, each named by its turn
+{
+  const s = st();
+  assert.deepStrictEqual(R.layEggs(s), []);
+  s.best.goby = 1;
+  assert.deepStrictEqual(R.layEggs(s), ['r0']);
+  assert.deepStrictEqual(R.layEggs(s), [], 'one place, one egg');
+  const r = s.res.list[0];
+  assert.strictEqual(r.name, 0);
+  assert.strictEqual(r.diet, 'shell');
+  assert.strictEqual(r.portion, 'full');
+  assert.ok(s.res.seen.rivetroe);
+  // a full-grown one goes back to the sea, and the next egg is the next one
+  r.form = 'reefwall';
+  assert.ok(!R.release(s, 'r0', 'scutlet'), 'only as it was seen');
+  assert.ok(R.release(s, 'r0', 'reefwall'));
+  assert.ok(!R.release(s, 'r0', 'reefwall'), 'and only once');
+  assert.strictEqual(s.res.released, 1);
+  assert.ok(s.res.seen.rivetroe, 'the book remembers');
+  assert.deepStrictEqual(R.layEggs(s), ['r1']);
+  assert.strictEqual(s.res.list[0].name, 1);
+  // only a full-grown one goes
+  assert.ok(!R.release(s, 'r1', 'rivetroe'));
+}
+
+// an egg warms with time and with a pet, at most once a minute; it waits for a hand to hatch
+{
+  const s = withEgg();
+  const r = s.res.list[0];
+  assert.deepStrictEqual(R.tickResidents(s, 100), []);
+  assert.strictEqual(r.growth, 100);
+  assert.ok(R.pet(s, 'r0'));
+  assert.strictEqual(r.growth, 100 + R.PET_WARMTH);
+  assert.ok(!R.pet(s, 'r0'), 'a hand rests a moment first');
+  R.tickResidents(s, R.PET_REST);
+  assert.ok(R.pet(s, 'r0'));
+  const until = R.HATCH_SECONDS - r.growth;
+  const events = R.tickResidents(s, until + 50);
+  assert.deepStrictEqual(events, [{type: 'residentReady', uid: 'r0'}]);
+  assert.deepStrictEqual(R.tickResidents(s, 500), [], 'told once');
+  assert.strictEqual(r.form, 'rivetroe', 'not hatched without a hand');
+  assert.strictEqual(R.heading(s, r).to, 'scutlet');
+  assert.deepStrictEqual(R.molt(s, 'r0', 'rivetroe'), {
+    uid: 'r0',
+    from: 'rivetroe',
+    to: 'scutlet',
+  });
+  assert.strictEqual(r.mealIn, R.MEAL_SECONDS[1]);
+  // with the switch on, it hatches by itself the moment it is ready
+  const auto = withEgg();
+  R.setAutoMolt(auto, true);
+  const done = R.tickResidents(auto, R.HATCH_SECONDS);
+  assert.deepStrictEqual(done, [
+    {
+      type: 'residentMolted',
+      uid: 'r0',
+      from: 'rivetroe',
+      to: 'scutlet',
+      isAuto: true,
+    },
+  ]);
+  assert.strictEqual(auto.res.list[0].form, 'scutlet');
+}
+
+// meals: the most plentiful of its kind here, the cheaper of a tie, taken from the pool for good
+{
+  const [s, r] = raised('scutlet', {}, false);
+  s.counts.barnacle = 3;
+  s.counts.snail = 3;
+  s.counts.crab = 2;
+  s.counts.goby = 9;
+  assert.strictEqual(R.foodFor(s, 'shell'), 'barnacle');
+  assert.strictEqual(R.foodFor(s, 'fish'), 'goby');
+  r.mealIn = 1;
+  const events = R.tickResidents(s, 1);
+  assert.deepStrictEqual(events, [
+    {type: 'residentAte', uid: 'r0', id: 'barnacle', n: 1},
+  ]);
+  assert.strictEqual(s.counts.barnacle, 2);
+  assert.strictEqual(r.growth, 1);
+  assert.strictEqual(r.gauge.shell, 1);
+  assert.strictEqual(r.gauge.full, 1);
+  assert.strictEqual(r.mealIn, R.MEAL_SECONDS[1]);
+  // the next is now the snail, of which there are most
+  R.tickResidents(s, R.MEAL_SECONDS[1]);
+  assert.strictEqual(s.counts.snail, 2);
+  // kept lean, it eats half as often
+  R.setPortion(s, 'r0', 'lean');
+  const before = r.growth;
+  R.tickResidents(s, R.MEAL_SECONDS[1] * 4);
+  assert.strictEqual(r.growth - before, 2);
+  assert.strictEqual(r.gauge.lean, 2);
+  assert.strictEqual(R.mealSeconds(r), R.MEAL_SECONDS[1] * R.LEAN_EVERY);
+  // with nothing of its kind here it sleeps, and its clock stands still
+  s.counts.barnacle = s.counts.snail = s.counts.crab = 0;
+  assert.ok(R.isAsleep(s, r));
+  const waiting = r.mealIn;
+  R.tickResidents(s, 1000);
+  assert.strictEqual(r.mealIn, waiting);
+  // set to fish instead, it wakes and eats
+  assert.ok(R.setDiet(s, 'r0', 'fish'));
+  assert.ok(!R.setDiet(s, 'r0', 'coral'));
+  assert.ok(!R.isAsleep(s, r));
+  R.tickResidents(s, 10000);
+  assert.ok(R.isReady(r));
+  assert.strictEqual(r.growth, R.need(r), 'no more than it needs');
+  // ready, it eats no more
+  const gobies = s.counts.goby;
+  R.tickResidents(s, 10000);
+  assert.strictEqual(s.counts.goby, gobies);
+  assert.ok(!R.isAsleep(s, r));
+  // an egg and the last stage never eat
+  const [last] = raised('deeplight', {}, false);
+  last.counts.goby = 5;
+  R.tickResidents(last, 10000);
+  assert.strictEqual(last.counts.goby, 5);
+  const egg = withEgg();
+  egg.counts.barnacle = 5;
+  R.tickResidents(egg, 10000);
+  assert.strictEqual(egg.counts.barnacle, 5);
+  assert.ok(!R.isAsleep(egg, egg.res.list[0]));
+}
+
+// feeding one by hand: a creature of its kind, a care, and a rest before the next
+{
+  const [s, r] = raised('pincerpage', {}, false);
+  assert.strictEqual(R.feedOne(s, 'r0'), null, 'nothing here it eats');
+  s.counts.crab = 2;
+  assert.strictEqual(R.feedOne(s, 'r0'), 'crab');
+  assert.strictEqual(s.counts.crab, 1);
+  assert.deepStrictEqual([r.growth, r.gauge.shell, r.gauge.care], [1, 1, 1]);
+  assert.strictEqual(R.feedOne(s, 'r0'), null);
+  // (its own meals meanwhile eat from the pool as well)
+  s.counts.crab = 10;
+  R.tickResidents(s, R.FEED_REST);
+  assert.strictEqual(R.feedOne(s, 'r0'), 'crab');
+  assert.strictEqual(R.feedOne(withEgg(), 'r0'), null, 'not an egg');
+  // a spoilt count of a part of one goes to nothing, not below
+  const [f] = raised('pincerpage', {}, false);
+  f.counts.crab = 0.5;
+  assert.strictEqual(R.feedOne(f, 'r0'), 'crab');
+  assert.strictEqual(f.counts.crab, 0);
+  assert.ok(R.pet(s, 'r0'));
+  assert.strictEqual(r.gauge.care, 3);
+}
+
+// every fork and every outcome: one measure each, a mark reached goes up, a tie goes by what is set
+{
+  const to = (form, gauge, set = {}) => {
+    const [s, r] = raised(form, gauge);
+    Object.assign(r, set);
+    const will = R.heading(s, r).to;
+    assert.strictEqual(
+      R.molt(s, 'r0', form).to,
+      will,
+      'it becomes what the card said',
+    );
+    return will;
+  };
+  assert.strictEqual(to('scutlet', {shell: 4, fish: 2}), 'pincerpage');
+  assert.strictEqual(to('scutlet', {shell: 1, fish: 2}), 'finling');
+  assert.strictEqual(
+    to('scutlet', {shell: 3, fish: 3}, {diet: 'fish'}),
+    'finling',
+  );
+  assert.strictEqual(
+    to('scutlet', {shell: 3, fish: 3}, {diet: 'shell'}),
+    'pincerpage',
+  );
+  assert.strictEqual(to('pincerpage', {care: R.CARE_MARK}), 'bulwark');
+  assert.strictEqual(to('pincerpage', {care: R.CARE_MARK - 1}), 'lanceprawn');
+  assert.strictEqual(to('finling', {full: 3, lean: 4}), 'lanceprawn');
+  assert.strictEqual(to('finling', {full: 4, lean: 3}), 'bladefin');
+  assert.strictEqual(
+    to('finling', {full: 2, lean: 2}, {portion: 'lean'}),
+    'lanceprawn',
+  );
+  assert.strictEqual(
+    to('finling', {full: 2, lean: 2}, {portion: 'full'}),
+    'bladefin',
+  );
+  assert.strictEqual(to('castellan', {tends: R.TEND_MARK}), 'reefwall');
+  assert.strictEqual(to('castellan', {tends: R.TEND_MARK - 1}), 'barbican');
+  assert.strictEqual(to('halberd', {bubbles: R.BUBBLE_MARK}), 'stormfist');
+  assert.strictEqual(to('halberd', {bubbles: R.BUBBLE_MARK - 1}), 'thornlance');
+  assert.strictEqual(to('sabre', {springs: R.SPRING_MARK}), 'tidecleaver');
+  assert.strictEqual(to('sabre', {springs: 0}), 'deeplight');
+  // where there is no fork, it only grows
+  assert.strictEqual(to('bulwark', {care: 99}), 'castellan');
+  assert.strictEqual(to('lanceprawn', {}), 'halberd');
+  assert.strictEqual(to('bladefin', {}), 'sabre');
+  const [s, r] = raised('bulwark');
+  assert.ok(R.heading(s, r).isFixed);
+  const [, last] = raised('stormfist');
+  assert.strictEqual(R.heading(s, last).to, null);
+  assert.ok(!R.isReady(last), 'the last stage never molts');
+}
+
+// a molt clears the gauge and remembers the road; a wrong form, an unready one or a stranger is refused
+{
+  const [s, r] = raised('pincerpage', {care: 9, bubbles: 3});
+  assert.strictEqual(R.molt(s, 'r0', 'scutlet'), null);
+  assert.strictEqual(R.molt(s, 'r9', 'pincerpage'), null);
+  assert.ok(R.molt(s, 'r0', 'pincerpage'));
+  assert.strictEqual(R.molt(s, 'r0', 'pincerpage'), null, 'done once');
+  assert.strictEqual(r.form, 'bulwark');
+  assert.strictEqual(r.growth, 0);
+  assert.ok(Object.values(r.gauge).every(v => v === 0));
+  assert.deepStrictEqual(r.route, ['rivetroe', 'bulwark']);
+  assert.ok(s.res.seen.bulwark);
+  assert.strictEqual(s.res.top, 3);
+  assert.strictEqual(R.molt(s, 'r0', 'bulwark'), null, 'not ready');
+}
+
+// places: a second at the first Crest, a third at the first Deepcrown, and they stay
+{
+  const s = withEgg();
+  assert.strictEqual(R.slots(s), 1);
+  s.res.top = 3;
+  assert.strictEqual(R.slots(s), 2);
+  assert.deepStrictEqual(R.layEggs(s), ['r1']);
+  s.res.top = 5;
+  assert.strictEqual(R.slots(s), 3);
+  s.res.list[0].form = 'barbican';
+  R.release(s, 'r0', 'barbican');
+  assert.strictEqual(R.slots(s), 3, 'returning one to the sea closes nothing');
+  assert.deepStrictEqual(R.layEggs(s), ['r2', 'r3']);
+  assert.deepStrictEqual(
+    s.res.list.map(r => r.name),
+    [1, 2, 3],
+  );
+}
+
+// bubbles by hand count, twice while the water is stirred; stirring twice is still stirred once
+{
+  const [s, r] = raised('halberd', {}, false);
+  R.markBubble(s);
+  assert.strictEqual(r.gauge.bubbles, 1);
+  R.stirWater(s);
+  R.tickResidents(s, 10);
+  R.stirWater(s);
+  assert.strictEqual(s.res.stirLeft, R.STIR_WINDOW);
+  assert.ok(R.isStirred(s));
+  R.markBubble(s);
+  assert.strictEqual(r.gauge.bubbles, 1 + R.STIRRED_BUBBLE);
+  R.tickResidents(s, R.STIR_WINDOW);
+  assert.ok(!R.isStirred(s));
+  assert.strictEqual(s.res.stirLeft, 0);
+  // an egg is not counted
+  const egg = withEgg();
+  R.markBubble(egg);
+  assert.strictEqual(egg.res.list[0].gauge.bubbles, 0);
+}
+
+// tending and spring tides count; a spring tide leaves the residents be and takes only the creatures
+{
+  const [s, r] = raised('sabre', {}, false);
+  R.markTends(s, 10);
+  assert.strictEqual(r.gauge.tends, 10);
+  s.counts.goby = 7;
+  r.growth = 5;
+  r.diet = 'fish';
+  r.portion = 'lean';
+  r.name = 'Sabre';
+  s.life = S.lifeFor(30);
+  s.res.auto = true;
+  const kept = JSON.stringify(s.res);
+  assert.ok(S.springTide(s) > 0);
+  assert.strictEqual(JSON.stringify(s.res), kept);
+  assert.strictEqual(s.counts.goby, 0);
+  R.markSpring(s);
+  assert.strictEqual(r.gauge.springs, 1);
+  // a version from before residents rode its spring tides so: what it did not know is still there
+  const old = JSON.parse(JSON.stringify(s));
+  const fresh = S.newState(0);
+  delete fresh.res;
+  Object.assign(old, fresh);
+  assert.deepStrictEqual(old.res, s.res);
+}
+
+// time away: meals and warmth in part of it, up to ready; the clocks run all of it; nothing else counts
+{
+  const [s, r] = raised('pincerpage', {}, false);
+  s.counts.barnacle = 100;
+  s.res.stirLeft = 30;
+  r.mealIn = 1;
+  const seconds = (R.MEAL_SECONDS[2] * 4) / R.AWAY_RATE;
+  const {ate} = R.residentsAway(s, seconds * 3, seconds);
+  assert.strictEqual(ate, 4);
+  assert.strictEqual(s.counts.barnacle, 96);
+  assert.strictEqual(s.res.t, seconds * 3);
+  assert.strictEqual(s.res.stirLeft, 0);
+  assert.deepStrictEqual(
+    [r.gauge.care, r.gauge.bubbles, r.gauge.tends, r.gauge.springs],
+    [0, 0, 0, 0],
+  );
+  assert.strictEqual(R.residentsAway(s, 1e9, 1e9).ate, R.need(r) - 4);
+  assert.ok(R.isReady(r));
+  assert.strictEqual(r.form, 'pincerpage', 'nobody molts while away');
+  const egg = withEgg();
+  R.residentsAway(egg, 100, 100);
+  assert.strictEqual(egg.res.list[0].growth, 100 * R.AWAY_RATE);
+}
+
+// names: a player's own is cleaned, a number names a default one, and an empty one is the first again
+{
+  const s = withEgg();
+  assert.ok(R.rename(s, 'r0', '  Mo\u0007ss\tie the Magnificent  '));
+  assert.strictEqual(s.res.list[0].name, 'Mossie the M');
+  assert.ok(R.rename(s, 'r0', 5));
+  assert.strictEqual(s.res.list[0].name, 5);
+  assert.ok(R.rename(s, 'r0', ''));
+  assert.strictEqual(s.res.list[0].name, 0);
+  assert.ok(R.rename(s, 'r0', 99));
+  assert.strictEqual(s.res.list[0].name, 0);
+  assert.ok(!R.rename(s, 'r0', {}));
+  assert.ok(!R.rename(s, 'r7', 'Ghost'));
+}
+
+// company: residents add a little to all the pool makes, more as they grow; an egg adds nothing
+{
+  const s = st();
+  s.counts.algae = 10;
+  assert.strictEqual(R.giftMult(s), 1);
+  assert.strictEqual(S.rates(s).resMult, 1);
+  const alone = S.rates(s).total;
+  s.best.goby = 1;
+  R.layEggs(s);
+  assert.strictEqual(S.rates(s).total, alone);
+  s.res.list[0].form = 'castellan';
+  assert.strictEqual(S.rates(s).resMult, 1 + R.GIFT[4]);
+  assert.ok(Math.abs(S.rates(s).total / alone - (1 + R.GIFT[4])) < 1e-12);
+}
+
+// the rules draw no lots and read no clock
+{
+  const random = Math.random;
+  const now = Date.now;
+  Math.random = () => {
+    throw new Error('no chance in the rules');
+  };
+  Date.now = () => {
+    throw new Error('no clock in the rules');
+  };
+  try {
+    const s = withEgg();
+    s.counts.barnacle = 50;
+    s.counts.goby = 50;
+    R.setAutoMolt(s, true);
+    for (let i = 0; i < 4000; i++) {
+      R.tickResidents(s, 1);
+      R.pet(s, 'r0');
+      R.feedOne(s, 'r0');
+      R.markBubble(s);
+    }
+    R.residentsAway(s, 3600, 3600);
+    R.restoreResidents(JSON.parse(JSON.stringify(s.res)));
+    assert.ok(R.stageOf(s.res.list[0].form) >= 3);
+  } finally {
+    Math.random = random;
+    Date.now = now;
+  }
+}
+
+// every creature eaten is a creature of the pool; every form has its road in and out; six last forms
+{
+  for (const id of [...R.FOOD.shell, ...R.FOOD.fish]) {
+    assert.ok(S.BY_ID[id], id);
+  }
+  assert.strictEqual(R.FORMS.length, 16);
+  assert.strictEqual(R.STAGES.length, 6);
+  const finals = R.FORMS.filter(form => form.stage === R.STAGES.length - 1);
+  assert.strictEqual(finals.length, 6);
+  for (const form of R.FORMS) {
+    const branch = R.BRANCHES[form.id];
+    const outs = !branch
+      ? []
+      : branch.to
+        ? [branch.to]
+        : branch.pick
+          ? Object.values(branch.pick)
+          : [branch.at, branch.below];
+    assert.strictEqual(!branch, form.stage === 5, form.id);
+    for (const out of outs) {
+      assert.ok(
+        R.FORM_BY_ID[out].from.includes(form.id),
+        form.id + ' > ' + out,
+      );
+      assert.strictEqual(R.FORM_BY_ID[out].stage, form.stage + 1);
+    }
+    for (const from of form.from) {
+      assert.ok(R.BRANCHES[from], form.id + ' grows from ' + from);
+    }
+    assert.strictEqual(form.from.length === 0, form.stage === 0, form.id);
+  }
+  // no name of the line is one a franchise has: these words are gone
+  const ids = R.FORMS.map(form => form.id).concat(R.STAGES);
+  for (const word of ['gloom', 'champion', 'rookie', 'mega', 'ultimate']) {
+    assert.ok(!ids.includes(word), word);
+  }
 }
 
 console.log('sim tests passed');

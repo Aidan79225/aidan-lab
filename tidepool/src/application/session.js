@@ -4,6 +4,7 @@
  * sound or storage, so the web page and the Claude mod drive the same one.
  */
 
+import * as R from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
 
 /** How long each visitor takes to cross the pool, in seconds. */
@@ -41,6 +42,8 @@ const TAP_REST = 1;
  * the floor. A bubble still has to be caught and a visitor greeted.
  */
 const STIR_SECONDS = 2;
+/** An absence shorter than this simply passes, as if the pool were watched. */
+const SHORT_ABSENCE = 60;
 const STIR_FLOOR = 1;
 /**
  * How many stirs the water takes at once, and how long it rests for each
@@ -54,8 +57,11 @@ const STIR_REST = 6;
 
 /**
  * Something that happened while time passed, for whoever shows the game.
+ * A resident's news names it by `uid`, and a molt says `from` and `to`.
  * @typedef {{type: string, id?: string, drift?: !Object<string, *>, amount?: number,
- *     achievement?: {kind: string, n: number}}} SessionEvent
+ *     achievement?: {kind: string, n: number}, uid?: string, n?: number,
+ *     from?: string, to?: string, isAuto?: boolean, slots?: number}}
+ *     SessionEvent
  */
 
 /**
@@ -68,8 +74,10 @@ const STIR_REST = 6;
 
 /**
  * What a stretch with nobody at the pool came to: what was gathered, over
- * how many minutes the rules paid for, of how many spent away.
- * @typedef {{gained: number, minutes: number, awayMinutes: number}} TimeAway
+ * how many minutes the rules paid for, of how many spent away, and how many
+ * creatures the residents ate meanwhile.
+ * @typedef {{gained: number, minutes: number, awayMinutes: number,
+ *     ate: number}} TimeAway
  */
 
 /**
@@ -107,7 +115,12 @@ export class Session {
     this.checkIn_ = 0;
     /** @private Seconds since the last tap, as far as TAP_REST. */
     this.tapRest_ = TAP_REST;
+    /** @private What a resident's care brought, to tell with the next news. */
+    this.pending_ = [];
+    /** @private The residents known to be asleep, to tell of falling so once. */
+    this.asleep_ = new Set();
     this.settle_();
+    this.knowAsleep_();
   }
 
   /** Forgets what was passing and takes the pool as it now stands. @private */
@@ -116,6 +129,56 @@ export class Session {
     this.visitor = null;
     this.wasBloom_ = this.state.bloom >= 1;
     this.wasPeak_ = sim.isHighTide(this.state);
+    this.pending_ = [];
+    this.asleep_.clear();
+  }
+
+  /**
+   * Lets time pass for the residents: what they did, and which of them has
+   * just fallen asleep for want of anything to eat.
+   * @private
+   */
+  advanceResidents_(dt, events) {
+    const state = this.state;
+    const slots = R.slots(state);
+    events.push(...this.pending_.splice(0), ...R.tickResidents(state, dt));
+    this.noteSlots_(slots, events);
+    for (const resident of this.residents()) {
+      const isAsleep = R.isAsleep(state, resident);
+      if (isAsleep && !this.asleep_.has(resident.uid)) {
+        events.push({type: 'residentAsleep', uid: resident.uid});
+      }
+      this.asleep_[isAsleep ? 'add' : 'delete'](resident.uid);
+    }
+  }
+
+  /** Tells of a place opened since there were `before`. @private */
+  noteSlots_(before, events) {
+    const slots = R.slots(this.state);
+    if (slots > before) {
+      events.push({type: 'slotOpened', slots});
+    }
+  }
+
+  /** Tells, with the next news, of a resident made ready by a hand. @private */
+  noteReady_(resident, wasReady) {
+    if (resident && !wasReady && R.isReady(resident)) {
+      this.pending_.push({type: 'residentReady', uid: resident.uid});
+    }
+  }
+
+  /**
+   * @param {string} uid
+   * @return {?Object<string, *>} The resident of that uid; null where there
+   *     is none.
+   */
+  resident(uid) {
+    return this.residents().find(resident => resident.uid === uid) || null;
+  }
+
+  /** @return {!Array<!Object<string, *>>} Every resident, as the save has them. */
+  residents() {
+    return (this.state.res && this.state.res.list) || [];
   }
 
   /**
@@ -128,6 +191,7 @@ export class Session {
   advance(dt, {encounters = true} = {}) {
     const events = [];
     sim.tick(this.state, dt);
+    this.advanceResidents_(dt, events);
     this.tapRest_ = Math.min(TAP_REST, this.tapRest_ + dt);
     const rested = this.stirsLeft_ + dt / STIR_REST;
     this.stirsLeft_ = Math.min(STIRS_AT_ONCE, rested);
@@ -217,6 +281,9 @@ export class Session {
     for (const id of sim.openHabitats(this.state)) {
       events.push({type: 'habitatOpened', id});
     }
+    for (const uid of R.layEggs(this.state)) {
+      events.push({type: 'eggLaid', uid});
+    }
   }
 
   /** @return {boolean} Whether the sky is dark enough for night visitors. */
@@ -285,6 +352,10 @@ export class Session {
       return 0;
     }
     this.drifts.splice(at, 1);
+    // only a bubble caught by hand counts for the residents, not the current's
+    if (share === undefined) {
+      R.markBubble(this.state);
+    }
     return sim.collect(this.state, share);
   }
 
@@ -311,6 +382,7 @@ export class Session {
       return 0;
     }
     this.stirsLeft_ -= counted;
+    R.stirWater(this.state);
     const seconds = counted * STIR_SECONDS;
     this.driftIn_ = stirred(this.driftIn_, seconds);
     if (!this.visitor) {
@@ -406,6 +478,7 @@ export class Session {
     for (let i = 0; i < count; i++) {
       sim.tend(this.state);
     }
+    R.markTends(this.state, count);
     return count;
   }
 
@@ -418,6 +491,8 @@ export class Session {
   springTide() {
     const gain = sim.springTide(this.state);
     if (gain > 0) {
+      // the residents stay, and have lived through it
+      R.markSpring(this.state);
       this.settle_();
     }
     return gain;
@@ -452,16 +527,32 @@ export class Session {
       STIRS_AT_ONCE,
       this.stirsLeft_ + Math.max(0, seconds) / STIR_REST,
     );
+    // the pool is paid for what it held before the residents ate from it
     const gained = sim.offline(state, seconds);
-    if (gained <= 0) {
-      sim.tick(state, Math.max(0, Math.min(seconds, 60)));
-      return {gained: 0, minutes: 0, awayMinutes: 0};
-    }
     const paid = sim.OFFLINE_CAP * (1 + sim.upLevel(state, 'offline'));
+    const isLong = seconds >= SHORT_ABSENCE;
+    const {ate, ready} = isLong
+      ? R.residentsAway(state, seconds, Math.min(seconds, paid))
+      : {ate: 0, ready: []};
+    // one made ready meanwhile is told with the next news, unless it molts by itself
+    if (!(state.res && state.res.auto)) {
+      for (const uid of ready) {
+        this.pending_.push({type: 'residentReady', uid});
+      }
+    }
+    if (gained <= 0) {
+      const short = Math.max(0, Math.min(seconds, SHORT_ABSENCE));
+      sim.tick(state, short);
+      if (!isLong) {
+        this.pending_.push(...R.tickResidents(state, short));
+      }
+      return {gained: 0, minutes: 0, awayMinutes: 0, ate};
+    }
     return {
       gained,
       minutes: Math.floor(Math.min(seconds, paid) / 60),
       awayMinutes: Math.floor(seconds / 60),
+      ate,
     };
   }
 
@@ -482,6 +573,19 @@ export class Session {
   adopt(state) {
     this.state = state;
     this.settle_();
+    this.knowAsleep_();
+  }
+
+  /**
+   * Takes those already asleep in a pool taken up as known, so that what
+   * was told of it before is not told again. @private
+   */
+  knowAsleep_() {
+    for (const resident of this.residents()) {
+      if (R.isAsleep(this.state, resident)) {
+        this.asleep_.add(resident.uid);
+      }
+    }
   }
 
   /**
@@ -496,8 +600,11 @@ export class Session {
       sim.habOf(state) === sim.habOf(this.state) &&
       (state.springs || 0) === (this.state.springs || 0);
     this.state = state;
+    // what this sitting's own care brought was of the pool it no longer holds
+    this.pending_ = [];
     if (!isSameWater) {
       this.settle_();
+      this.knowAsleep_();
     }
     if (passers) {
       this.bringBack(passers);
@@ -536,6 +643,89 @@ export class Session {
       const left = Math.max(0, passers.stirsLeft);
       this.stirsLeft_ = Math.min(STIRS_AT_ONCE, left);
     }
+  }
+
+  /**
+   * Pets a resident: warmth for an egg, care for the rest. A hand that was
+   * just there has to rest a moment first.
+   * @param {string} uid
+   * @return {boolean} Whether it counted.
+   */
+  petResident(uid) {
+    const resident = this.resident(uid);
+    const wasReady = !!resident && R.isReady(resident);
+    const isDone = R.pet(this.state, uid);
+    this.noteReady_(resident, wasReady);
+    return isDone;
+  }
+
+  /**
+   * Feeds a resident one creature of its kind by hand.
+   * @param {string} uid
+   * @return {?string} The species it ate; null when it could not.
+   */
+  feedResident(uid) {
+    const resident = this.resident(uid);
+    const wasReady = !!resident && R.isReady(resident);
+    const id = R.feedOne(this.state, uid);
+    this.noteReady_(resident, wasReady);
+    return id;
+  }
+
+  /**
+   * Molts a resident, or hatches an egg, if it is still the form `from` and
+   * ready: done over on another sitting's pool, it is done once.
+   * @param {string} uid
+   * @param {string} from
+   * @return {?{uid: string, from: string, to: string}}
+   */
+  moltResident(uid, from) {
+    const slots = R.slots(this.state);
+    const molted = R.molt(this.state, uid, from);
+    this.noteSlots_(slots, this.pending_);
+    return molted;
+  }
+
+  /**
+   * @param {string} uid
+   * @param {string} diet One of `R.DIETS`.
+   * @return {boolean} Whether it was set.
+   */
+  setResidentDiet(uid, diet) {
+    return R.setDiet(this.state, uid, diet);
+  }
+
+  /**
+   * @param {string} uid
+   * @param {string} portion One of `R.PORTIONS`.
+   * @return {boolean} Whether it was set.
+   */
+  setResidentPortion(uid, portion) {
+    return R.setPortion(this.state, uid, portion);
+  }
+
+  /** @param {boolean} on Whether a ready resident molts by itself. */
+  setAutoMolt(on) {
+    R.setAutoMolt(this.state, on);
+  }
+
+  /**
+   * @param {string} uid
+   * @param {number|string} name A default name's number, or the player's own.
+   * @return {boolean} Whether it was named.
+   */
+  renameResident(uid, name) {
+    return R.rename(this.state, uid, name);
+  }
+
+  /**
+   * Returns a full-grown resident to the sea, if it is still the form seen.
+   * @param {string} uid
+   * @param {string} form
+   * @return {boolean} Whether it went.
+   */
+  releaseResident(uid, form) {
+    return R.release(this.state, uid, form);
   }
 
   /**

@@ -4,6 +4,7 @@
  */
 
 import * as sim from '../domain/sim.js';
+import {asleepStep, asleepWaitStep, readyStep} from './nest.js';
 import {spanText} from './translator.js';
 
 /**
@@ -322,12 +323,22 @@ function nextStep(session, t, now, passOver) {
   if (session.drifts.length > 0) {
     return t('nextBubble');
   }
+  // a resident ready to hatch or molt waits for a hand
+  const molt = readyStep(state, t);
+  if (molt) {
+    return molt;
+  }
   // then what is in hand and unspent, and what is ready to be done
   const ready =
     pearlStep(state, t, passOver) ||
     (isSpringWorthIt(state) ? t('nextSpring', sim.pearlsOnReset(state)) : '');
   if (ready) {
     return ready;
+  }
+  // a resident asleep for want of food is woken by buying it some
+  const asleep = asleepStep(state, t);
+  if (asleep) {
+    return asleep;
   }
   // then what the nutrients in hand are best spent on, here or across
   const rates = sim.rates(state);
@@ -357,5 +368,9 @@ function nextStep(session, t, now, passOver) {
     isFull && (!next || sim.expandCost(state.level) <= next.price)
       ? fullStep(state, t, sim.everyShore(state))
       : '';
-  return room || (next ? saveStep(state, t, next, sim.everyShore(state)) : '');
+  return (
+    room ||
+    (next ? saveStep(state, t, next, sim.everyShore(state)) : '') ||
+    asleepWaitStep(state, t)
+  );
 }

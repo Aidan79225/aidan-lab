@@ -8,8 +8,10 @@ import {
   effectsPicture,
   pictureKey,
   poolPicture,
+  residentIcon,
   spotsIn,
 } from '../src/adapter/claude/pool_picture.js';
+import {SvgContext} from '../src/adapter/claude/svg_context.js';
 import {creatureMotion} from '../src/adapter/claude/svg_motion.js';
 import {
   HOURLY,
@@ -19,10 +21,17 @@ import {
 } from '../src/application/backups.js';
 import {decodeSave, encodeSave, restoreState} from '../src/application/save.js';
 import {Session} from '../src/application/session.js';
+import * as R from '../src/domain/residents.js';
 import * as sim from '../src/domain/sim.js';
-import {presentDecor, presentPearls} from '../src/presenter/book.js';
+import {
+  presentDecor,
+  presentForms,
+  presentPearls,
+} from '../src/presenter/book.js';
 import {presentHud} from '../src/presenter/hud.js';
+import {moltNews, presentNest, readyNews} from '../src/presenter/nest.js';
 import {presentNextStep, spendings} from '../src/presenter/next_step.js';
+import * as RA from '../src/presenter/resident_art.js';
 import {TEXT} from '../src/presenter/text.js';
 import {presentTimeAway} from '../src/presenter/time_away.js';
 import {makeTranslator} from '../src/presenter/translator.js';
@@ -124,7 +133,12 @@ const fresh = () => new Session(sim.newState(0), seeded());
   session.state.counts.algae = 10;
   // under a minute nothing is paid, and nothing is said
   const short = session.welcomeBack(30);
-  assert.deepStrictEqual(short, {gained: 0, minutes: 0, awayMinutes: 0});
+  assert.deepStrictEqual(short, {
+    gained: 0,
+    minutes: 0,
+    awayMinutes: 0,
+    ate: 0,
+  });
   assert.strictEqual(presentTimeAway(t, short), null);
   // two hours and five minutes, all of them paid for
   const back = session.welcomeBack(2 * 3600 + 5 * 60 + 20);
@@ -474,10 +488,13 @@ const fresh = () => new Session(sim.newState(0), seeded());
   const before = visited.passers().visitIn;
   visited.stir(2);
   assert.strictEqual(visited.passers().visitIn, before);
-  // nothing is earned by it: the pool is as rich as it was
+  // nothing is earned by it: the pool is as rich as it was, and only the
+  // water is stirred, for the residents to know
   const rich = fresh();
   const had = JSON.stringify(rich.state);
   rich.stir(10);
+  assert.strictEqual(rich.state.res.stirLeft, R.STIR_WINDOW);
+  rich.state.res.stirLeft = 0;
   assert.strictEqual(JSON.stringify(rich.state), had);
   // sittings at one pool share what the water still takes, within its bounds
   rich.bringBack({...visited.passers(), stirsLeft: 8});
@@ -843,6 +860,466 @@ function fromFirstRules(fields) {
   for (const purchase of spendings(state, rates)) {
     assert.ok(purchase.isCare || purchase.payback <= tending.payback * 1.25);
   }
+}
+
+// ---------- residents ----------
+
+// a sitting at a pool a goby has lived in: its first egg comes at the first look
+const nesting = () => {
+  const session = fresh();
+  session.state.best.goby = 1;
+  return session;
+};
+const typesOf = events => events.map(event => event.type);
+// lets time pass a second at a time, and gathers what it brought
+const pass = (session, seconds) => {
+  const events = [];
+  for (let i = 0; i < seconds; i++) {
+    events.push(...session.advance(1));
+  }
+  return events;
+};
+
+// the first egg comes once a goby has been bought, and a save from before residents gets one at once
+{
+  const session = fresh();
+  assert.ok(!typesOf(pass(session, 2)).includes('eggLaid'));
+  session.state.n = 1e9;
+  session.state.counts.anemone = 1;
+  assert.strictEqual(session.buy('goby', 1).count, 1);
+  const events = pass(session, 1);
+  assert.deepStrictEqual(
+    events.filter(event => event.type === 'eggLaid'),
+    [{type: 'eggLaid', uid: 'r0'}],
+  );
+  assert.ok(!typesOf(pass(session, 5)).includes('eggLaid'), 'once');
+  // a save from 0.2.0, which knew nothing of residents
+  const old = JSON.parse(JSON.stringify(sim.newState(0)));
+  delete old.res;
+  old.best.goby = 3;
+  const kept = JSON.stringify(old);
+  const state = restoreState(old, 0);
+  assert.strictEqual(JSON.stringify(old), kept, 'what was stored is untouched');
+  assert.deepStrictEqual(state.res, R.newResidents());
+  const back = new Session(state, seeded());
+  assert.ok(typesOf(back.advance(1)).includes('eggLaid'));
+  // and a save with residents in it reads back as it was, its input untouched
+  const saved = JSON.parse(JSON.stringify(back.state));
+  saved.res.list[0].name = 'Pip\u0007';
+  const text = JSON.stringify(saved);
+  const read = restoreState(saved, 0);
+  assert.strictEqual(JSON.stringify(saved), text);
+  assert.strictEqual(read.res.list[0].name, 'Pip');
+  assert.strictEqual(read.res.list[0].form, 'rivetroe');
+}
+
+// hatching by a press, the ready news told once, and the next place opened at the first Crest
+{
+  const session = nesting();
+  pass(session, 1);
+  const egg = session.residents()[0];
+  assert.ok(session.petResident('r0'));
+  assert.ok(!session.petResident('r0'), 'a hand rests first');
+  egg.growth = R.HATCH_SECONDS - 1;
+  const ready = pass(session, 3).filter(e => e.type === 'residentReady');
+  assert.deepStrictEqual(ready, [{type: 'residentReady', uid: 'r0'}]);
+  assert.strictEqual(session.moltResident('r0', 'scutlet'), null);
+  assert.deepStrictEqual(session.moltResident('r0', 'rivetroe'), {
+    uid: 'r0',
+    from: 'rivetroe',
+    to: 'scutlet',
+  });
+  assert.strictEqual(session.moltResident('r0', 'rivetroe'), null, 'once');
+  // a pet that makes an egg ready is told with the next news
+  const warm = nesting();
+  pass(warm, 1);
+  warm.residents()[0].growth = R.HATCH_SECONDS - 5;
+  warm.petResident('r0');
+  assert.ok(typesOf(warm.advance(0.01)).includes('residentReady'));
+  // the first to reach the Crest opens a place, and an egg comes to it
+  const resident = session.residents()[0];
+  resident.form = 'bladefin';
+  resident.growth = 0;
+  session.state.res.top = 2;
+  resident.form = 'finling';
+  resident.growth = R.GROWTH[2];
+  session.moltResident('r0', 'finling');
+  const opened = pass(session, 1);
+  assert.ok(opened.some(e => e.type === 'slotOpened' && e.slots === 2));
+  assert.ok(opened.some(e => e.type === 'eggLaid' && e.uid === 'r1'));
+  // with the switch on, a ready one molts by itself, and is told so
+  session.setAutoMolt(true);
+  session.residents()[1].growth = R.HATCH_SECONDS;
+  const auto = pass(session, 1).find(e => e.type === 'residentMolted');
+  assert.deepStrictEqual(auto, {
+    type: 'residentMolted',
+    uid: 'r1',
+    from: 'rivetroe',
+    to: 'scutlet',
+    isAuto: true,
+  });
+}
+
+// a resident with nothing to eat falls asleep, and is told of once; food wakes it
+{
+  const session = nesting();
+  pass(session, 1);
+  const resident = session.residents()[0];
+  resident.form = 'scutlet';
+  const asleep = typesOf(pass(session, 3)).filter(t => t === 'residentAsleep');
+  assert.deepStrictEqual(asleep, ['residentAsleep']);
+  // the same pool taken up again, as a load or a restore, does not tell it twice
+  const again = fresh();
+  again.adopt(restoreState(JSON.parse(JSON.stringify(session.state)), 0));
+  assert.ok(!typesOf(pass(again, 2)).includes('residentAsleep'));
+  session.state.counts.barnacle = 4;
+  resident.mealIn = 1;
+  const woke = pass(session, 2);
+  assert.ok(woke.some(e => e.type === 'residentAte' && e.id === 'barnacle'));
+  assert.strictEqual(
+    session.state.counts.barnacle,
+    3,
+    'the pool has one fewer',
+  );
+  // and a pet, a feeding by hand
+  assert.strictEqual(session.feedResident('r0'), 'barnacle');
+  assert.strictEqual(session.feedResident('r0'), null);
+  assert.ok(session.setResidentDiet('r0', 'fish'));
+  assert.ok(!session.setResidentDiet('r0', 'coral'));
+  assert.ok(session.setResidentPortion('r0', 'lean'));
+  assert.ok(session.renameResident('r0', 'Wave'));
+  assert.strictEqual(session.residents()[0].name, 'Wave');
+  assert.ok(!session.releaseResident('r0', 'scutlet'), 'not yet grown');
+}
+
+// what the player does by hand counts for the residents; what the current does, not
+{
+  const session = nesting();
+  pass(session, 1);
+  const resident = session.residents()[0];
+  resident.form = 'halberd';
+  const drift = {x: 0.5, p: 0.1, span: 8};
+  session.drifts.push(drift);
+  session.collectDrift(drift);
+  assert.strictEqual(resident.gauge.bubbles, 1);
+  const carried = {x: 0.5, p: 0.1, span: 8};
+  session.drifts.push(carried);
+  session.collectDrift(carried, sim.AUTO_SHARE);
+  assert.strictEqual(resident.gauge.bubbles, 1);
+  // Claude's work stirs the water, and a bubble caught then counts double
+  session.bringBack({drifts: [], visitor: null, stirsLeft: 10});
+  assert.strictEqual(session.stir(2), 2);
+  assert.ok(R.isStirred(session.state));
+  const stirred = {x: 0.5, p: 0.1, span: 8};
+  session.drifts.push(stirred);
+  session.collectDrift(stirred);
+  assert.strictEqual(resident.gauge.bubbles, 1 + R.STIRRED_BUBBLE);
+  // tending ten times at once counts ten
+  session.state.counts.algae = 30;
+  session.state.n = 1e12;
+  assert.strictEqual(session.tend(10), 10);
+  assert.strictEqual(resident.gauge.tends, 10);
+  // a spring tide is lived through, and the resident stays as it was
+  session.state.life = sim.lifeFor(25);
+  const before = JSON.parse(JSON.stringify(resident));
+  assert.ok(session.springTide() > 0);
+  const after = session.residents()[0];
+  assert.strictEqual(after.gauge.springs, 1);
+  assert.deepStrictEqual({...after, gauge: before.gauge}, before);
+  assert.strictEqual(
+    sim.total(session.state),
+    0,
+    'the tide took the creatures',
+  );
+}
+
+// time away: the residents eat in part of it, and that is told
+{
+  const session = nesting();
+  session.state.counts.algae = 10;
+  session.state.counts.barnacle = 50;
+  pass(session, 1);
+  const resident = session.residents()[0];
+  resident.form = 'scutlet';
+  resident.mealIn = 1;
+  const back = session.welcomeBack(3600);
+  assert.strictEqual(back.ate, R.GROWTH[1]);
+  assert.strictEqual(session.state.counts.barnacle, 50 - R.GROWTH[1]);
+  const lines = presentTimeAway(t, back).lines;
+  assert.strictEqual(lines[lines.length - 1], t('backAte', R.GROWTH[1]));
+  const zh = makeTranslator(() => 'zh');
+  assert.ok(presentTimeAway(zh, back).lines.pop().includes('住民'));
+  // a short absence simply passes, the egg warming with it
+  const short = nesting();
+  pass(short, 1);
+  short.welcomeBack(30);
+  assert.ok(short.residents()[0].growth >= 30);
+}
+
+// one made ready while away is told on the return; a pool that made nothing still tells what was eaten
+{
+  const session = nesting();
+  session.state.counts.algae = 10;
+  session.state.counts.barnacle = 50;
+  pass(session, 1);
+  const resident = session.residents()[0];
+  resident.form = 'scutlet';
+  resident.mealIn = 1;
+  session.welcomeBack(3600);
+  assert.ok(R.isReady(resident));
+  const told = session.advance(0.1).filter(e => e.type === 'residentReady');
+  assert.deepStrictEqual(
+    told.map(e => e.uid),
+    [resident.uid],
+  );
+  assert.strictEqual(readyNews(t, resident), t('toastReady', 'Pip'));
+  const ateOnly = {gained: 0, minutes: 0, awayMinutes: 0, ate: 3};
+  assert.deepStrictEqual(presentTimeAway(t, ateOnly), {
+    title: t('backTitle'),
+    lines: [t('backAte', 3)],
+  });
+  assert.strictEqual(presentTimeAway(t, {...ateOnly, ate: 0}), null);
+}
+
+// what is told of a hatching and of a molt, the same wherever the game is played
+{
+  const resident = {uid: 'r0', form: 'pincerpage', name: 0};
+  assert.strictEqual(
+    moltNews(t, resident, 'rivetroe', 'scutlet'),
+    t('toastHatch', 'Pip'),
+  );
+  assert.strictEqual(
+    moltNews(t, resident, 'scutlet', 'pincerpage'),
+    t('toastMolt', 'Pip', t('rf_pincerpage'), t('why_scutlet_pincerpage')),
+  );
+}
+
+// the residents' page: what each card says, at every stage
+{
+  const session = nesting();
+  const nest = () => presentNest(session, t);
+  assert.ok(!nest().isShown, 'nothing until the first egg');
+  pass(session, 1);
+  let card = nest().residents[0];
+  assert.ok(nest().isShown);
+  assert.strictEqual(nest().slots, t('resSlots', 1, 1));
+  assert.strictEqual(nest().slotNext, t('resSlotNext', t('stage_crest')));
+  assert.strictEqual(nest().gift, '');
+  assert.strictEqual(card.name, 'Pip');
+  assert.strictEqual(card.nextName, 1);
+  assert.strictEqual(card.will, t('willBecomeEgg', 'Scutlet'));
+  assert.strictEqual(card.stageLine, 'Slack Water · Rivetroe · 1/6');
+  assert.ok(card.status.startsWith('Warming: '));
+  assert.ok(!card.feed.isShown && !card.molt.can);
+  assert.strictEqual(card.molt.text, t('resHatch'));
+  session.petResident('r0');
+  card = nest().residents[0];
+  assert.ok(!card.pet.can);
+  assert.strictEqual(card.pet.text, t('resPetWait', '60s'));
+  const resident = session.residents()[0];
+  const look = (form, gauge = {}) => {
+    Object.assign(resident, {form, growth: 0});
+    Object.assign(resident.gauge, gauge);
+    return nest().residents[0];
+  };
+  card = look('scutlet', {shell: 4, fish: 2});
+  assert.strictEqual(card.will, t('willBecome', 'Pincer Page'));
+  assert.strictEqual(card.gauge, 'Eaten: shelled 4 · fish 2');
+  assert.strictEqual(
+    card.fork,
+    'More shelled creatures: Pincer Page · more fish: Finling Squire',
+  );
+  assert.ok(
+    card.how.startsWith(t('howDiet')) && card.how.endsWith(t('gaugeTie')),
+  );
+  assert.strictEqual(card.status, t('resStatusAsleep', 'shelled creatures'));
+  assert.ok(card.isAsleep);
+  assert.strictEqual(card.feed.text, t('resFeedNone'));
+  assert.strictEqual(nest().gift, t('resGift', 1));
+  card = look('pincerpage', {care: 3});
+  assert.strictEqual(card.gauge, 'Cared for by hand: 3/6');
+  assert.strictEqual(card.fork, '6 or more: Bulwark Crab · fewer: Lance Prawn');
+  assert.strictEqual(card.will, t('willBecome', 'Lance Prawn'));
+  assert.strictEqual(card.how, t('howCare'));
+  card = look('finling', {full: 1, lean: 2});
+  assert.strictEqual(card.gauge, 'Meals: full 1 · lean 2');
+  assert.strictEqual(card.will, t('willBecome', 'Lance Prawn'));
+  card = look('bulwark');
+  assert.strictEqual(card.will, t('gaugeNone', 'Castellan Crab'));
+  assert.strictEqual(card.gauge + card.fork + card.how, '');
+  card = look('castellan', {tends: 5});
+  assert.strictEqual(card.gauge, 'Shores tended: 5/5');
+  assert.strictEqual(card.will, t('willBecome', 'Reefwall Colossus'));
+  card = look('halberd', {bubbles: 7});
+  assert.strictEqual(card.gauge, 'Bubbles caught by hand: 7/12');
+  assert.strictEqual(card.how, t('howBubbles'));
+  session.state.res.stirLeft = 10;
+  assert.strictEqual(nest().stirred, t('resStirred'));
+  card = look('sabre');
+  assert.strictEqual(card.gauge, 'Spring tides lived through: 0/1');
+  assert.strictEqual(card.will, t('willBecome', 'Deeplight Warden'));
+  card = look('deeplight');
+  assert.strictEqual(card.will, '');
+  assert.strictEqual(card.status, t('resStatusFinal'));
+  assert.ok(card.canRelease && !card.feed.isShown);
+  assert.strictEqual(card.releaseAsk, t('resReleaseAsk', 'Pip'));
+  assert.ok(card.route.startsWith('Rivetroe'));
+  // a ready one can be molted, and feeding stops
+  session.state.counts.barnacle = 9;
+  card = look('scutlet', {shell: 9});
+  resident.growth = R.GROWTH[1];
+  card = nest().residents[0];
+  assert.ok(card.molt.can && !card.feed.can && card.isReady);
+  assert.strictEqual(card.status, t('resStatusReady'));
+  assert.strictEqual(nest().auto.text, t('resAutoOff'));
+  // the same in Chinese
+  const zh = makeTranslator(() => 'zh');
+  assert.strictEqual(
+    presentNest(session, zh).residents[0].will,
+    '照這樣養，牠會變成鉗侍。',
+  );
+  // the book's page of forms: only those seen are named
+  const forms = presentForms(session.state, t);
+  assert.strictEqual(forms.forms.length, 16);
+  assert.strictEqual(forms.forms[0].name, 'Rivetroe');
+  assert.strictEqual(forms.forms[15].name, t('formUnseen'));
+  assert.strictEqual(forms.head, t('formsHead', 1, 16));
+  // and the hud carries the page
+  assert.deepStrictEqual(presentHud(session, t, 1).nest, nest());
+}
+
+// the next step: a resident ready to molt comes before the pearls; one asleep is told what to buy
+{
+  const session = nesting();
+  session.state.counts.algae = 30;
+  pass(session, 1);
+  const resident = session.residents()[0];
+  resident.growth = R.HATCH_SECONDS;
+  session.state.pearls = 20;
+  assert.strictEqual(presentNextStep(session, t), t('nextHatch', 'Pip'));
+  Object.assign(resident, {form: 'pincerpage', growth: R.GROWTH[2]});
+  assert.strictEqual(
+    presentNextStep(session, t),
+    t('nextMolt', 'Pip', 'Lance Prawn'),
+  );
+  // asleep: the cheapest shelled creature to be had here is named
+  session.state.pearls = 0;
+  resident.growth = 0;
+  assert.strictEqual(
+    presentNextStep(session, t),
+    t('nextAsleepBuy', 'Pip', 'Barnacle'),
+  );
+  session.state.counts.goby = 1;
+  session.state.counts.snail = 0;
+  assert.strictEqual(
+    presentNextStep(session, t),
+    t('nextAsleep', 'Pip', 'Barnacle', 'fish'),
+  );
+  for (const key of [
+    'nextHatch',
+    'nextMolt',
+    'nextAsleep',
+    'nextAsleepBuy',
+    'nextAsleepWait',
+  ]) {
+    assert.ok(TEXT.zh[key] && TEXT.en[key], key);
+  }
+}
+
+// every word is in both languages, and the word for residents is theirs alone
+{
+  const en = Object.keys(TEXT.en).sort();
+  const zh = Object.keys(TEXT.zh).sort();
+  assert.deepStrictEqual(en, zh);
+  assert.ok(!TEXT.zh.toastNew.includes('住民'));
+  for (const form of R.FORMS) {
+    for (const key of ['rf_', 'rd_']) {
+      assert.ok(
+        TEXT.en[key + form.id] && TEXT.zh[key + form.id],
+        key + form.id,
+      );
+    }
+    for (const from of form.from) {
+      assert.ok(TEXT.en[`why_${from}_${form.id}`], `why_${from}_${form.id}`);
+    }
+  }
+  for (let n = 0; n < R.NAMES; n++) {
+    assert.ok(TEXT.en['resName' + n] && TEXT.zh['resName' + n]);
+  }
+  for (const stage of R.STAGES) {
+    assert.ok(TEXT.en['stage_' + stage] && TEXT.zh['stage_' + stage]);
+  }
+}
+
+// the picture of the pool changes as a resident molts, sleeps or is ready; its portrait is an SVG
+{
+  const session = nesting();
+  session.state.counts.algae = 10;
+  pass(session, 1);
+  const resident = session.residents()[0];
+  const keys = new Set([pictureKey(session)]);
+  resident.growth = R.HATCH_SECONDS;
+  keys.add(pictureKey(session));
+  session.moltResident('r0', 'rivetroe');
+  keys.add(pictureKey(session));
+  session.state.counts.barnacle = 3;
+  keys.add(pictureKey(session));
+  resident.growth = R.GROWTH[1];
+  keys.add(pictureKey(session));
+  assert.strictEqual(keys.size, 5);
+  const picture = poolPicture(session, {
+    width: 640,
+    height: 400,
+    time: 3,
+    limit: 120000,
+  });
+  assert.ok(picture.includes('r-scutlet'));
+  const icon = residentIcon('scutlet', 80, true);
+  assert.ok(icon.startsWith('<svg') && icon.endsWith('</svg>'));
+}
+
+// every form is drawn with only what the Claude pane's context can do
+{
+  const SETTABLE = new Set([
+    'fillStyle',
+    'strokeStyle',
+    'lineWidth',
+    'lineCap',
+    'lineJoin',
+    'globalAlpha',
+    'globalCompositeOperation',
+    'font',
+  ]);
+  const strict = () =>
+    new Proxy(new SvgContext(), {
+      get(target, key) {
+        if (typeof key === 'string' && !(key in target)) {
+          throw new Error('the pane cannot ' + key);
+        }
+        const value = target[key];
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+      set(target, key, value) {
+        if (!SETTABLE.has(key)) {
+          throw new Error('the pane cannot set ' + String(key));
+        }
+        target[key] = value;
+        return true;
+      },
+    });
+  for (const form of R.FORMS) {
+    assert.ok(RA.RESIDENT_DRAW[form.id], form.id);
+    assert.ok(RA.RESIDENT_SCALE[form.id] > 0, form.id);
+    assert.ok(RA.RESIDENT_ICON_AT[form.id], form.id);
+    for (const mood of [1, 0]) {
+      RA.putResident(strict(), form.id, 10, 10, 1, -1, 2, 0.3, mood, true, 1);
+      RA.residentIcon88(strict(), form.id, mood);
+    }
+  }
+  for (let stage = 1; stage <= 4; stage++) {
+    RA.drawMoltShell(strict(), 1, 0.4, stage, 0.5);
+  }
+  RA.drawEggCracks(strict(), 1, 0.4, 0.8);
 }
 
 console.log('session tests passed');

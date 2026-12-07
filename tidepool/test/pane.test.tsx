@@ -273,3 +273,166 @@ test('the game plays in the pane: a tap pays, algae can be bought, the shores te
   );
   await shop.unmount();
 });
+
+test('residents in the pane: an egg comes, hatches by a press, and two sessions molt it once', async ($, on) => {
+  let saved: any;
+  let version = 0;
+  let interrupt: (() => void) | undefined;
+  on('store.get', (_, e) => {
+    if (e.key === 'backups') {
+      return {value: [], version: 0};
+    }
+    return e.isVersioned ? {value: saved, version} : {value: saved};
+  });
+  on('store.set', (_, e) => {
+    if (e.key === 'backups') {
+      return {value: {isSet: true, version: 1}};
+    }
+    interrupt?.();
+    interrupt = undefined;
+    const isSet = e.ifVersion === undefined || e.ifVersion === version;
+    if (isSet) {
+      saved = JSON.parse(JSON.stringify(e.value));
+      version++;
+    }
+    return {value: e.ifVersion === undefined ? undefined : {isSet, version}};
+  });
+  const clock = mock.clock(on);
+  on('command.register', () => ({value: {command: 'tidepool'}}));
+  on('ui.open', () => ({value: {isPlaced: true}}));
+  on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
+  on('ui.toast', () => ({value: undefined}));
+  on('ui.log', () => ({value: undefined}));
+  on('session.start', (_, e) => ({cwd: e.cwd}));
+  await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
+  // another session's save, taken up within a tick: made two seconds ago, so
+  // that the time since then passes here, and the pool is looked over
+  const theirs = async (change: (st: any) => void) => {
+    saved.by = 'another';
+    saved.st.last = Date.now() - 2000;
+    change(saved.st);
+    version++;
+    await clock.advance(1100);
+  };
+  // whether a pane shows an element, named so a failure says which
+  const shows = async (pane: any, key: string) => [
+    key,
+    !!(await pane.find({key})),
+  ];
+  let ui = await $.ui.mount({...PANE, surface: 'desktop'});
+  // no residents' page before a goby has ever lived here
+  expect(await shows(ui, 'tab-nest')).toEqual(['tab-nest', false]);
+  await theirs(st => {
+    st.best.goby = 1;
+  });
+  await clock.advance(1100);
+  expect(saved.st.res.list.length).toBe(1);
+  await ui.press({key: 'tab-nest'});
+  expect(await shows(ui, 'nest-pet')).toEqual(['nest-pet', true]);
+  expect(await shows(ui, 'nest-molt')).toEqual(['nest-molt', false]);
+  expect(await shows(ui, 'nest-face')).toEqual(['nest-face', true]);
+  // a pet warms it; two sessions pressing at once count once
+  interrupt = () => {
+    saved.by = 'another';
+    saved.st.res.list[0].petAt = saved.st.res.t;
+    saved.st.res.list[0].growth += 20;
+    saved.st.last += 1;
+    version++;
+  };
+  const warmth: number = saved.st.res.list[0].growth;
+  await ui.press({key: 'nest-pet'});
+  expect(saved.st.res.list[0].growth).toBeLessThan(warmth + 40);
+  expect(saved.by).not.toBe('another');
+  // warm enough: the button to hatch it is there, and the small seat says so
+  await theirs(st => {
+    st.res.list[0].growth = 300;
+  });
+  expect(await shows(ui, 'nest-molt')).toEqual(['nest-molt', true]);
+  await ui.unmount();
+  const glance = await $.ui.mount({
+    ...PANE,
+    props: {...PANE.props, placement: 'widget'},
+    surface: 'desktop',
+  });
+  expect(
+    await glance.find({type: 'Text', text: /^→ Pip is warm enough/}),
+  ).toBeTruthy();
+  await glance.unmount();
+  ui = await $.ui.mount({...PANE, surface: 'desktop'});
+  await ui.press({key: 'nest-molt'});
+  expect(saved.st.res.list[0].form).toBe('scutlet');
+  expect(
+    await ui.find({type: 'Text', text: /^→ Raised like this, it will become/}),
+  ).toBeTruthy();
+  expect(await shows(ui, 'nest-diet')).toEqual(['nest-diet', true]);
+  await ui.press({key: 'nest-diet'});
+  expect(saved.st.res.list[0].diet).toBe('fish');
+  await ui.press({key: 'nest-portion'});
+  expect(saved.st.res.list[0].portion).toBe('lean');
+  await ui.press({key: 'nest-name'});
+  expect(saved.st.res.list[0].name).toBe(1);
+  await ui.press({key: 'nest-auto'});
+  expect(saved.st.res.auto).toBe(true);
+  await ui.press({key: 'nest-auto'});
+  expect(saved.st.res.auto).toBe(false);
+  // ready to molt: another session molts it first, and this press does nothing more
+  await theirs(st => {
+    st.res.list[0].growth = 6;
+    st.res.list[0].gauge.fish = 6;
+  });
+  expect(await shows(ui, 'nest-molt')).toEqual(['nest-molt', true]);
+  interrupt = () => {
+    saved.by = 'another';
+    const one = saved.st.res.list[0];
+    one.form = 'finling';
+    one.growth = 0;
+    one.route.push('finling');
+    saved.st.last += 1;
+    version++;
+  };
+  await ui.press({key: 'nest-molt'});
+  expect(saved.st.res.list[0].form).toBe('finling');
+  expect(saved.st.res.list[0].route).toEqual([
+    'rivetroe',
+    'scutlet',
+    'finling',
+  ]);
+  // a full-grown one may be returned to the sea, once asked; an egg comes to its place
+  await theirs(st => {
+    st.res.list[0].form = 'deeplight';
+  });
+  expect(await shows(ui, 'nest-release-yes')).toEqual([
+    'nest-release-yes',
+    false,
+  ]);
+  await ui.press({key: 'nest-release'});
+  expect(await shows(ui, 'nest-release-yes')).toEqual([
+    'nest-release-yes',
+    true,
+  ]);
+  await ui.press({key: 'nest-release-yes'});
+  await theirs(() => {});
+  await clock.advance(1100);
+  expect(saved.st.res.released).toBe(1);
+  // the first to grow full opened the second and third places as well
+  expect(saved.st.res.list.map((one: any) => one.uid)).toEqual([
+    'r1',
+    'r2',
+    'r3',
+  ]);
+  // with more than one, a pick shows another, and what is pressed is for that one
+  expect(await shows(ui, 'nest-pick-r2')).toEqual(['nest-pick-r2', true]);
+  await ui.press({key: 'nest-pick-r2'});
+  await ui.press({key: 'nest-pet'});
+  expect(saved.st.res.list[1].petAt).not.toBe(null);
+  expect(saved.st.res.list[0].petAt).toBe(null);
+  // and the book still remembers the forms it took
+  expect(saved.st.res.seen.scutlet).toBe(true);
+  await ui.unmount();
+  // the terminal has no pictures, and the page works all the same
+  const terminal = await $.ui.mount({...PANE, surface: 'terminal'});
+  await terminal.press({key: 'tab-nest'});
+  expect(await shows(terminal, 'nest-pet')).toEqual(['nest-pet', true]);
+  expect(await shows(terminal, 'nest-face')).toEqual(['nest-face', false]);
+  await terminal.unmount();
+});

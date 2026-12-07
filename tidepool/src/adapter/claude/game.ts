@@ -17,6 +17,13 @@ import {
   restoreState,
   secondsAway,
 } from '../../application/save.js';
+import {
+  asleepNews,
+  fedNews,
+  moltNews,
+  readyNews,
+  residentName,
+} from '../../presenter/nest.js';
 import {presentTimeAway} from '../../presenter/time_away.js';
 import {
   isLanguage,
@@ -29,6 +36,7 @@ import {
   effectsPicture,
   pictureKey,
   poolPicture,
+  residentIcon,
   spotsIn,
 } from './pool_picture.js';
 
@@ -92,6 +100,10 @@ const NEWS = new Set([
   'visitorLeft',
   'achievement',
   'habitatOpened',
+  'eggLaid',
+  'residentReady',
+  'residentMolted',
+  'slotOpened',
 ]);
 
 /**
@@ -197,7 +209,20 @@ export const BUY_MODES: Readonly<Record<string, number>> = {
 };
 
 /** The pages of the pane. */
-export type Tab = 'shop' | 'pearls' | 'decor' | 'deeds' | 'save';
+export type Tab = 'shop' | 'nest' | 'pearls' | 'decor' | 'deeds' | 'save';
+
+/** A resident as the save holds it, as far as the pane needs. */
+type Resident = {uid: string; form: string; name: number | string};
+
+/** Something that happened while time passed, as the session tells it. */
+type GameEvent = {
+  type: string;
+  id?: string;
+  uid?: string;
+  from?: string;
+  to?: string;
+  achievement?: {kind: string; n: number};
+};
 
 /** The game, and everything the pane needs to show and steer it. */
 export class Game {
@@ -207,6 +232,13 @@ export class Game {
   tab: Tab = 'shop';
   /** What the game last had to say, for the pane to show. */
   word = '';
+  /**
+   * The resident the residents' page shows, by uid; the first where it is
+   * not there. Not saved: it is this pane's own.
+   */
+  nestPick = '';
+  /** The resident whose return to the sea is being asked about, or ''. */
+  releasing = '';
   readonly t: Translate = makeTranslator(() => this.language);
   private lastTick = Date.now();
   /** This sitting, as its saves are signed. */
@@ -661,13 +693,27 @@ export class Game {
     return notices;
   }
 
-  private describe(event: {
-    type: string;
-    id?: string;
-    achievement?: {kind: string; n: number};
-  }): string {
+  private describe(event: GameEvent): string {
     const t = this.t;
     switch (event.type) {
+      case 'eggLaid':
+        return t('toastEgg');
+      case 'residentReady': {
+        const resident = this.resident(event.uid);
+        return resident ? readyNews(t, resident) : '';
+      }
+      case 'residentMolted': {
+        const resident = this.resident(event.uid);
+        return resident
+          ? moltNews(t, resident, event.from ?? '', event.to ?? '')
+          : '';
+      }
+      case 'slotOpened':
+        return t('toastSlot');
+      case 'residentAsleep': {
+        const resident = this.resident(event.uid);
+        return resident ? asleepNews(t, resident) : '';
+      }
       case 'bloom':
         return t('toastBloom');
       case 'peak':
@@ -693,6 +739,89 @@ export class Game {
     }
     const text = this.t('dailyBody', gift.streak, gift.shells);
     return [{text: text.split('\n').slice(0, 2).join(' ')}];
+  }
+
+  /** @return The resident of that uid, as the save holds it. */
+  private resident(uid: string | undefined): Resident | null {
+    return this.session.resident(uid ?? '') as Resident | null;
+  }
+
+  /** Where a resident is in the pane's picture now. */
+  private residentSpot(uid: string): Spot {
+    const resident = this.resident(uid);
+    const spots = this.spots();
+    return resident
+      ? spots.resident(resident, this.doneAt / 1000)
+      : spots.water(0.5, 0.8);
+  }
+
+  /** Shows this resident on the residents' page. */
+  pickResident(uid: string): void {
+    this.nestPick = uid;
+    this.releasing = '';
+  }
+
+  petResident(uid: string): void {
+    if (this.session.petResident(uid)) {
+      const {q, ...above} = this.spots().heart(this.residentSpot(uid));
+      this.mark('heart', above, {q});
+    }
+  }
+
+  feedResident(uid: string): void {
+    const id = this.session.feedResident(uid);
+    const resident = this.resident(uid);
+    if (id === null || !resident) {
+      return;
+    }
+    this.answer(this.residentSpot(uid), '+1');
+    this.word = fedNews(this.t, resident, id);
+  }
+
+  /** Hatches or molts a resident, if it is still the form `from` and ready. */
+  moltResident(uid: string, from: string): void {
+    const molted = this.session.moltResident(uid, from);
+    if (!molted) {
+      return;
+    }
+    const spot = this.residentSpot(uid);
+    this.mark('ripple', spot);
+    const {q, ...above} = this.spots().heart(spot);
+    this.mark('heart', above, {q});
+    const resident = this.resident(uid);
+    this.word = resident
+      ? moltNews(this.t, resident, molted.from, molted.to)
+      : '';
+  }
+
+  setResidentDiet(uid: string, diet: string): void {
+    this.session.setResidentDiet(uid, diet);
+  }
+
+  setResidentPortion(uid: string, portion: string): void {
+    this.session.setResidentPortion(uid, portion);
+  }
+
+  setAutoMolt(on: boolean): void {
+    this.session.setAutoMolt(on);
+  }
+
+  /** Gives a resident the name `name`: the one wanted, not the one after. */
+  renameResident(uid: string, name: number | string): void {
+    this.session.renameResident(uid, name);
+  }
+
+  /** Asks whether to return this resident to the sea; '' asks nothing. */
+  askRelease(uid: string): void {
+    this.releasing = uid;
+  }
+
+  releaseResident(uid: string, form: string): void {
+    const resident = this.resident(uid);
+    this.releasing = '';
+    if (resident && this.session.releaseResident(uid, form)) {
+      this.word = this.t('toastRelease', residentName(this.t, resident.name));
+    }
   }
 
   buy(id: string): void {
@@ -905,6 +1034,18 @@ export class Game {
     }
     const made: string = creatureIcon(id, PORTRAIT_SIZE);
     this.icons.set(id, made);
+    return made;
+  }
+
+  /** A resident's portrait, awake or asleep. */
+  residentIcon(form: string, isAsleep: boolean): string {
+    const key = `r-${form}-${isAsleep}`;
+    const kept = this.icons.get(key);
+    if (kept !== undefined) {
+      return kept;
+    }
+    const made: string = residentIcon(form, PORTRAIT_SIZE * 2, isAsleep);
+    this.icons.set(key, made);
     return made;
   }
 

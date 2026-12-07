@@ -3,6 +3,7 @@
  * kept in. Storage itself is a port: `{read(), write(text)}`.
  */
 
+import {restoreResidents} from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
 
 /**
@@ -114,6 +115,8 @@ export function restoreState(stored, now) {
       },
     );
   }
+  // the residents, made safe to play: a save from before them has none
+  state.res = restoreResidents(stored.res);
   if (state.shells === 0 && !stored.hab) {
     // visitors greeted before shells existed still left theirs
     state.shells = Object.values(state.visits).reduce((a, b) => a + b, 0);

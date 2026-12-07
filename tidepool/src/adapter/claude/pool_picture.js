@@ -5,6 +5,7 @@
  * thing is moving, and that is written as CSS.
  */
 
+import * as R from '../../domain/residents.js';
 import * as sim from '../../domain/sim.js';
 import {
   FLOOR,
@@ -22,10 +23,12 @@ import {
   greetingHeart,
   paintEffects,
   paintPool,
+  residentSpot,
   surfaceYOf,
   tideLevelOf,
   visitorSpot,
 } from '../../presenter/pool_painter.js';
+import {putResident, residentIcon88} from '../../presenter/resident_art.js';
 import {MOTION_STYLE, creatureMotion, sceneryMotion} from './svg_motion.js';
 import {ROOT_ATTRIBUTES, SvgContext} from './svg_context.js';
 
@@ -54,14 +57,19 @@ const ICON_SIZE = 88;
  * Stands in for the painter's `put`: every creature of a kind is a stamp of
  * one drawing, which keeps a crowded pool a small picture, and moves as the
  * painter says it does.
+ * @param {function(...*)} draw How one is put down: art.js's `put`, or the
+ *     residents' own.
+ * @param {function(string, boolean): string} keyOf The name of the drawing
+ *     of a kind, content or not.
+ * @param {number} low The mood one that is not content is drawn in.
  * @return {function(...*)}
  */
-function makeStamp() {
+function makeStamp(draw, keyOf, low) {
   return (c, id, x, y, scale, dir, tm, seed, mood, shadow, stretch, motion) => {
     const isContent = mood === undefined || mood >= CONTENT_FROM;
-    const key = id + (isContent ? '' : '-sad');
+    const key = keyOf(id, isContent);
     c.define(key, layer => {
-      put(layer, id, 0, 0, 1, 1, POSE_TIME, ICON, isContent ? 1 : 0.3, shadow);
+      draw(layer, id, 0, 0, 1, 1, POSE_TIME, ICON, isContent ? 1 : low, shadow);
     });
     const long = stretch || 1;
     const facing = dir < 0 ? -1 : 1;
@@ -159,7 +167,15 @@ function paintPicture(session, options, detail) {
     floats: [],
     moved: {},
     density: detail.density,
-    put: makeStamp(),
+    put: makeStamp(put, (id, isContent) => id + (isContent ? '' : '-sad'), 0.3),
+    // a resident is awake, or asleep
+    putResident: makeStamp(
+      putResident,
+      (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
+      0,
+    ),
+    // a molt's shell is the web page's alone: a picture is not painted again
+    molts: [],
     mark: makeMark(context),
   };
   paintPool(context, view, time, sim.rates(state));
@@ -208,9 +224,11 @@ export function poolPicture(session, options) {
  * @return {{water: function(number, number): {x: number, y: number},
  *     drift: function(!Object): {x: number, y: number},
  *     visitor: function(!Object): {x: number, y: number},
+ *     resident: function(!Object, number): {x: number, y: number},
  *     heart: function({x: number, y: number}): !Object}} A spot in the
  *     water, so far across and so far down it, each 0 to 1; a bubble's; a
- *     visitor's; and the heart that answers a greeting at a spot.
+ *     visitor's; a resident's at a moment, in seconds; and the heart that
+ *     answers a greeting at a spot.
  */
 export function spotsIn(session, frame) {
   const {width, height} = frame;
@@ -224,6 +242,11 @@ export function spotsIn(session, frame) {
     }),
     drift: drift => driftSpot(width, height, tideLevel, drift),
     visitor: visitor => visitorSpot(width, height, visitor),
+    resident: (resident, time) =>
+      residentSpot(width, height, session.state, resident, time) || {
+        x: width / 2,
+        y: (top + floor) / 2,
+      },
     heart: spot => greetingHeart(spot, unitOf(width, height)),
   };
 }
@@ -306,6 +329,19 @@ export function creatureIcon(id, size) {
 }
 
 /**
+ * @param {string} form A resident's form.
+ * @param {number} size The side of the icon, in pixels.
+ * @param {boolean=} isAsleep Whether it is shown asleep.
+ * @return {string} An SVG document: the resident's portrait.
+ */
+export function residentIcon(form, size, isAsleep = false) {
+  const context = new SvgContext();
+  residentIcon88(context, form, isAsleep ? 0 : 1);
+  const frame = `width="${size}" height="${size}"`;
+  return write(frame, ICON_SIZE, ICON_SIZE, context, '');
+}
+
+/**
  * @param {!Session} session
  * @param {boolean=} isCalm Whether it is the calm picture that is meant.
  * @return {string} Changes exactly when the picture would: a still picture
@@ -326,6 +362,22 @@ export function pictureKey(session, isCalm = false) {
     .map(piece => piece.id + piece.x + piece.y)
     .join(',');
   const passing = isCalm ? NOBODY_PASSING : session;
+  // an egg is shown warmer by quarters, and a resident asleep or ready so
+  const residents = ((state.res && state.res.list) || [])
+    .map(resident => {
+      const isEgg = R.isEgg(resident);
+      const warmth = isEgg
+        ? Math.floor((resident.growth / R.need(resident)) * 4)
+        : '';
+      return (
+        resident.uid +
+        resident.form +
+        (R.isAsleep(state, resident) ? 'z' : '') +
+        (R.isReady(resident) ? '!' : '') +
+        warmth
+      );
+    })
+    .join(',');
   return [
     sim.habOf(state),
     state.level,
@@ -340,5 +392,6 @@ export function pictureKey(session, isCalm = false) {
     passing.drifts.map(drift => drift.x).join('/'),
     state.bloom >= 1,
     session.isNight(),
+    residents,
   ].join('|');
 }

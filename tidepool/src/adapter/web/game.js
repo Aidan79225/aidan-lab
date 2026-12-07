@@ -1,6 +1,16 @@
 // Little Tide Pool — drawing, input, saving. The rules live in sim.js.
+import * as R from '../../domain/residents.js';
 import * as S from '../../domain/sim.js';
 import * as A from '../../presenter/art.js';
+import {presentForms} from '../../presenter/book.js';
+import {
+  asleepNews,
+  fedNews,
+  moltNews,
+  readyNews,
+  residentName,
+} from '../../presenter/nest.js';
+import {residentIcon88} from '../../presenter/resident_art.js';
 import {Music} from '../../infrastructure/web/music.js';
 import {localSave} from '../../infrastructure/web/local_save.js';
 import {Session} from '../../application/session.js';
@@ -198,10 +208,12 @@ function drawPool(tm, r) {
     washT,
     reveal,
     nextHeart,
+    molts,
   };
   paintPool(cx, view, tm, r);
   reveal = view.reveal;
   nextHeart = view.nextHeart;
+  resSpots = view.resSpots || {};
 }
 
 // bubbles rising off the sand: something was bought, or something worth celebrating happened
@@ -336,6 +348,13 @@ cv.addEventListener('pointerdown', e => {
   ) {
     greet();
     return;
+  }
+  // a resident under the finger is petted
+  for (const [uid, spot] of Object.entries(resSpots)) {
+    if (Math.hypot(spot.x - x, spot.y - y) < spot.q) {
+      petResident(uid);
+      return;
+    }
   }
   // a creature under the finger is picked up; a short touch only pets it
   let got = null;
@@ -618,6 +637,10 @@ function buildPanel() {
   );
   $('btnBook').title = t('book');
   fill($('bookClose'), t('close'));
+  fill($('resSheetClose'), t('close'));
+  if (resOpen) {
+    buildSheet();
+  }
   $('btnReset').innerHTML = icon(
     '<path d="M5.5 13a6.5 6.5 0 102-5"/><path d="M4 4.5v4.5h4.5"/>',
   );
@@ -700,6 +723,7 @@ function refresh() {
   }
   fill($('hint'), hud.hint);
   fill($('next'), hud.next);
+  renderResidents(hud.nest);
 }
 
 // ---------- title screen ----------
@@ -873,6 +897,7 @@ function renderBook() {
   const body = $('bookBody');
   tabs.textContent = '';
   body.textContent = '';
+  const forms = presentForms(st, t);
   const met =
     S.SPECIES.filter(sp => (st.best[sp.id] || 0) > 0).length +
     Object.keys(st.visits).length;
@@ -881,6 +906,10 @@ function renderBook() {
     ['ach', t('tabAch'), S.achCount(st) + '/' + S.ACHIEVEMENTS.length],
     ['pearl', t('tabPearl'), S.pearlsFree(st)],
     ['decor', t('tabDecor'), st.decor.length + '/' + S.DECOR_MAX],
+    // the forms residents have taken, once there is a first
+    ...(forms.seen
+      ? [['forms', t('tabForms'), forms.seen + '/' + forms.total]]
+      : []),
   ]) {
     const b = el('button', id === bookTab ? 'on' : '', label);
     b.type = 'button';
@@ -996,6 +1025,23 @@ function renderBook() {
         save();
       };
       row.append(pic, text, b);
+      body.appendChild(row);
+    }
+  }
+  if (bookTab === 'forms') {
+    const book = presentForms(st, t);
+    body.appendChild(el('p', 'note', book.head));
+    for (const form of book.forms) {
+      const row = el('div', 'row dex' + (form.isSeen ? '' : ' unknown'));
+      const pic = el('canvas');
+      pic.width = pic.height = 88;
+      residentIcon88(pic.getContext('2d'), form.id, 1);
+      const text = el('div', 'text');
+      text.append(el('b', '', form.name), el('small', '', form.stageName));
+      if (form.note) {
+        text.appendChild(el('span', '', form.note));
+      }
+      row.append(pic, text);
       body.appendChild(row);
     }
   }
@@ -1280,6 +1326,303 @@ $('btnMute').onclick = () => {
   beep(660, 0.1, 0.05);
 };
 
+// ---------- residents: a card for each, a sheet for one, a hand in the pool ----------
+let resSpots = {};
+const molts = []; // shells just molted out of, for the painter
+const MOLTS_KEPT = 6;
+let resOpen = ''; // whose sheet is open
+let releasing = ''; // whose return to the sea is being asked about
+const resCards = {};
+const nameOf = uid => {
+  const resident = session.resident(uid);
+  return resident ? residentName(t, resident.name) : '';
+};
+function drawResFace(canvas, form, isAsleep) {
+  const key = form + (isAsleep ? '-z' : '');
+  if (canvas.dataset.face === key) {
+    return;
+  }
+  canvas.dataset.face = key;
+  const c = canvas.getContext('2d');
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  if (R.FORM_BY_ID[form]) {
+    c.scale(canvas.width / 88, canvas.height / 88);
+    residentIcon88(c, form, isAsleep ? 0 : 1);
+  }
+}
+function renderResidents(nest) {
+  const box = $('residents');
+  box.hidden = !nest.isShown;
+  const uids = nest.residents.map(r => r.uid).join(',');
+  if (box.dataset.uids !== uids) {
+    box.dataset.uids = uids;
+    box.textContent = '';
+    for (const k of Object.keys(resCards)) {
+      delete resCards[k];
+    }
+    for (const r of nest.residents) {
+      const b = el('button', 'resCard');
+      b.type = 'button';
+      b.dataset.uid = r.uid;
+      const face = el('canvas', 'resFace');
+      face.width = face.height = 64;
+      const bar = el('span', 'resBar');
+      const barIn = el('i');
+      bar.appendChild(barIn);
+      const card = {
+        b,
+        face,
+        barIn,
+        name: el('span', 'resName'),
+        stage: el('span', 'resStage'),
+        state: el('span', 'resState'),
+      };
+      b.append(face, card.name, card.stage, card.state, bar);
+      b.onclick = () => openResident(r.uid);
+      box.appendChild(b);
+      resCards[r.uid] = card;
+    }
+  }
+  for (const r of nest.residents) {
+    const card = resCards[r.uid];
+    card.b.classList.toggle('ready', r.isReady);
+    drawResFace(card.face, r.form, r.isAsleep);
+    fill(card.name, r.name);
+    fill(card.stage, r.stageLine);
+    fill(card.state, r.status);
+    card.barIn.style.width = r.growth.progress + '%';
+  }
+  if (resOpen) {
+    renderSheet(nest);
+  }
+}
+// The sheet is built once when opened, and only its words and buttons change after: a name being
+// typed is not swept away by the next refresh.
+const SHEET_BUTTONS = [
+  ['molt', 'pet', 'feed'],
+  ['diet-shell', 'diet-fish', 'portion-full', 'portion-lean'],
+  ['auto', 'release', 'release-yes', 'release-no'],
+];
+function buildSheet() {
+  const body = $('resSheetBody');
+  body.textContent = '';
+  const face = el('canvas');
+  face.id = 'resFace';
+  face.width = face.height = 160;
+  const input = el('input');
+  input.id = 'resNameInput';
+  input.maxLength = R.NAME_MAX;
+  input.setAttribute('aria-label', t('resNameLabel'));
+  input.onchange = () => {
+    session.renameResident(resOpen, input.value);
+    input.blur();
+    refresh();
+    save();
+  };
+  body.append(face, input);
+  for (const [id, cls] of [
+    ['resForm', 'resLine'],
+    ['resStatus', 'resLine'],
+  ]) {
+    const line = el('p', cls);
+    line.id = id;
+    body.appendChild(line);
+  }
+  const bar = el('div', 'resBar');
+  bar.id = 'resGrowth';
+  bar.appendChild(el('i'));
+  body.appendChild(bar);
+  for (const [id, cls] of [
+    ['resGrowthText', 'resLine dim'],
+    ['resWill', 'resLine'],
+    ['resGauge', 'resLine dim'],
+    ['resFork', 'resLine dim'],
+    ['resHow', 'resLine dim'],
+  ]) {
+    const line = el('p', cls);
+    line.id = id;
+    body.appendChild(line);
+  }
+  for (const row of SHEET_BUTTONS) {
+    const box = el('div', 'resButtons');
+    for (const act of row) {
+      const b = el('button');
+      b.type = 'button';
+      b.dataset.act = act;
+      box.appendChild(b);
+    }
+    body.appendChild(box);
+  }
+  for (const id of ['resAsk', 'resNote', 'resRoute', 'resSlots']) {
+    const line = el('p', 'resLine dim');
+    line.id = id;
+    body.appendChild(line);
+  }
+}
+function renderSheet(nest) {
+  const r = nest.residents.find(one => one.uid === resOpen);
+  if (!r) {
+    closeResident();
+    return;
+  }
+  const body = $('resSheetBody');
+  drawResFace($('resFace'), r.form, r.isAsleep);
+  const input = $('resNameInput');
+  if (document.activeElement !== input) {
+    input.value = r.name;
+  }
+  input.disabled = !r.isKnown;
+  fill($('resForm'), r.stageLine);
+  fill($('resStatus'), r.status);
+  $('resGrowth').hidden = !r.growth.text;
+  $('resGrowth').firstChild.style.width = r.growth.progress + '%';
+  fill($('resGrowthText'), r.growth.text);
+  fill($('resWill'), r.will);
+  fill($('resGauge'), r.gauge);
+  fill($('resFork'), r.fork);
+  fill($('resHow'), r.how);
+  const isAsking = releasing === r.uid && r.canRelease;
+  fill($('resAsk'), isAsking ? r.releaseAsk : '');
+  fill($('resNote'), r.note);
+  fill($('resRoute'), r.route);
+  fill(
+    $('resSlots'),
+    [nest.slots, nest.slotNext, nest.gift, nest.stirred]
+      .filter(Boolean)
+      .join(' · '),
+  );
+  const eats = r.isKnown && !r.isEgg && !r.isFinal;
+  const shown = {
+    molt: [r.molt.text, r.molt.can, r.molt.can, 'primary'],
+    pet: [r.pet.text, r.isKnown, r.pet.can],
+    feed: [r.feed.text, r.feed.isShown, r.feed.can],
+    'diet-shell': [t('diet_shell'), eats, true, r.diet.value === 'shell'],
+    'diet-fish': [t('diet_fish'), eats, true, r.diet.value === 'fish'],
+    'portion-full': [t('portion_full'), eats, true, r.portion.value === 'full'],
+    'portion-lean': [t('portion_lean'), eats, true, r.portion.value === 'lean'],
+    auto: [nest.auto.text, true, true, nest.auto.isOn],
+    release: [t('resRelease'), r.canRelease && !isAsking, true],
+    'release-yes': [r.releaseYes, isAsking, true, 'primary'],
+    'release-no': [r.releaseNo, isAsking, true],
+  };
+  for (const b of body.querySelectorAll('button[data-act]')) {
+    const [text, isShown, can, on] = shown[b.dataset.act];
+    fill(b, text);
+    b.hidden = !isShown;
+    b.disabled = !can;
+    b.className = on === 'primary' ? 'primary' : on ? 'on' : '';
+  }
+}
+function openResident(uid) {
+  resOpen = uid;
+  releasing = '';
+  buildSheet();
+  $('resSheet').hidden = false;
+  beep(600, 0.08, 0.05);
+  refresh();
+}
+function closeResident() {
+  resOpen = '';
+  releasing = '';
+  $('resSheet').hidden = true;
+}
+$('resSheetClose').onclick = () => {
+  closeResident();
+  beep(440, 0.08, 0.04);
+};
+$('resSheet').onclick = e => {
+  if (e.target === $('resSheet')) {
+    closeResident();
+  }
+};
+$('resSheetBody').onclick = e => {
+  const b = e.target.closest('button[data-act]');
+  const resident = session.resident(resOpen);
+  if (!b || b.disabled || !resident) {
+    return;
+  }
+  const uid = resOpen;
+  const act = b.dataset.act;
+  if (act === 'molt') {
+    const molted = session.moltResident(uid, resident.form);
+    if (molted) {
+      // the sheet steps aside, so the molt is seen in the pool
+      closeResident();
+      celebrateMolt(molted.uid, molted.from, molted.to);
+    }
+  } else if (act === 'pet') {
+    petResident(uid);
+  } else if (act === 'feed') {
+    const id = session.feedResident(uid);
+    if (id) {
+      const spot = resSpots[uid];
+      if (spot) {
+        ripples.push({x: spot.x, y: spot.y, a: 0});
+      }
+      toast(fedNews(t, resident, id), false);
+      beep(740, 0.1, 0.05);
+    }
+  } else if (act.startsWith('diet-')) {
+    session.setResidentDiet(uid, act.slice(5));
+  } else if (act.startsWith('portion-')) {
+    session.setResidentPortion(uid, act.slice(8));
+  } else if (act === 'auto') {
+    session.setAutoMolt(!st.res.auto);
+  } else if (act === 'release') {
+    releasing = uid;
+  } else if (act === 'release-no') {
+    releasing = '';
+  } else if (act === 'release-yes') {
+    const name = nameOf(uid);
+    if (session.releaseResident(uid, resident.form)) {
+      toast(t('toastRelease', name), true);
+      burst(20, false);
+      closeResident();
+    }
+  }
+  beep(620, 0.06, 0.04);
+  refresh();
+  save();
+};
+// a pet: a heart every time, and it counts once the hand has rested
+function petResident(uid) {
+  const spot = resSpots[uid];
+  if (spot) {
+    hearts.push({...greetingHeart(spot, scene.u), a: 0});
+  }
+  if (session.petResident(uid)) {
+    beep(880, 0.1, 0.05);
+    setTimeout(() => beep(1175, 0.14, 0.04), 80);
+    refresh();
+    save();
+  }
+}
+// a molt, by a hand or by itself: the old shell is left on the sand
+function celebrateMolt(uid, from, to) {
+  const spot = resSpots[uid];
+  if (spot) {
+    molts.push({
+      uid,
+      stage: R.stageOf(from),
+      from,
+      x: spot.x,
+      y: spot.foot,
+      t: performance.now() / 1000,
+    });
+    molts.splice(0, Math.max(0, molts.length - MOLTS_KEPT));
+    hearts.push({...greetingHeart(spot, scene.u), a: 0});
+  }
+  const resident = session.resident(uid);
+  if (resident) {
+    toast(moltNews(t, resident, from, to), true);
+  }
+  burst(30, true);
+  beep(659, 0.15, 0.06);
+  setTimeout(() => beep(988, 0.3, 0.06), 120);
+  Platform.happyTime();
+}
+
 // ---------- loop ----------
 let prev = performance.now();
 let uiAt = 0;
@@ -1336,6 +1679,37 @@ const REACTIONS = {
       renderBook();
     }
   },
+  eggLaid() {
+    toast(t('toastEgg'), true);
+    beep(523, 0.15, 0.05);
+    setTimeout(() => beep(784, 0.25, 0.05), 120);
+  },
+  residentReady(event) {
+    const resident = session.resident(event.uid);
+    if (resident) {
+      toast(readyNews(t, resident));
+      beep(988, 0.2, 0.05);
+    }
+  },
+  residentMolted(event) {
+    celebrateMolt(event.uid, event.from, event.to);
+  },
+  slotOpened() {
+    toast(t('toastSlot'), true);
+  },
+  residentAsleep(event) {
+    const resident = session.resident(event.uid);
+    if (resident) {
+      toast(asleepNews(t, resident));
+    }
+  },
+  residentAte(event) {
+    // a little splash where it ate
+    const spot = resSpots[event.uid];
+    if (spot) {
+      ripples.push({x: spot.x, y: spot.y, a: 0});
+    }
+  },
   habitatOpened(event) {
     buildPanel();
     dialog(
@@ -1349,7 +1723,12 @@ const REACTIONS = {
     );
   },
 };
-const QUIET_BEFORE_START = {bloom: true, peak: true};
+const QUIET_BEFORE_START = {
+  bloom: true,
+  peak: true,
+  residentAte: true,
+  residentAsleep: true,
+};
 function react(event) {
   if (REACTIONS[event.type] && (started || !QUIET_BEFORE_START[event.type])) {
     REACTIONS[event.type](event);
@@ -1485,6 +1864,7 @@ window.__tidepool = {
   save,
   start,
   things: () => things.slice(),
+  resSpots: () => ({...resSpots}),
   callVisitor,
   get vis() {
     return session.visitor;

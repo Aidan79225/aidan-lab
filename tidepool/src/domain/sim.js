@@ -1,4 +1,5 @@
 // Tide Pool — game rules. No DOM here, so the same file runs in the browser and in Node tests.
+import {giftMult, newResidents} from './residents.js';
 
 // Each consumer needs `need` of its prey per individual to be fully fed.
 const SPECIES = [
@@ -246,6 +247,8 @@ function newState(now) {
     visits: {},
     decor: [],
     rules: RULES,
+    // the residents, raised from an egg: a spring tide leaves them be
+    res: newResidents(),
   };
 }
 const KEPT = [
@@ -272,6 +275,7 @@ const KEPT = [
   'habs',
   'shells',
   'daily',
+  'res',
 ];
 const upLevel = (st, id) => (st.up && st.up[id]) || 0;
 const upCost = (id, level) =>
@@ -389,6 +393,7 @@ function rates(st) {
   const bloomMult =
     st.bloom >= 1 ? BLOOM_BONUS + 0.5 * upLevel(st, 'bloom') : 1;
   const achMult = 1 + ACH_BONUS * achCount(st);
+  const resMult = giftMult(st);
 
   const per = {};
   let sum = 0;
@@ -409,6 +414,7 @@ function rates(st) {
     tideMult,
     bloomMult,
     achMult,
+    resMult,
     total:
       sum *
       harmonyMult *
@@ -416,6 +422,7 @@ function rates(st) {
       tideMult *
       bloomMult *
       achMult *
+      resMult *
       careMult(st),
   };
 }

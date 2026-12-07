@@ -1,7 +1,9 @@
 // Little Tide Pool — the picture of the pool at one moment, painted through whatever 2D context it is handed:
 // the web page's canvas, or one that writes SVG. What is shown comes in as `view`; nothing here reads a screen.
+import * as R from '../domain/residents.js';
 import * as S from '../domain/sim.js';
 import * as A from './art.js';
+import * as RA from './resident_art.js';
 
 const rnd = A.rnd;
 const SHOWN = {
@@ -224,6 +226,231 @@ function crossesPool(id) {
 function crossingX(W, visitor) {
   const along = -0.12 + 1.24 * visitor.a;
   return (visitor.dir > 0 ? along : 1 - along) * W;
+}
+
+/** How long the shell a resident molted out of lies on the sand, in seconds. */
+const SHELL_LINGER = 6;
+
+/**
+ * @param {string} uid A resident.
+ * @return {number} A number of its own, the same every time, to place it by.
+ */
+function seedOf(uid) {
+  let seed = 7;
+  for (const ch of String(uid)) {
+    seed = (seed * 31 + ch.charCodeAt(0)) % 9973;
+  }
+  return seed;
+}
+
+/** The part of the sand at each side kept clear for the rock walls. */
+const WALL = 0.06;
+
+/**
+ * The numbers a resident is placed by. Those on the sand, eggs and walkers,
+ * share its width out between them, a lane each, so none stands over another
+ * or over an egg; a swimmer has the water, and its place in the nest says
+ * where it roams.
+ * @param {!Object<string, *>} st The pool.
+ * @param {!Object<string, *>} resident One of its residents.
+ * @return {{a: number, b: number, lanes: number}} Across and down, each from
+ *     0 to 1, and how many lanes the sand is shared into.
+ */
+function placeOf(st, resident) {
+  const seed = seedOf(resident.uid);
+  const b = rnd(seed * 3.1 + 5);
+  const list = ((st.res && st.res.list) || []).filter(R.isKnown);
+  if (R.FORM_BY_ID[resident.form].swim) {
+    const place = Math.max(0, list.indexOf(resident)) % R.SLOTS_MAX;
+    return {
+      a: (place + 0.25 + 0.5 * rnd(seed * 1.7)) / R.SLOTS_MAX,
+      b,
+      lanes: 1,
+    };
+  }
+  const ground = list.filter(r => !R.FORM_BY_ID[r.form].swim);
+  const lanes = Math.max(1, ground.length);
+  const lane = Math.max(0, ground.indexOf(resident));
+  return {a: (lane + 0.5) / lanes, b, lanes};
+}
+
+/**
+ * Where a resident is and how it moves: an egg lies still on the sand, a
+ * walker goes to and fro along it, a swimmer roams the water, and one asleep
+ * stays where it is.
+ * @return {{x: number, y: number, dir: number, motion: ?Object}}
+ */
+function residentPath(view, tm, at, resident, place, isAsleep) {
+  const {W} = view;
+  const {u, sy, fy, sand, turn} = at;
+  const {a, b, lanes} = place;
+  // on the sand, the middle of its lane
+  const x = (WALL + (1 - 2 * WALL) * a) * W;
+  if (R.isEgg(resident)) {
+    return {x, y: sand(0.3 + 0.45 * b), dir: 1, motion: null};
+  }
+  const isSwimmer = R.FORM_BY_ID[resident.form].swim;
+  if (isSwimmer) {
+    const go = swing(tm, 0.16 + b * 0.06, a * 6, 0.3 * W);
+    const bob = swing(tm, 0.8, a * 9, 5);
+    if (isAsleep) {
+      // resting just over the sand where it stopped
+      return {x: (0.2 + 0.6 * a) * W, y: fy - 22 * u, dir: 1, motion: null};
+    }
+    return {
+      x: 0.5 * W + go.at,
+      y: sy + (0.35 + 0.35 * b) * (fy - sy) + bob.at,
+      dir: turn(Math.cos(go.angle)),
+      motion: {x: go, y: bob, turns: true},
+    };
+  }
+  // it walks to and fro within its lane, the whole of it clear of the next lane and of the walls
+  const half =
+    (RA.RESIDENT_HALF[resident.form] || 30) *
+    u *
+    (RA.RESIDENT_SCALE[resident.form] || 1);
+  const lane = ((1 - 2 * WALL) * W) / lanes;
+  const reach = Math.max(0, Math.min(46 * u, lane / 2 - half));
+  const go = swing(tm, 0.07 + b * 0.03, a * 6, reach);
+  const y = sand(0.3 + 0.5 * b);
+  if (isAsleep) {
+    return {x, y, dir: 1, motion: null};
+  }
+  return {
+    x: x + go.at,
+    y,
+    dir: turn(Math.cos(go.angle)),
+    motion: {x: go, turns: true},
+  };
+}
+
+/**
+ * @param {number} W The picture's width.
+ * @param {number} H
+ * @param {!Object<string, *>} st The pool.
+ * @param {!Object<string, *>} resident One of its residents.
+ * @param {number} tm The moment, in seconds.
+ * @return {?{x: number, y: number}} Where the middle of it is then; null for
+ *     one this version cannot paint.
+ */
+function residentSpot(W, H, st, resident, tm) {
+  if (!R.isKnown(resident)) {
+    return null;
+  }
+  const u = A.unitOf(W, H);
+  const fy = H * A.FLOOR;
+  const at = {
+    u,
+    fy,
+    sy: surfaceYOf(H, tideLevelOf(st)),
+    sand: b => fy + 6 + b * (H - fy) * 0.62,
+    turn: v => (v < 0 ? -1 : 1),
+  };
+  const isAsleep = R.isAsleep(st, resident);
+  const path = residentPath(
+    {W},
+    tm,
+    at,
+    resident,
+    placeOf(st, resident),
+    isAsleep,
+  );
+  const scale = u * (RA.RESIDENT_SCALE[resident.form] || 1);
+  const isSwimmer = R.FORM_BY_ID[resident.form].swim;
+  return {x: path.x, y: isSwimmer ? path.y : path.y - 10 * scale};
+}
+
+/**
+ * Paints the residents: an egg glowing as it warms and cracking near its
+ * hatching, the rest about the pool, asleep with nothing to eat and aglow
+ * when ready to molt; and the shells of those that just molted. Where each
+ * is goes in `view.resSpots`, for a hand to find it.
+ * @param {!CanvasRenderingContext2D} c
+ * @param {!Object<string, *>} view As `paintPool` has it, with `molts` the
+ *     molts of the last moments and `putResident` a surface's own way of
+ *     putting one down.
+ * @param {number} tm
+ * @param {{u: number, sy: number, fy: number, sand: function(number): number,
+ *     turn: function(number): number}} at The scene's measures.
+ */
+function paintResidents(c, view, tm, at) {
+  const st = view.st;
+  const {u} = at;
+  const put = view.putResident || RA.putResident;
+  view.resSpots = {};
+  for (const shell of view.molts || []) {
+    const age = tm - shell.t;
+    if (age < 0 || age >= SHELL_LINGER) {
+      continue;
+    }
+    const fade = 1 - age / SHELL_LINGER;
+    const scale = u * (RA.RESIDENT_SCALE[shell.from] || 1);
+    c.save();
+    c.translate(shell.x, shell.y);
+    c.scale(scale, scale);
+    RA.drawMoltShell(c, tm, 0.5, shell.stage, fade);
+    c.restore();
+    // and a ring of light where it came out
+    c.strokeStyle = `rgba(255,255,255,${0.6 * fade})`;
+    c.lineWidth = 2 * u;
+    c.beginPath();
+    c.arc(shell.x, shell.y - 10 * u, (14 + 30 * (1 - fade)) * u, 0, TAU);
+    c.stroke();
+  }
+  const list = (st.res && st.res.list) || [];
+  for (const resident of list) {
+    if (!R.isKnown(resident)) {
+      continue;
+    }
+    const place = placeOf(st, resident);
+    const a = place.a;
+    const isAsleep = R.isAsleep(st, resident);
+    const isReady = R.isReady(resident);
+    const isEgg = R.isEgg(resident);
+    const isSwimmer = R.FORM_BY_ID[resident.form].swim;
+    const scale = u * (RA.RESIDENT_SCALE[resident.form] || 1);
+    const path = residentPath(view, tm, at, resident, place, isAsleep);
+    let {x} = path;
+    const {y, dir, motion} = path;
+    const warmth = isEgg ? Math.min(1, resident.growth / R.need(resident)) : 0;
+    if (isEgg && warmth >= 0.9) {
+      // nearly out: it rocks
+      x += Math.sin(tm * 18) * 1.2 * u;
+    }
+    // the middle of it, for a glow and for a hand to find
+    const middle = isSwimmer ? y : y - 10 * scale;
+    if (isReady || isEgg) {
+      const strength = isReady ? 0.3 + 0.1 * Math.sin(tm * 2.2) : 0.25 * warmth;
+      const reach = (isReady ? 26 : 18) * scale;
+      c.globalCompositeOperation = 'lighter';
+      const g = c.createRadialGradient(x, middle, 2, x, middle, reach);
+      g.addColorStop(0, `rgba(255,236,170,${strength})`);
+      g.addColorStop(1, 'rgba(255,236,170,0)');
+      c.fillStyle = g;
+      c.fillRect(x - reach, middle - reach, reach * 2, reach * 2);
+      c.globalCompositeOperation = 'source-over';
+    }
+    const mood = isAsleep ? 0 : 1;
+    put(c, resident.form, x, y, scale, dir, tm, a, mood, !isSwimmer, 1, motion);
+    if (isEgg && warmth >= 0.5) {
+      c.save();
+      c.translate(x, y);
+      c.scale(scale, scale);
+      RA.drawEggCracks(c, tm, a, warmth);
+      c.restore();
+    }
+    if (isAsleep) {
+      // a few z's drift up over a sleeper
+      c.fillStyle = 'rgba(255,255,255,0.85)';
+      for (let i = 0; i < 3; i++) {
+        c.font = `800 ${Math.round((8 + i * 3) * u)}px ${FONT}`;
+        const zx = x + (8 + i * 6) * scale;
+        const zy = middle - (10 + i * 7) * scale;
+        c.fillText('z', zx, zy);
+      }
+    }
+    view.resSpots[resident.uid] = {x, y: middle, q: 16 * scale, foot: y};
+  }
 }
 
 // `view` holds the pool (st, session), the canvas size and scene layers, and the passing effects. `reveal` and
@@ -976,6 +1203,9 @@ function paintPool(c, view, tm, r) {
     );
   });
 
+  // the residents, in front of the creatures and behind whoever is passing
+  paintResidents(c, view, tm, {u, sy, fy, sand, turn});
+
   if (session.visitor) {
     // a visitor, with a little light of its own so it is noticed
     const v = session.visitor;
@@ -1456,4 +1686,6 @@ export {
   SHOWN,
   FONT,
   EFFECT_SECONDS,
+  SHELL_LINGER,
+  residentSpot,
 };

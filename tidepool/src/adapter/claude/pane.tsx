@@ -31,9 +31,17 @@ export type PaneHost = {
   hasPictures: boolean;
 };
 
-const TABS: readonly Tab[] = ['shop', 'pearls', 'decor', 'deeds', 'save'];
+const TABS: readonly Tab[] = [
+  'shop',
+  'nest',
+  'pearls',
+  'decor',
+  'deeds',
+  'save',
+];
 const TAB_TEXT: Record<Tab, string> = {
   shop: 'fold',
+  nest: 'tabNest',
   pearls: 'tabPearl',
   decor: 'tabDecor',
   deeds: 'tabAch',
@@ -46,6 +54,8 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
   const t = game.t;
   const hud = presentHud(game.session, t, BUY_MODES[game.mode] ?? 1);
   const state = game.state;
+  // the residents' page is there once the first egg is
+  const tabs = TABS.filter(tab => tab !== 'nest' || hud.nest.isShown);
   if (host.isGlance) {
     return (
       <Box flexDirection="column" gap="xs">
@@ -96,7 +106,7 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
       </Box>
       <Text italic>{game.word || hud.hint}</Text>
       <Box flexDirection="row" gap="xs" flexWrap="wrap">
-        {TABS.map(tab => (
+        {tabs.map(tab => (
           <Button
             key={'tab-' + tab}
             label={t(TAB_TEXT[tab])}
@@ -107,7 +117,9 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
           />
         ))}
       </Box>
-      {game.tab === 'shop' && renderShop(game, host, hud)}
+      {(game.tab === 'shop' || !tabs.includes(game.tab)) &&
+        renderShop(game, host, hud)}
+      {game.tab === 'nest' && hud.nest.isShown && renderNest(game, host, hud)}
       {game.tab === 'pearls' && renderPearls(game, host)}
       {game.tab === 'decor' && renderDecor(game, host)}
       {game.tab === 'deeds' && renderDeeds(game, host)}
@@ -351,6 +363,165 @@ function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
           />
         )}
       </Box>
+    </Box>
+  );
+}
+
+/** The residents' page: one resident at a time, and what can be done for it. */
+function renderNest(game: Game, host: PaneHost, hud: any): RenderElement {
+  const {Box, Text, Button, Progress, Svg} = host.elements;
+  const nest = hud.nest;
+  const list: any[] = nest.residents;
+  const shown = list.find(one => one.uid === game.nestPick) ?? list[0];
+  const footnotes = [
+    nest.slots,
+    nest.slotNext,
+    nest.gift,
+    nest.stirred,
+    nest.formsSeen,
+  ].filter(Boolean);
+  const dim = (text: string) =>
+    text ? (
+      <Text size="footnote" dimColor>
+        {text}
+      </Text>
+    ) : null;
+
+  return (
+    <Box flexDirection="column" gap="sm">
+      {list.length >= 2 && (
+        <Box flexDirection="row" gap="xs" flexWrap="wrap">
+          {list.map(one => (
+            <Button
+              key={'nest-pick-' + one.uid}
+              label={one.name}
+              variant={one === shown ? 'primary' : 'secondary'}
+              onPress={host.act(() => game.pickResident(one.uid))}
+            />
+          ))}
+        </Box>
+      )}
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        {host.hasPictures && shown.isKnown && (
+          <Box key="nest-face">
+            <Svg
+              source={game.residentIcon(shown.form, shown.isAsleep)}
+              alt={shown.formName}
+              width={PORTRAIT_SIZE * 2}
+              height={PORTRAIT_SIZE * 2}
+            />
+          </Box>
+        )}
+        <Box flexDirection="column" flexGrow={1}>
+          <Text weight="bold">{shown.name}</Text>
+          <Text>{shown.stageLine}</Text>
+          <Text size="footnote">{shown.status}</Text>
+        </Box>
+      </Box>
+      {shown.growth.text && (
+        <Progress
+          label={shown.growth.text}
+          value={shown.growth.progress}
+          max={100}
+        />
+      )}
+      {shown.will && <Text>{'→ ' + shown.will}</Text>}
+      {dim(shown.gauge)}
+      {dim(shown.fork)}
+      {dim(shown.how)}
+      <Box flexDirection="row" gap="sm" flexWrap="wrap">
+        {shown.molt.can && (
+          <Button
+            key="nest-molt"
+            variant="primary"
+            label={shown.molt.text}
+            onPress={host.act(() => game.moltResident(shown.uid, shown.form))}
+          />
+        )}
+        {shown.isKnown && (
+          <Button
+            key="nest-pet"
+            label={shown.pet.text}
+            dimColor={!shown.pet.can}
+            onPress={host.act(() => game.petResident(shown.uid))}
+          />
+        )}
+        {shown.feed.isShown && (
+          <Button
+            key="nest-feed"
+            label={shown.feed.text}
+            dimColor={!shown.feed.can}
+            onPress={host.act(() => game.feedResident(shown.uid))}
+          />
+        )}
+        {shown.isKnown && !shown.isEgg && !shown.isFinal && (
+          <Button
+            key="nest-diet"
+            label={shown.diet.text}
+            onPress={host.act(() =>
+              game.setResidentDiet(shown.uid, shown.diet.next),
+            )}
+          />
+        )}
+        {shown.isKnown && !shown.isEgg && !shown.isFinal && (
+          <Button
+            key="nest-portion"
+            label={shown.portion.text}
+            onPress={host.act(() =>
+              game.setResidentPortion(shown.uid, shown.portion.next),
+            )}
+          />
+        )}
+      </Box>
+      {shown.releaseAsk && game.releasing === shown.uid && shown.canRelease && (
+        <Box flexDirection="column" gap="xs">
+          <Text size="footnote">{shown.releaseAsk}</Text>
+          <Box flexDirection="row" gap="sm">
+            <Button
+              key="nest-release-yes"
+              variant="primary"
+              label={shown.releaseYes}
+              onPress={host.act(() =>
+                game.releaseResident(shown.uid, shown.form),
+              )}
+            />
+            <Button
+              key="nest-release-no"
+              label={shown.releaseNo}
+              onPress={host.act(() => game.askRelease(''))}
+            />
+          </Box>
+        </Box>
+      )}
+      <Box flexDirection="row" gap="sm" flexWrap="wrap">
+        <Button
+          key="nest-auto"
+          label={nest.auto.text}
+          plain
+          onPress={host.act(() => game.setAutoMolt(!nest.auto.isOn))}
+        />
+        {shown.isKnown && (
+          <Button
+            key="nest-name"
+            label={game.t('resRename')}
+            plain
+            onPress={host.act(() =>
+              game.renameResident(shown.uid, shown.nextName),
+            )}
+          />
+        )}
+        {shown.canRelease && game.releasing !== shown.uid && (
+          <Button
+            key="nest-release"
+            label={game.t('resRelease')}
+            plain
+            onPress={host.act(() => game.askRelease(shown.uid))}
+          />
+        )}
+      </Box>
+      {dim(shown.note)}
+      {dim(shown.route)}
+      {footnotes.map(text => dim(text))}
     </Box>
   );
 }
