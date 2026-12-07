@@ -181,11 +181,9 @@ takes in a bubble left to fade.
   and a heart for a visitor greeted.
 - The picture is painted afresh only when the pool looks different. In
   between it moves by itself: the painter says how each creature, cloud and
-  bubble is moving, and the picture carries that on in CSS.
-- The backdrop behind the conversation is still: the pool as it was when it
-  last looked different. A moving picture is drawn afresh, the whole window
-  of it, at every frame, and that kept the app busy for as long as it was
-  open.
+  bubble is moving, and the picture carries that on in CSS. The backdrop
+  moves the same way, and is shown as an image rather than a frame of its
+  own, which costs the app less than half as much at every frame.
 
 ## Coming from an older version
 

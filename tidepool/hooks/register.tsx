@@ -276,6 +276,8 @@ export const register: Register = on => {
     const {Svg} = $.ui.resolve(e);
     await read($, scene);
 
+    // An image, not a frame: it moves all the same, and a frame of the whole
+    // window cost the app more than twice as much at every frame.
     return (
       <Svg
         source={game.backdropPicture(Date.now())}
