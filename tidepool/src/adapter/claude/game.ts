@@ -149,12 +149,17 @@ const PANE_PICTURE = {width: 640, height: 400, limit: 120000};
 /**
  * The pool as it lies behind the conversation: calm, and short enough that
  * the app, which writes a backdrop out again at greater length wherever it
- * shows it still, stays within what an SVG element may hold.
+ * shows it still, stays within what an SVG element may hold. It is still as
+ * well: it fills the window under frosted panels, and a picture that moves
+ * at all is drawn afresh, the whole of it, at every frame, which kept the
+ * app busy for as long as it was open. It is painted again whenever the
+ * pool comes to look different.
  */
 const BACKDROP_PICTURE = {
   width: 800,
   height: 500,
   isCalm: true,
+  isStill: true,
   limit: 100000,
 };
 
@@ -1021,7 +1026,7 @@ export class Game {
     return {key, source, alt: this.t('title'), since: now};
   }
 
-  /** The pool as it lies behind the conversation, moving on from `now`. */
+  /** The pool as it lies behind the conversation, as it is at `now`. */
   backdropPicture(now: number): string {
     return this.picture('backdrop', BACKDROP_PICTURE, now);
   }

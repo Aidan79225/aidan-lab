@@ -62,10 +62,13 @@ const ICON_SIZE = 88;
  * @param {function(string, boolean): string} keyOf The name of the drawing
  *     of a kind, content or not.
  * @param {number} low The mood one that is not content is drawn in.
+ * @param {boolean} moves Whether it moves as the painter says, or stays
+ *     where it was at the moment painted.
  * @return {function(...*)}
  */
-function makeStamp(draw, keyOf, low) {
-  return (c, id, x, y, scale, dir, tm, seed, mood, shadow, stretch, motion) => {
+function makeStamp(draw, keyOf, low, moves) {
+  return (c, id, x, y, scale, dir, tm, seed, mood, shadow, stretch, said) => {
+    const motion = moves ? said : undefined;
     const isContent = mood === undefined || mood >= CONTENT_FROM;
     const key = keyOf(id, isContent);
     c.define(key, layer => {
@@ -137,7 +140,7 @@ function write(frame, width, height, context, style) {
  * @return {string} An SVG document.
  */
 function paintPicture(session, options, detail) {
-  const {width, height, time, isCalm = false} = options;
+  const {width, height, time, isCalm = false, isStill = false} = options;
   const state = session.state;
   const context = new SvgContext();
   const layer = () => {
@@ -167,21 +170,28 @@ function paintPicture(session, options, detail) {
     floats: [],
     moved: {},
     density: detail.density,
-    put: makeStamp(put, (id, isContent) => id + (isContent ? '' : '-sad'), 0.3),
+    put: makeStamp(
+      put,
+      (id, isContent) => id + (isContent ? '' : '-sad'),
+      0.3,
+      !isStill,
+    ),
     // a resident is awake, or asleep
     putResident: makeStamp(
       putResident,
       (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
       0,
+      !isStill,
     ),
     // a molt's shell is the web page's alone: a picture is not painted again
     molts: [],
-    mark: makeMark(context),
+    // a still picture's scenery is left where it was, unmoving
+    mark: isStill ? undefined : makeMark(context),
   };
   paintPool(context, view, time, sim.rates(state));
   // it fills whatever frame it is put in, and keeps the pool's floor in it
   const frame = 'preserveAspectRatio="xMidYMax slice"';
-  return write(frame, width, height, context, MOTION_STYLE);
+  return write(frame, width, height, context, isStill ? '' : MOTION_STYLE);
 }
 
 /** From the whole picture down to a sketch of it. */
@@ -198,10 +208,13 @@ const DETAILS = [
 /**
  * @param {!Session} session
  * @param {{width: number, height: number, time: number, limit: number,
- *     isCalm: (boolean|undefined)}} options The picture's size in its own
- *     units, the moment it shows and moves on from (in seconds, on any clock
- *     that keeps running), the most characters it may run to, and whether it
- *     is the calm picture: plainly drawn, with nobody passing through.
+ *     isCalm: (boolean|undefined), isStill: (boolean|undefined)}} options
+ *     The picture's size in its own units, the moment it shows and moves on
+ *     from (in seconds, on any clock that keeps running), the most characters
+ *     it may run to, whether it is the calm picture: plainly drawn, with
+ *     nobody passing through; and whether it is still: the pool as it is at
+ *     that moment, with nothing moving. A moving picture is drawn afresh at
+ *     every frame it is shown in, all of it however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */

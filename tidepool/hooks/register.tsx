@@ -280,7 +280,6 @@ export const register: Register = on => {
       <Svg
         source={game.backdropPicture(Date.now())}
         alt="Your tide pool: sand, rocks, weed, and everyone who lives there"
-        isInteractive
       />
     );
   });

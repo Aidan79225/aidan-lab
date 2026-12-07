@@ -182,6 +182,10 @@ takes in a bubble left to fade.
 - The picture is painted afresh only when the pool looks different. In
   between it moves by itself: the painter says how each creature, cloud and
   bubble is moving, and the picture carries that on in CSS.
+- The backdrop behind the conversation is still: the pool as it was when it
+  last looked different. A moving picture is drawn afresh, the whole window
+  of it, at every frame, and that kept the app busy for as long as it was
+  open.
 
 ## Coming from an older version
 
