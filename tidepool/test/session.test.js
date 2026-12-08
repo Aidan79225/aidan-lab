@@ -1411,7 +1411,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       shader
         .replace(/\s+/g, '')
         .includes(
-          'passes:[told,kinds,light,glow,pool,caustics,underlay,creatures,overlay,],',
+          'passes:[told,kinds,light,glow,pool,sky,caustics,underlay,creatures,overlay,weeds,afterDark,],',
         ),
       'the passes, in the painter’s order',
     );
@@ -1614,7 +1614,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       'fract(speck.x + tm * SPECK_PACE * (SPECK_PACE_LEAST + speck.y)) * WIDTH,',
       'sin(tm * SPECK_BOB_RATE + speck.x * SPECK_BOB_APART) * SPECK_BOB +',
       '(SAND_TOP - top),',
-      'reach = SPECK_SIZE + speck.x * SPECK_LARGER;',
+      'reach = SPECK_SIZE + SCATTERED.at(one).x * SPECK_LARGER;',
       'paint = paintOf(SPECK_R, SPECK_G, SPECK_B, SPECK_ALPHA);',
       // the bubbles
       'const bubble = SCATTERED.at(BUBBLE_ROW + one - SPECKS);',
@@ -1937,6 +1937,630 @@ const fresh = () => new Session(sim.newState(0), seeded());
       foamArea = Math.max(foamArea, area);
     }
     honest('OVER_COVER', roundArea + foamArea);
+
+    // the sky, the weed in the corners and what shows after dark are
+    // drawn by the shader too, as the painter draws them: in its order,
+    // by its numbers
+    from = 0;
+    for (const part of [
+      "if (shows('sky')) {",
+      'const sunK = Math.min(',
+      'if (bow > 0.01) {',
+      '// clouds that drift, grey when it rains',
+      'if (rain > 0.01) {',
+      'c.fillRect(0, 0, W, sy + 6);',
+      'for (let i = 0; i < 70; i++) {',
+      '// far off: a little boat on the horizon, gulls overhead by day',
+      "c.lineCap = 'round';",
+      'c.drawImage(scene.under, 0, 0, W, H);',
+      'c.drawImage(scene.fore, 0, 0, W, H);',
+      "if (shows('weeds')) {",
+      "if (shows('light')) {",
+      'if (night > 0.01) {',
+      'for (let i = 0; i < 40; i++) {',
+      'const mx = W * ',
+      "c.globalCompositeOperation = 'lighter';",
+      'for (let i = 0; i < 7; i++) {',
+      '// the specks in the water glow after dark',
+    ]) {
+      const at = painter.indexOf(part, from);
+      assert.ok(at > from, 'the painter draws in this order: ' + part);
+      from = at + 1;
+    }
+    const share = value => Number(value.toFixed(6));
+    const hexOf = name =>
+      '#' +
+      ['_R', '_G', '_B']
+        .map(lane =>
+          k(name + lane)
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('');
+    const bowRows = rowsOf('BOW');
+    for (const part of [
+      // the sun
+      `const sunK = Math.min(1, dayP / ${k('SUN_UNTIL')});`,
+      `const sunX = W * (${k('SUN_FROM')} + ${k('SUN_ACROSS')} * sunK);`,
+      `const sunY = H * (${k('SUN_DOWN')} - Math.sin(sunK * Math.PI) * ${k('SUN_CLIMB')});`,
+      `const sunUp = 1 - ramp(${k('SUN_FADES')}, ${k('SUN_GONE')}, dayP) + ramp(0.93, 1, dayP) * 0;`,
+      'if (sunUp > 0.01) {',
+      'const low = 1 - Math.sin(sunK * Math.PI);',
+      `const sr = (${per(k('SUN_SIZE'))} + low * ${per(k('SUN_LARGER'))}) * u;`,
+      `const warm = Math.round(${k('SUN_G')} - low * ${k('SUN_G_LESS')});`,
+      `sr * ${k('SUN_GLOW_FROM')},`,
+      `sr * ${k('SUN_GLOW_TO')},`,
+      '`rgba(255,${warm},${Math.round(' +
+        `${k('SUN_GLOW_B')} - low * ${k('SUN_GLOW_B_LESS')}` +
+        ')},${' +
+        `${k('SUN_GLOW_ALPHA')} * sunUp` +
+        '})`,',
+      `g.addColorStop(1, 'rgba(255,${k('SUN_GLOW_END_G')},${k('SUN_GLOW_END_B')},0)');`,
+      'c.fillStyle = `rgba(255,${warm},${Math.round(' +
+        `${k('SUN_B')} - low * ${k('SUN_B_LESS')}` +
+        ')},${sunUp})`;',
+      'c.arc(sunX, sunY, sr, 0, 7);',
+      // the rainbow
+      `const bow = Math.min(ramp(${k('BOW_COMES')}, ${k('BOW_FULL')}, dayP), 1 - ramp(${k('BOW_GOES')}, ${k('BOW_GONE')}, dayP));`,
+      ...bowRows.map(row => `'${row.join()}',`),
+      `c.lineWidth = ${per(2 * k('BOW_HALF'))} * u;`,
+      'c.strokeStyle = `rgba(${col},${' + `${k('BOW_ALPHA')} * bow` + '})`;',
+      `c.arc(W * ${k('BOW_X')}, sy + H * ${share(k('BOW_DOWN') / H)}, H * ${share(k('BOW_SIZE') / H)} - i * ${per(2 * k('BOW_HALF'))} * u, Math.PI, 0);`,
+      // the clouds
+      `for (let k = 0; k < ${k('CLOUDS')}; k++) {`,
+      `const pace = ${k('CLOUD_PACE')} + k * ${k('CLOUD_FASTER')};`,
+      `const way = (tm * pace + k * ${k('CLOUD_APART')}) % ${k('SKY_SPAN')};`,
+      `const x = (way - ${k('SKY_LEAD')}) * W;`,
+      `const y = H * (${k('CLOUD_DOWN')} + k * ${k('CLOUD_LOWER')});`,
+      `const q = (${per(k('CLOUD_SIZE'))} + k * ${per(k('CLOUD_LARGER'))}) * u;`,
+      `const shade = Math.round(255 - rain * ${k('CLOUD_DARKER')});`,
+      'c.fillStyle = `rgba(${shade},${shade},${Math.min(255, shade + ' +
+        k('CLOUD_BLUER') +
+        ')},${' +
+        k('CLOUD_ALPHA') +
+        '})`;',
+      'for (let j = -1; j <= 1; j++) {',
+      `x + j * q * ${k('PUFF_APART')},`,
+      `y + Math.abs(j) * q * ${k('PUFF_DOWN')},`,
+      `q * ${k('PUFF_WIDE')},`,
+      `q * ${k('PUFF_HIGH')},`,
+      // the rain
+      'c.fillStyle = `rgba(' +
+        rgb('VEIL') +
+        ',${' +
+        `${k('VEIL_ALPHA')} * rain` +
+        '})`;',
+      'c.strokeStyle = `rgba(' +
+        rgb('STREAK') +
+        ',${' +
+        `${k('STREAK_ALPHA')} * rain` +
+        '})`;',
+      `c.lineWidth = ${per(2 * k('STREAK_HALF'))} * u;`,
+      `for (let i = 0; i < ${k('STREAKS')}; i++) {`,
+      `const x = rnd(i * 1.9 + 4) * W * ${k('STREAK_SPAN')};`,
+      `const y = ((rnd(i * 5.3) + tm * (${k('STREAK_RATE')} + rnd(i) * ${k('STREAK_FASTER')})) % 1) * (sy + ${k('STREAK_BELOW')});`,
+      `c.moveTo(x - y * ${k('STREAK_DRIFT')}, y);`,
+      `c.lineTo(x - y * ${k('STREAK_DRIFT')} - ${per(k('STREAK_LEFT'))} * u, y + ${per(k('STREAK_LONG'))} * u);`,
+      // the boat
+      `const sail = (tm * ${k('BOAT_PACE')} + ${k('BOAT_START')}) % ${k('BOAT_SPAN')};`,
+      `const bx = (sail - ${k('BOAT_LEAD')}) * W;`,
+      `const by = H * ${share(k('BOAT_DOWN') / H)} + Math.sin(tm * ${k('BOAT_BOB_RATE')}) * 1;`,
+      `const q = ${per(k('BOAT_SIZE'))} * u;`,
+      `c.fillStyle = '${hexOf('HULL')}';`,
+      `c.moveTo(bx - q, by - q * ${k('HULL_HIGH')});`,
+      `c.lineTo(bx + q, by - q * ${k('HULL_HIGH')});`,
+      `c.lineTo(bx + q * ${k('HULL_BOW')}, by);`,
+      `c.lineTo(bx - q * ${k('HULL_STERN')}, by);`,
+      "c.fillStyle = '#fff';",
+      `c.moveTo(bx, by - q * ${k('SAIL_FOOT')});`,
+      `c.lineTo(bx, by - q * ${k('SAIL_TOP')});`,
+      `c.lineTo(bx + q * ${k('SAIL_OUT')}, by - q * ${k('SAIL_CORNER_FOOT')});`,
+      `c.fillStyle = '#ff${k('JIB_G').toString(16)}${k('JIB_B').toString(16)}';`,
+      `c.moveTo(bx - q * ${k('JIB_MAST')}, by - q * ${k('SAIL_FOOT')});`,
+      `c.lineTo(bx - q * ${k('JIB_MAST')}, by - q * ${k('JIB_TOP')});`,
+      `c.lineTo(bx - q * ${k('JIB_OUT')}, by - q * ${k('SAIL_CORNER_FOOT')});`,
+      // the gulls
+      'c.strokeStyle = `rgba(' +
+        rgb('GULL') +
+        ',${' +
+        `${k('GULL_ALPHA')} * (1 - night)` +
+        '})`;',
+      `c.lineWidth = ${per(2 * k('GULL_HALF'))} * u;`,
+      `for (let k = 0; k < ${k('GULLS')}; k++) {`,
+      `const pace = ${k('GULL_PACE')} + k * ${k('GULL_FASTER')};`,
+      `const way = (tm * pace + k * ${k('GULL_APART')}) % ${k('SKY_SPAN')};`,
+      `const soar = swing(tm, ${k('GULL_SOAR_RATE')}, k * ${k('GULL_TURN')}, ${k('GULL_SOAR')});`,
+      `const gx = (way - ${k('SKY_LEAD')}) * W;`,
+      `const gy = H * (${k('GULL_DOWN')} + k * ${k('GULL_LOWER')}) + soar.at;`,
+      `const flap = Math.sin(tm * ${k('GULL_FLAP_RATE')} + k * ${k('GULL_TURN')}) * ${per(k('GULL_FLAP'))} * u;`,
+      `const g = (${per(k('GULL_SIZE'))} + k) * u;`,
+      'c.moveTo(gx - g, gy - flap);',
+      `c.quadraticCurveTo(gx - g * ${k('GULL_BEND')}, gy - g * ${k('GULL_ARCH')}, gx, gy);`,
+      `c.quadraticCurveTo(gx + g * ${k('GULL_BEND')}, gy - g * ${k('GULL_ARCH')}, gx + g, gy - flap);`,
+      // the weed
+      `c.fillStyle = 'rgba(${rgb('WEED')},${k('WEED_ALPHA')})';`,
+      'for (const side of [0, 1]) {',
+      `for (let k = 0; k < ${k('WEEDS')}; k++) {`,
+      `const bx = side ? W - (${per(k('WEED_FIRST'))} + k * ${per(k('WEED_APART'))}) * u : (${per(k('WEED_FIRST'))} + k * ${per(k('WEED_APART'))}) * u;`,
+      `const h = H * (${k('WEED_HIGH')} - k * ${k('WEED_LOWER')});`,
+      `const tilt = swing(tm, ${k('WEED_RATE')}, k * ${k('WEED_TURN')} + side * ${k('WEED_SIDE_TURN')}, (${per(k('WEED_SWAY'))} * u) / h);`,
+      `const sway = tilt.at * h + (side ? -1 : 1) * h * ${k('WEED_LEAN')};`,
+      `const w = ${per(k('WEED_HALF'))} * u;`,
+      `c.moveTo(bx - w, H + ${k('WEED_BELOW')});`,
+      `c.quadraticCurveTo(bx - w + sway * ${k('WEED_LEFT_BEND')}, H - h * ${k('WEED_LEFT_UP')}, bx + sway, H - h);`,
+      `c.quadraticCurveTo(bx + w + sway * ${k('WEED_RIGHT_BEND')}, H - h * ${k('WEED_RIGHT_UP')}, bx + w, H + ${k('WEED_BELOW')});`,
+      // the stars
+      'const x = rnd(i * 3.1 + 7) * W;',
+      `const y = rnd(i * 5.7 + 1) * H * ${k('STAR_SKY')};`,
+      `const tw = 0.5 + 0.5 * Math.sin(tm * ${k('STAR_RATE')} + i * ${k('STAR_APART')});`,
+      `if (y < waveY(x, tm) - ${k('STAR_CLEAR')}) {`,
+      `(${per(k('STAR_SIZE'))} + rnd(i) * ${per(k('STAR_LARGER'))}) * u,`,
+      '`rgba(' +
+        rgb('STAR') +
+        ',${night * (' +
+        `${k('STAR_FAINT')} + ${share(1 - k('STAR_FAINT'))} * tw` +
+        ')})`,',
+      // the moon
+      `const mx = W * ${share(k('MOON_X') / W)};`,
+      `const my = Math.min(H * ${share(k('MOON_Y') / H)}, sy - 26 * u);`,
+      `const mr = ${per(k('MOON_SIZE'))} * u;`,
+      'if (my > mr) {',
+      `const g = c.createRadialGradient(mx, my, mr * ${k('MOON_GLOW_FROM')}, mx, my, mr * ${k('MOON_GLOW_TO')});`,
+      'g.addColorStop(0, `rgba(' +
+        rgb('MOON_GLOW') +
+        ',${' +
+        `${k('MOON_GLOW_ALPHA')} * night` +
+        '})`);',
+      `g.addColorStop(1, 'rgba(${rgb('MOON_GLOW')},0)');`,
+      'A.blob(c, mx, my, mr, mr, `rgba(' + rgb('MOON') + ',${night})`);',
+      `mx + mr * ${k('DARK_RIGHT')},`,
+      `my - mr * ${k('DARK_UP')},`,
+      `mr * ${k('DARK_SIZE')},`,
+      '`rgba(' + rgb('DARK') + ',${night})`,',
+      // its path on the water
+      `for (let i = 0; i < ${k('PATH_BARS')}; i++) {`,
+      `const w = (${per(k('PATH_WIDE'))} - i * ${per(k('PATH_NARROWER'))}) * u * (${k('PATH_LEAST')} + ${share(1 - k('PATH_LEAST'))} * Math.sin(tm * ${k('PATH_RATE')} + i * ${k('PATH_APART')}));`,
+      `const y = sy + ${k('PATH_DOWN')} + i * ${per(k('PATH_STEP'))} * u;`,
+      'c.fillStyle = `rgba(' +
+        rgb('PATH') +
+        ',${' +
+        `${k('PATH_ALPHA')} * night` +
+        '})`;',
+      `c.fillRect(mx - w / 2 + Math.sin(tm * ${k('PATH_SWAY_RATE')} + i) * ${k('PATH_SWAY')}, y, w, ${per(2 * k('PATH_HALF'))} * u);`,
+      // the specks' glow
+      `const k = night * (0.5 + 0.5 * Math.sin(tm * ${k('GLIMMER_RATE')} + i));`,
+      `A.blob(c, x, y, ${per(k('GLIMMER_SIZE'))} * u, ${per(k('GLIMMER_SIZE'))} * u, ` +
+        '`rgba(' +
+        rgb('GLIMMER') +
+        ',${' +
+        `${k('GLIMMER_ALPHA')} * k` +
+        '})`);',
+      `A.blob(c, x, y, ${per(k('SPARK_SIZE'))} * u, ${per(k('SPARK_SIZE'))} * u, ` +
+        '`rgba(' +
+        rgb('SPARK') +
+        ',${' +
+        `${k('SPARK_ALPHA')} * k` +
+        '})`);',
+    ]) {
+      assert.ok(painter.includes(part), 'the painter draws so: ' + part);
+    }
+    // each gull is one unit larger than the last
+    assert.strictEqual(per(k('GULL_LARGER')), 1);
+    // the glow's specks drift where the specks do, by the same two numbers
+    // (the painter says each twice), and lie as deep
+    for (const part of [
+      'const a = rnd(i * 2.3 + 5);',
+      'const b = rnd(i * 4.1 + 2);',
+      `((a + tm * ${k('SPECK_PACE')} * (${k('SPECK_PACE_LEAST')} + b)) % 1) * W`,
+      `((b + Math.sin(tm * ${k('SPECK_BOB_RATE')} + a * ${k('SPECK_BOB_APART')}) * ${k('SPECK_BOB')} + 1) % 1) *`,
+    ]) {
+      assert.strictEqual(painter.split(part).length - 1, 2, part);
+    }
+    for (const part of [
+      // the sun, its glow in parts, cut at the wave
+      'const sunUp = 1 - ramp(SUN_FADES, SUN_GONE, dayP);',
+      'if (sunUp <= 0.01) {',
+      'const sunK = min(1, dayP / SUN_UNTIL);',
+      'const low = 1 - sin(sunK * PI);',
+      'WIDTH * (SUN_FROM + SUN_ACROSS * sunK),',
+      'HEIGHT * (SUN_DOWN - sin(sunK * PI) * SUN_CLIMB),',
+      'const sr = SUN_SIZE + low * SUN_LARGER;',
+      'const green = floor(SUN_G - low * SUN_G_LESS + 0.5);',
+      'const rim = (sr * SUN_GLOW_TO) / cos(PI / SUN_PARTS);',
+      '(waveAt(sun.x + way.x * out, level) - sun.y) / max(way.y, 0.001),',
+      'mix(firstEnd, secondEnd, firstUnder / (firstUnder - secondUnder)),',
+      'const share = (isBetween ? rim : out) / (sr * SUN_GLOW_TO);',
+      'const inner = SUN_GLOW_FROM / SUN_GLOW_TO;',
+      'vec3(255, green, floor(SUN_GLOW_B - low * SUN_GLOW_B_LESS + 0.5)),',
+      'vec3(255, SUN_GLOW_END_G, SUN_GLOW_END_B),',
+      '(share - inner) / (1 - inner),',
+      'alpha = SUN_GLOW_ALPHA * sunUp;',
+      'reach = 1 / ((1 - inner) * k);',
+      'own = vec2(share * reach, 0);',
+      'color = vec3(255, green, floor(SUN_B - low * SUN_B_LESS + 0.5));',
+      'alpha = sunUp;',
+      // the rainbow
+      'ramp(BOW_COMES, BOW_FULL, dayP),',
+      '1 - ramp(BOW_GOES, BOW_GONE, dayP),',
+      'if (bow <= 0.01) {',
+      '(PI - 2 * BOW_START)) /',
+      'const r = BOW_SIZE - band * 2 * BOW_HALF + own.x;',
+      'WIDTH * BOW_X - cos(turn) * r,',
+      'top + BOW_DOWN - sin(turn) * r,',
+      'color = vec3(BOW.at(band));',
+      'alpha = BOW_ALPHA * bow;',
+      // the clouds
+      'tm * (CLOUD_PACE + cloud * CLOUD_FASTER) + cloud * CLOUD_APART,',
+      'const q = CLOUD_SIZE + cloud * CLOUD_LARGER;',
+      'const off = vec2(corner * (vec2(q * PUFF_WIDE, q * PUFF_HIGH) + PAD));',
+      '(way - SKY_LEAD) * WIDTH + puff * q * PUFF_APART + off.x,',
+      'HEIGHT * (CLOUD_DOWN + cloud * CLOUD_LOWER) +',
+      'abs(puff) * q * PUFF_DOWN +',
+      'const shade = floor(255 - rain * CLOUD_DARKER + 0.5);',
+      'color = vec3(shade, shade, min(255, shade + CLOUD_BLUER));',
+      'alpha = CLOUD_ALPHA;',
+      // the rain: its veil in the pool's pass, and under it by mixing
+      'VEIL_ALPHA * rainOf(dayP),',
+      'vec3(VEIL_R, VEIL_G, VEIL_B) / 255,',
+      'edges.z * (s.y < WALL_TOP - WALL_EDGE_HALF ? 1 : shown),',
+      'let veiled = VEIL_ALPHA * rain;',
+      'const mixed = vec3(mix(color, vec3(VEIL_R, VEIL_G, VEIL_B), veiled));',
+      'if (rain <= 0.01) {',
+      'scatterOf(streak * 3 + 1) +',
+      'tm * (STREAK_RATE + scatterOf(streak * 3 + 2) * STREAK_FASTER),',
+      '(top + STREAK_BELOW);',
+      '((streak + 0.5 + (scatterOf(streak * 3) - 0.5) * STREAK_MOVED) *',
+      '(WIDTH * STREAK_SPAN)) /',
+      'vec2(column - fall * STREAK_DRIFT, fall) +',
+      '(isLater ? vec2(-STREAK_LEFT, STREAK_LONG) : vec2(0)) +',
+      'normalize(vec2(STREAK_LONG, STREAK_LEFT)) * own.x,',
+      'color = vec3(STREAK_R, STREAK_G, STREAK_B);',
+      'alpha = STREAK_ALPHA * rain;',
+      // the boat
+      'const sail = mod(tm * BOAT_PACE + BOAT_START, BOAT_SPAN);',
+      '(sail - BOAT_LEAD) * WIDTH,',
+      'BOAT_DOWN + sin(tm * BOAT_BOB_RATE),',
+      'const q = BOAT_SIZE;',
+      'const half = (q * HULL_HIGH) / 2;',
+      'const end = isLeft ? HULL_STERN : HULL_BOW;',
+      'color = vec3(HULL_R, HULL_G, HULL_B);',
+      'const mast = boat.x - (isJib ? q * JIB_MAST : 0);',
+      'const peak = vec2(mast, boat.y - q * (isJib ? JIB_TOP : SAIL_TOP));',
+      'boat.x + way * q * (isJib ? JIB_OUT : SAIL_OUT),',
+      'boat.y - q * SAIL_CORNER_FOOT,',
+      '? mix(boat.y - q * SAIL_FOOT, out.y, (x - mast) / (out.x - mast))',
+      'color = isJib ? vec3(255, JIB_G, JIB_B) : vec3(255);',
+      // the gulls
+      'tm * (GULL_PACE + gull * GULL_FASTER) + gull * GULL_APART,',
+      'const g = GULL_SIZE + gull * GULL_LARGER;',
+      '-sin(tm * GULL_FLAP_RATE + gull * GULL_TURN) * GULL_FLAP,',
+      'const bend = vec2((isRight ? g : -g) * GULL_BEND, -g * GULL_ARCH);',
+      'HEIGHT * (GULL_DOWN + gull * GULL_LOWER) +',
+      'sin(tm * GULL_SOAR_RATE + gull * GULL_TURN) * GULL_SOAR,',
+      'curveAt(tip, bend, vec2(0), t) +',
+      'color = vec3(GULL_R, GULL_G, GULL_B);',
+      'alpha = GULL_ALPHA * (1 - now.z);',
+      // a curve, as a canvas draws it
+      'vec2(from * ((1 - t) * (1 - t)) + bend * (2 * t * (1 - t)) + to * (t * t));',
+      // hidden by the wave and the walls, and lit
+      'isCut ? waveAt(point.x, level) - point.y : WIDTH,',
+      'isWalled ? shownAt(point) : WIDTH,',
+      'a: litOf(vec4(vec3(mixed * (alpha / 255)), alpha), plainLight(point)),',
+      'spot.uv.y * size.y > (HEIGHT - WALL_TOP + WALL_EDGE_HALF) * k',
+      'spot.a * (clamp((spot.b.z - length(vec2(spot.b.xy))) * k, 0, 1) * shown),',
+      // the weed
+      '(isRight ? WIDTH : 0) + inward * (WEED_FIRST + one * WEED_APART);',
+      'const high = HEIGHT * (WEED_HIGH - one * WEED_LOWER);',
+      'sin(tm * WEED_RATE + one * WEED_TURN + (isRight ? WEED_SIDE_TURN : 0)) *',
+      'inward * high * WEED_LEAN;',
+      'const tip = vec2(foot + sway, HEIGHT - high);',
+      'vec2(foot - WEED_HALF, HEIGHT + WEED_BELOW),',
+      'foot - WEED_HALF + sway * WEED_LEFT_BEND,',
+      'HEIGHT - high * WEED_LEFT_UP,',
+      'vec2(foot + WEED_HALF, HEIGHT + WEED_BELOW),',
+      'foot + WEED_HALF + sway * WEED_RIGHT_BEND,',
+      'HEIGHT - high * WEED_RIGHT_UP,',
+      'a: litOf(paintOf(WEED_R, WEED_G, WEED_B, WEED_ALPHA), plainLight(point)),',
+      'clamp(spot.b.x * k + 0.5, 0, 1) + clamp(spot.b.y * k + 0.5, 0, 1) - 1,',
+      // the stars
+      'const star = STARS.at(index);',
+      'middle = vec2(star.x * WIDTH, star.y * (HEIGHT * STAR_SKY));',
+      'if (middle.y >= waveAt(middle.x, level) - STAR_CLEAR) {',
+      'reach = STAR_SIZE + star.z * STAR_LARGER;',
+      '(1 - STAR_FAINT) *',
+      '(0.5 + 0.5 * sin(tm * STAR_RATE + index * STAR_APART))),',
+      // the moon
+      'let middle = vec2(MOON_X, MOON_Y);',
+      'half = vec2(MOON_SIZE * MOON_GLOW_TO);',
+      'scale = 1 / (MOON_SIZE * (MOON_GLOW_TO - MOON_GLOW_FROM) * k);',
+      'reach = MOON_SIZE * MOON_GLOW_TO * scale;',
+      'MOON_GLOW_ALPHA * night,',
+      'paint = paintOf(MOON_R, MOON_G, MOON_B, night);',
+      'MOON_X + MOON_SIZE * DARK_RIGHT,',
+      'MOON_Y - MOON_SIZE * DARK_UP,',
+      'reach = MOON_SIZE * DARK_SIZE + 0.5 / k;',
+      'paint = paintOf(DARK_R, DARK_G, DARK_B, night);',
+      // its path
+      '(PATH_WIDE - bar * PATH_NARROWER) *',
+      '(1 - PATH_LEAST) * sin(tm * PATH_RATE + bar * PATH_APART));',
+      'MOON_X + sin(tm * PATH_SWAY_RATE + bar) * PATH_SWAY,',
+      'top + PATH_DOWN + bar * PATH_STEP + PATH_HALF,',
+      'half = vec2(wide / 2, PATH_HALF + PAD);',
+      'shine = vec3(paintOf(PATH_R, PATH_G, PATH_B, PATH_ALPHA * night).rgb);',
+      // the specks' glow, where the specks drift
+      'const glimmer = night * (0.5 + 0.5 * sin(tm * GLIMMER_RATE + one));',
+      'middle = speckAt(one, tm, top);',
+      'reach = isSpark ? SPARK_SIZE : GLIMMER_SIZE;',
+      '? vec3(paintOf(SPARK_R, SPARK_G, SPARK_B, SPARK_ALPHA * glimmer).rgb)',
+      'paintOf(GLIMMER_R, GLIMMER_G, GLIMMER_B, GLIMMER_ALPHA * glimmer)',
+      // lights laid over the water as the night shows it, and none of
+      // this lit by the pool's light
+      'paint = shineOf(shine, vec3(behindAt(middle.y) * lit.w + lit.rgb));',
+      'a: paint,',
+      'if (head.y < 0.5 || night <= 0.01) {',
+      'instances: 2 * WEEDS * WEED_PARTS,',
+      'instances: STARS.length + 3 + PATH_BARS + 2 * SPECKS,',
+    ]) {
+      assert.ok(shader.includes(part), 'the shader draws so: ' + part);
+    }
+    assert.ok(
+      shader
+        .replace(/\s+/g, '')
+        .includes(
+          'instances:SUN_PARTS+1+BOW.length*BOW_PARTS+CLOUDS*3+STREAKS+3+GULLS*2*GULL_PARTS,',
+        ),
+    );
+    // the stars are in their table as `rnd` places them, as closely as
+    // the table's numbers are written
+    const stars = rowsOf('STARS');
+    assert.strictEqual(stars.length, 40);
+    stars.forEach((row, i) => {
+      assert.strictEqual(row.length, 3, 'star ' + i);
+      assert.ok(near(row[0], rnd(i * 3.1 + 7), coarse), 'star ' + i);
+      assert.ok(near(row[1], rnd(i * 5.7 + 1), 5.1e-3), 'star ' + i);
+      assert.ok(near(row[2], rnd(i), 5.1e-2), 'star ' + i);
+    });
+    assert.strictEqual(bowRows.length, 6);
+
+    // where the tide stands highest the wave still lies under the band's
+    // top, and whatever is drawn on the sky and never asked whether the
+    // wave hides it stays over that: the clouds, the boat, the gulls
+    const swellHigh = k('WAVE_HEIGHT_0') + k('WAVE_HEIGHT_1');
+    const highest = H * (k('SURFACE_LOW') - k('SURFACE_TIDE')) - swellHigh;
+    assert.ok(k('BAND_TOP') <= highest);
+    const lastCloud = k('CLOUDS') - 1;
+    assert.ok(
+      H * (k('CLOUD_DOWN') + lastCloud * k('CLOUD_LOWER')) +
+        (k('CLOUD_SIZE') + lastCloud * k('CLOUD_LARGER')) *
+          (k('PUFF_DOWN') + k('PUFF_HIGH')) +
+        pad <
+        k('BAND_TOP'),
+    );
+    assert.ok(k('BOAT_DOWN') + 1 + pad < k('BAND_TOP'));
+    assert.ok(
+      H * (k('GULL_DOWN') + (k('GULLS') - 1) * k('GULL_LOWER')) +
+        k('GULL_SOAR') +
+        k('GULL_FLAP') +
+        k('GULL_HALF') +
+        pad <
+        k('BAND_TOP'),
+    );
+    // and the sun stands over it, so its glow can be cut along its sides
+    assert.ok(H * k('SUN_DOWN') < highest);
+    // what is never asked whether a wall hides it stays between the
+    // walls: the sun, the rainbow
+    const sunMost = k('SUN_SIZE') + k('SUN_LARGER') + pad;
+    assert.ok(W * k('SUN_FROM') - sunMost > k('WALL_WIDEST'));
+    assert.ok(
+      W * (k('SUN_FROM') + k('SUN_ACROSS')) + sunMost < W - k('WALL_WIDEST'),
+    );
+    const bowMost = k('BOW_SIZE') + k('BOW_HALF') + pad;
+    assert.ok(W * k('BOW_X') - bowMost > k('WALL_WIDEST'));
+    assert.ok(W * k('BOW_X') + bowMost < W - k('WALL_WIDEST'));
+    // the rainbow's ends, which are not drawn, lie under the lowest the
+    // wave goes; and its parts are short enough to pass for round
+    assert.ok(
+      (k('BOW_SIZE') + k('BOW_HALF')) * Math.sin(k('BOW_START')) <=
+        k('BOW_DOWN') - swellHigh,
+    );
+    const bowTurn = (Math.PI - 2 * k('BOW_START')) / k('BOW_PARTS');
+    assert.ok(k('BOW_SIZE') * (1 - Math.cos(bowTurn / 2)) < 0.5);
+    // the rain's veil reaches below the wave wherever that is, so the
+    // shader lays it down to the wave
+    assert.ok(6 > swellHigh);
+    // no two streaks fall within 4 units of one another: side by side
+    // they would flicker faster than anything may
+    const slant = Math.cos(Math.atan(k('STREAK_DRIFT')));
+    const between = (W * k('STREAK_SPAN')) / k('STREAKS');
+    assert.ok(between * (1 - k('STREAK_MOVED')) * slant >= 4);
+    // nor does a streak fall through one place more than three times a
+    // second
+    assert.ok(k('STREAK_RATE') + k('STREAK_FASTER') < 3);
+    // the moon stands where the painter has it at every tide
+    assert.ok(k('MOON_Y') <= highest + swellHigh - 26 * unit);
+    assert.ok(k('MOON_Y') > k('MOON_SIZE'));
+
+    // and these passes too say honestly how much they can cover. The sky:
+    // through a day of either pool, the most at once of the sun's glow
+    // (its parts, as far as the picture's top and the lowest the wave
+    // goes), the sun, the rainbow, the clouds, the streaks, the boat and
+    // the gulls
+    const rampOf = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+    const cutAt = (shape, y, isBelow) => {
+      // what of a shape lies below a height, or above it
+      const kept = [];
+      const isIn = point => (isBelow ? point[1] >= y : point[1] <= y);
+      shape.forEach((a, i) => {
+        const b = shape[(i + 1) % shape.length];
+        if (isIn(a)) {
+          kept.push(a);
+        }
+        if (isIn(a) !== isIn(b)) {
+          kept.push([a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]), y]);
+        }
+      });
+      return kept;
+    };
+    const areaOf = shape =>
+      Math.abs(
+        shape.reduce((sum, a, i) => {
+          const b = shape[(i + 1) % shape.length];
+          return sum + a[0] * b[1] - b[0] * a[1];
+        }, 0),
+      ) / 2;
+    let cloudsArea = 0;
+    for (let i = 0; i < k('CLOUDS'); i++) {
+      const q = k('CLOUD_SIZE') + i * k('CLOUD_LARGER');
+      cloudsArea +=
+        3 * 4 * (q * k('PUFF_WIDE') + pad) * (q * k('PUFF_HIGH') + pad);
+    }
+    let bowArea = 0;
+    bowRows.forEach((row, i) => {
+      bowArea +=
+        (Math.PI - 2 * k('BOW_START')) *
+        (k('BOW_SIZE') - i * 2 * k('BOW_HALF')) *
+        2 *
+        (k('BOW_HALF') + pad);
+    });
+    const streaksArea =
+      k('STREAKS') *
+      Math.hypot(k('STREAK_LEFT'), k('STREAK_LONG')) *
+      2 *
+      (k('STREAK_HALF') + pad);
+    const boat = k('BOAT_SIZE');
+    const boatArea =
+      (2 * boat + 2 * pad) * (boat * k('HULL_HIGH') + 2 * pad) +
+      (boat * k('SAIL_OUT') + 2 * pad) * (boat * k('SAIL_TOP') + pad) +
+      (boat * k('JIB_OUT') + 2 * pad) * (boat * k('JIB_TOP') + pad);
+    let gullsArea = 0;
+    for (let i = 0; i < k('GULLS'); i++) {
+      const g = k('GULL_SIZE') + i * k('GULL_LARGER');
+      // a wing is no longer than from its tip to where it bends toward,
+      // and on to the gull's middle
+      gullsArea +=
+        2 *
+        (Math.hypot(
+          g * (1 - k('GULL_BEND')),
+          g * k('GULL_ARCH') + k('GULL_FLAP'),
+        ) +
+          Math.hypot(g * k('GULL_BEND'), g * k('GULL_ARCH'))) *
+        2 *
+        (k('GULL_HALF') + pad);
+    }
+    let skyArea = 0;
+    for (const isReef of [false, true]) {
+      for (let clock = 0; clock < STAGE.DAY; clock += 0.25) {
+        const dayP = clock / STAGE.DAY;
+        const level = STAGE.tideLevelAt(clock, isReef);
+        const top = H * (k('SURFACE_LOW') - k('SURFACE_TIDE') * level);
+        let area = cloudsArea + boatArea + gullsArea;
+        if (1 - rampOf(k('SUN_FADES'), k('SUN_GONE'), dayP) > 0.01) {
+          const sunK = Math.min(1, dayP / k('SUN_UNTIL'));
+          const low = 1 - Math.sin(sunK * Math.PI);
+          const sr = k('SUN_SIZE') + low * k('SUN_LARGER');
+          const sun = [
+            W * (k('SUN_FROM') + k('SUN_ACROSS') * sunK),
+            H * (k('SUN_DOWN') - Math.sin(sunK * Math.PI) * k('SUN_CLIMB')),
+          ];
+          const parts = k('SUN_PARTS');
+          const rim = (sr * k('SUN_GLOW_TO')) / Math.cos(Math.PI / parts);
+          const glow = Array.from({length: parts}, (_, i) => [
+            sun[0] + Math.cos((i * 2 * Math.PI) / parts) * rim,
+            sun[1] + Math.sin((i * 2 * Math.PI) / parts) * rim,
+          ]);
+          area +=
+            areaOf(cutAt(cutAt(glow, 0, true), top + swellHigh, false)) +
+            (2 * (sr + pad)) ** 2;
+        }
+        const bow = Math.min(
+          rampOf(k('BOW_COMES'), k('BOW_FULL'), dayP),
+          1 - rampOf(k('BOW_GOES'), k('BOW_GONE'), dayP),
+        );
+        const rain = Math.min(
+          rampOf(k('RAIN_FROM'), k('RAIN_FULL'), dayP),
+          1 - rampOf(k('RAIN_EASING'), k('RAIN_UNTIL'), dayP),
+        );
+        area += (bow > 0.01 ? bowArea : 0) + (rain > 0.01 ? streaksArea : 0);
+        skyArea = Math.max(skyArea, area);
+      }
+    }
+    honest('SKY_COVER', skyArea);
+    // the weed: over a long while, the most its strips cover at once of
+    // what is over the picture's foot
+    const curveAt = (a, b, c, t) =>
+      a.map((v, i) => v * (1 - t) ** 2 + b[i] * 2 * t * (1 - t) + c[i] * t * t);
+    let weedArea = 0;
+    for (let tm = 0; tm < 60; tm += 0.05) {
+      let area = 0;
+      for (const side of [0, 1]) {
+        for (let i = 0; i < k('WEEDS'); i++) {
+          const inward = side ? -1 : 1;
+          const foot =
+            (side ? W : 0) + inward * (k('WEED_FIRST') + i * k('WEED_APART'));
+          const high = H * (k('WEED_HIGH') - i * k('WEED_LOWER'));
+          const sway =
+            Math.sin(
+              tm * k('WEED_RATE') +
+                i * k('WEED_TURN') +
+                side * k('WEED_SIDE_TURN'),
+            ) *
+              k('WEED_SWAY') +
+            inward * high * k('WEED_LEAN');
+          const tip = [foot + sway, H - high];
+          const half = k('WEED_HALF');
+          const rung = t => {
+            const left = curveAt(
+              [foot - half, H + k('WEED_BELOW')],
+              [
+                foot - half + sway * k('WEED_LEFT_BEND'),
+                H - high * k('WEED_LEFT_UP'),
+              ],
+              tip,
+              t,
+            );
+            const right = curveAt(
+              [foot + half, H + k('WEED_BELOW')],
+              [
+                foot + half + sway * k('WEED_RIGHT_BEND'),
+                H - high * k('WEED_RIGHT_UP'),
+              ],
+              tip,
+              t,
+            );
+            const across = [right[0] - left[0] + 0.001, right[1] - left[1]];
+            const wide = Math.hypot(...across);
+            return [
+              left.map((v, lane) => v - (across[lane] * pad) / wide),
+              right.map((v, lane) => v + (across[lane] * pad) / wide),
+            ];
+          };
+          const parts = k('WEED_PARTS');
+          for (let part = 0; part < parts; part++) {
+            const lower = rung(part / parts);
+            const upper = rung((part + 1) / parts);
+            const strip = cutAt([...lower, upper[1], upper[0]], H, false);
+            area += strip.length > 2 ? areaOf(strip) : 0;
+          }
+        }
+      }
+      weedArea = Math.max(weedArea, area);
+    }
+    honest('WEED_COVER', weedArea);
+    // after dark: every star, the moon's glow, the moon and its dark,
+    // the path's bars at their widest, and each speck's glimmer and spark
+    let darkArea =
+      (2 * k('MOON_SIZE') * k('MOON_GLOW_TO')) ** 2 +
+      square(k('MOON_SIZE')) +
+      square(k('MOON_SIZE') * k('DARK_SIZE')) +
+      specks * (square(k('GLIMMER_SIZE')) + square(k('SPARK_SIZE')));
+    for (const star of stars) {
+      darkArea += square(k('STAR_SIZE') + star[2] * k('STAR_LARGER'));
+    }
+    for (let i = 0; i < k('PATH_BARS'); i++) {
+      darkArea +=
+        (k('PATH_WIDE') - i * k('PATH_NARROWER')) * 2 * (k('PATH_HALF') + pad);
+    }
+    honest('DARK_COVER', darkArea);
   }
 
   // the pool's clock is said in the dots, and an egg stays in the pool,

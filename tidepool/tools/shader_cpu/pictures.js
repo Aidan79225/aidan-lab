@@ -18,7 +18,10 @@
  * the painter's scenery out of the plain pictures (pool_painter.js's
  * `SCENERY`, with commas between), for a shader that does not draw them
  * yet; 'moving' is all of them but the light. --bloom 1 puts the pool in
- * bloom. The pools: new (empty), owner (a pool some way on), nest (the
+ * bloom. --limit is how many characters a plain picture may take, the
+ * backdrop's own 100000 unless given: the fullest reef's does not fit in
+ * that and is painted thinner, so to see every creature the stage draws
+ * beside the painter's, give it more. The pools: new (empty), owner (a pool some way on), nest (the
  * same with residents: one that swims and one that walks, each ready to
  * molt, one asleep and an egg, and a kind gone hungry), tide and reef (the
  * fullest of each). --pools new,reef writes only those. No save is read.
@@ -162,13 +165,18 @@ function main() {
     ahead: '0',
     without: '',
     bloom: '0',
+    limit: String(PLAIN.limit),
     pools: Object.keys(POOLS).join(','),
   });
   const out = resolve(given.out);
   const time = Number(given.time);
   const tideT = Number(given.tideT);
   const isBlooming = given.bloom === '1' || given.bloom === 'true';
-  const plain = {...PLAIN, without: withoutOf(given.without)};
+  const plain = {
+    ...PLAIN,
+    limit: Number(given.limit),
+    without: withoutOf(given.without),
+  };
   mkdirSync(out, {recursive: true});
   for (const pool of given.pools.split(',')) {
     if (!(pool in POOLS)) {

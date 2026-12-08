@@ -283,3 +283,97 @@ gives the same Svg apart from the clock and tm dots.
 To be looked at in the app, since no emulator can: the first frame after a
 restart at night; the pool after the window was hidden two minutes (does the
 tide still agree with the toast?); rain, for the flash rule.
+
+## 8. As built (0.5.0)
+
+Everything in section 3 is drawn by the shader. Nothing that moves by the
+clock is left in the picture.
+
+The passes, in order, and what each says it may cover (in windows of the
+widest crop, 2.4 to 1; a test works each one out from the painter's numbers
+and fails if the shader says less, or over 0.006 more):
+
+| Pass        | What it is                                                                                                         | Cover        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
+| `told`      | buffer: the dots read once                                                                                         |              |
+| `kinds`     | buffer: each kind's place in the atlas                                                                             |              |
+| `light`     | buffer, 41 x 51: the hour's light, a bloom's wash                                                                  |              |
+| `glow`      | buffer: the shafts of light                                                                                        |              |
+| `pool`      | picture: the still pool lit, the band of water, the rain's veil, the walls, the sand over the den                  | whole window |
+| `sky`       | sun's glow (16 parts) and sun, rainbow (6 bands of 20 parts), 9 puffs of cloud, 70 streaks, boat, gulls (18 parts) | 0.22         |
+| `caustics`  | the light's lines on the sand                                                                                      | 0.09         |
+| `underlay`  | far school, the surface's lines, the rain's rings                                                                  | 0.065        |
+| `creatures` | every creature                                                                                                     | 0.5, 1 or 2  |
+| `overlay`   | a bloom's lights, specks, bubbles, foam, sparkles                                                                  | 0.072        |
+| `weeds`     | ten weeds, each a strip of 6 parts between the painter's two curves                                                | 0.054        |
+| `afterDark` | 40 stars, the moon's glow, the moon and its dark, 7 bars of its path, 30 specks' glimmer and spark                 | 0.093        |
+
+With nine tables that is 21 of the 24 passes a shader may have, and 14765 of
+its 16384 bits.
+
+Sharpness, as `claude plugin validate` reports it (weak GPU / fast GPU):
+
+| File                        | 0.4.8       | 0.5.0       |
+| --------------------------- | ----------- | ----------- |
+| `stage_shader_cover_0_5.ts` | 0.97 / 1.95 | 0.92 / 1.87 |
+| `stage_shader_cover_1.ts`   | 0.76 / 1.49 | 0.74 / 1.46 |
+| `stage_shader.ts` (cover 2) | 0.57 / 1.11 | 0.56 / 1.10 |
+
+All three run on any GPU. The fullest pool stands 0.06 over the 0.50 under
+which a weak GPU would be shown the picture alone; a pass added now must
+cover little.
+
+What differs from the plan above:
+
+- No pass has a `blend`. The painter's 'lighter' shows in the app as
+  `mix-blend-mode: screen`, so each light (a bloom's wash and lights, the
+  sparkles, the moon's path, the specks' glow) is laid as screen would lay
+  it over what the shader knows is behind it there (the water in the hour's
+  light), as a plain 'over' paint. Over a creature it is a little off.
+- The rain's veil is in the pool's pass, not a shape. The sun, the rainbow
+  and the clouds, which the painter draws under the veil, are mixed with
+  its colour where they are drawn, which comes to the same.
+- The sun's glow is sixteen parts round the sun, each cut along the wave by
+  where its corners are put (a corner may not be asked, pixel by pixel,
+  whether the wave hides it: over a shape that large the answer does not
+  run straight between its corners). The rainbow's bands and the gulls'
+  wings are short straight parts; the rainbow's ends, which lie under the
+  wave at every tide, are not drawn.
+- Rain is scattered by the shader's own numbers, not the painter's `rnd`:
+  the streaks one to a column 12.6 units wide and moved within the middle 0.6
+  of it, so no two fall within 4 units of one another. The stars keep the
+  painter's places, in a table, written to three, two and one decimals
+  (their height and size matter less).
+- The moon stands at one place: the painter's `min(H * 0.1, sy - 26 * u)`
+  is `H * 0.1` at every tide of either pool, and a test says so.
+- The weeds, the sky's things and the creatures are lit at their corners,
+  not at each pixel: 0.8 against 2.1 ms a window.
+- The emulator's reference picture takes `--limit`, since the fullest
+  reef's plain picture does not fit in the backdrop's own 100000.
+
+What remains imperfect:
+
+- Rain's streaks and rings land elsewhere than the painter's (by design).
+- A light over a creature is screened over the water behind, not over the
+  creature.
+- The rainbow's edge is 20 straight parts a band: under half a unit from
+  round.
+- As in 0.4.x: eggs, snail trails, sleepers' z's and walkers' ready glows
+  stay in the picture; a want's bubble slips a few units against a bobbing
+  host.
+- The emulator and the painter agree to between 2 and 6 of 255 a lane in a
+  full pool (nearly all of it the creatures' soft insides and the plain
+  picture's fading copies), under 1.1 in an empty one. No emulator shows
+  what the app's GPU does with it.
+
+To be looked at in the app, since no emulator can:
+
+1. Rain (the pool's clock near 110 of 360): that the app does not stop the
+   shader for flashing, and that the streaks read as rain.
+2. Night: the first frame after a restart at night, and whether the stars,
+   the moon, its path and the specks' glow sit as on the web page (the
+   lights are the one place this shader's arithmetic stands in for the
+   app's blending).
+3. The pool after the window was hidden two minutes: does the tide still
+   agree with the toast, and do the sun and the clouds stand where the
+   classic backdrop has them?

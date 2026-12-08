@@ -203,11 +203,17 @@ takes in a bubble left to fade.
   lines on the sand, the far school, the surface's lines and the rain's
   rings under the creatures, and over them a bloom's gold lights (faded in
   and out by a `bloom` value the app eases), the specks, the bubbles, the
-  foam and the sparkles. The rain's rings alone land elsewhere than the
-  painter's, scattered by the shader's own numbers. (The sun, the moon, the
-  stars, the clouds' drift, the rain itself, the rainbow and the swaying
-  weed are not drawn on the stage yet: work in progress.) The den is hidden
-  under sand
+  foam and the sparkles. So with the sky: the sun and its glow, the
+  rainbow, the clouds (greyer in rain), the rain and the grey it lays over
+  the sky, the boat and the gulls, each hidden by the wave and the walls
+  where the painter hides it. Over the creatures it draws the weed that
+  sways in the corners, and after dark, over everything and not darkened by
+  the night, the stars, the moon, the moon's path on the water and the
+  specks' glow. The rain alone lands elsewhere than the painter's: its
+  streaks and its rings are scattered by the shader's own numbers, the
+  streaks kept at least four units apart so that none flickers beside
+  another. Nothing that moves by the clock is left to the picture. The den
+  is hidden under sand
   drawn as the painter lays it, and the picture is painted again only when
   a creature comes, goes or changes, when the pool's clock has come eight
   seconds apart from the shader's count, and otherwise once an hour: each
@@ -226,7 +232,9 @@ takes in a bubble left to fade.
   painter puts there (an egg, a snail's trail, a want's bubble, or a plant's
   foot that reaches the den is hidden under it).
 - The app makes the stage's picture less sharp the more of the window its
-  creatures may cover between them, as its shader declares. So there are
+  creatures may cover between them, as its shader declares (and a little
+  less for the sky, the weed and the rest, which declare what they cover
+  too). So there are
   three copies of the shader, declaring half a window, one and two
   (`stage_shader.ts` is the source; `npm run shaders` writes the other two
   from it), and the stage plays the least its creatures' boxes fit in: a
