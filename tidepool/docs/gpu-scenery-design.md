@@ -1,0 +1,278 @@
+# The whole pool on the GPU (0.5.0)
+
+The stage (0.4.x) lets the GPU draw the creatures; everything else is baked in
+the still picture, repainted every five minutes, and each new picture starts
+the shader over (the creatures freeze for a second or more). So the light of
+day, the tide, the clouds, the bubbles and the water's surface stand still, and
+the pool stutters whenever they are painted anew. 0.5.0 moves all of that onto
+the GPU: the picture under the shader no longer depends on the clock, and is
+painted anew only when the cast changes.
+
+Facts this rests on (types file, README): one Svg under one Shader; the shader
+reads the Svg's pixels (`scene`), eight eased `values` at 10 bits ("send state,
+never a stream on a timer"), `time` (seconds since its start) and nothing else;
+a new Svg source starts it over; `claude plugin validate` lowers the whole
+picture's sharpness until the worst case fits about 10 ms a frame, and charges
+a `shapes` pass by its declared `cover`, so small things belong in shapes
+passes with a small cover and the full-window `picture` pass must stay light.
+
+## 1. The clock
+
+- A new header dot carries the pool's clock at the moment the picture is
+  painted for: `tideT mod 360` (DAY, a whole number of tides) over 24 bits.
+  The shader's clock is `clock + time`. From it, with the painter's own
+  formulas (pool_painter.js `lightOf`, `tideLevelOf`, sun, rain, bow):
+  `dayP`, `night`, `dusk`, `rain`, `bow`, the sun's place, the tide.
+- The header's dusk and night dots go, and the two glint phases with them.
+  The painter moves its scenery by the picture's `time` option (`tm`), which
+  is not the pool's clock: a second header dot carries `tm` over 24 bits,
+  wrapped to TM_SPAN = 4096 s, and the shader's is `tm + time`. So that the
+  painter's own pictures (the warm-up's, and the test's) agree with the
+  shader, game.ts hands every backdrop picture its time already wrapped to
+  TM_SPAN: the creatures' motions are functions of `tm` too, so nothing else
+  changes, and once in 68 minutes the scenery skips. Past the span the
+  shader's `tm` runs on unwrapped until the next picture; 32-bit floats hold
+  it to a few thousandths of a second for hours.
+- Creature dots already carry their own phases; they stay as they are.
+- The tide: the painter's level is a step (0 or 1; the reef a constant 0.5).
+  The shader eases it: `level` goes 0 to 1 over TIDE_EASE = 4 s from the
+  moment the painter's would jump, and back likewise. The surface is at
+  `H * (0.3 - 0.12 * level)`.
+- Swimmers' heights depend on the surface. Each creature gets one more dot:
+  its y at the other tide (painted twice: the lift is taken at low and at
+  high tide and paired in order; the reef needs one). The shader mixes the two
+  by `level`. CREATURE_DOTS 7 to 8. (If the picture comes too long for the
+  limit, pack it: most creatures' two heights are equal.)
+- game.ts: STAGE_SCENERY_MS goes. A picture is painted anew for the cast alone
+  (and `castKey` gains what the stage picture now depends on and did not hold:
+  whether there is an oyster, `pearls > 0`; which kind the wants bubble is
+  over). Drift: the game's `tideT` moves with watched seconds, the shader's
+  clock with its own time; where they come apart by more than STAGE_DRIFT_S
+  (8 s; a sleep, a pause), the picture is painted anew, no sooner than
+  STAGE_FEWEST_MS after the last.
+
+## 2. The picture under the shader (isStaging)
+
+Painted without, because the GPU draws them (section 3):
+
+- the whole-pool light: the edge vignette, dusk, night; stars, moon, moon
+  path, glowing specks;
+- the sun, the rainbow, the three drifting clouds, the rain (veil, streaks,
+  rings), the boat, the gulls;
+- light shafts, caustic lines on the sand, the far school;
+- bloom (wash and lights), drifting specks, bubbles;
+- the surface: both lines, foam, sparkles;
+- the ten corner weeds (the `front` group, and its small copies in the den,
+  hold the rock walls alone);
+- every creature, as before.
+
+Kept: the static sky layer, the static under layer, eggs, snail trails, ready
+glows, sleepers' z's, the fore walls, the den. The wants bubble is lifted as a
+creature of its own kind (the bubble and its icon), with its host's motion
+across and its own nod up and down, so it follows its host.
+
+The water's edge: the painter clips the under layer to below the moving wave.
+The stage picture clips it at a straight line instead, at BAND_FOOT (the
+lowest the wave goes at low tide, a little below: 156), so the picture shows
+sky down to there. Between BAND_TOP (84) and BAND_FOOT the shader draws the
+water itself where a point is below the wave now: the under layer there is the
+plain water gradient (check: nothing else of the under layer reaches above
+BAND_FOOT; if a hill or rock does, say so and carry on with the gradient plus
+that). The rock walls stand in the band at both edges: the shader must leave
+them, and what grows on them, as painted, with no fringe to be seen. Choose
+the way (the walls' edge polyline as a shader table held to art.js by a test,
+with the outline's half width; or the copies in the den; or both) and check it
+in the emulator at low and high tide.
+
+Where no shader plays, the Svg alone shows: an unlit, empty pool with its den.
+That was so already (the classic backdrop is the answer); the warm-up picture
+is unchanged: a plain, lit, still picture with everything in it, shown as it
+is while `head` does not read.
+
+## 3. What the shader draws
+
+`pool` (the picture pass; keep it light): scene; the water in the band; the
+den's sand (as now, but its glint lines go to the caustics below); then the
+whole-pool light (vignette, dusk, night from the clock) over all of it. While
+the dots do not read (warm-up), the scene passes through untouched.
+
+Shapes passes, each with an honest, small `cover`, each lighting what it draws
+with `lightAt` unless the painter draws it after the light. A pass paints
+premultiplied; `vec4(rgb, 0)` adds light (the painter's 'lighter'), so one
+pass can hold both kinds. In the painter's order:
+
+1. `sky`: sun (halo and disc), rainbow, three drifting clouds (greyed by
+   rain), rain veil and 70 streaks, boat, three gulls with their flap. Hidden
+   below the wave. Then, unlit (the painter draws them over the night): 40
+   stars with their twinkle, hidden near the wave as the painter does; the
+   moon (halo, disc, crescent), its height following the tide.
+2. `under`: five light shafts (adding; fading toward the walls rather than
+   passing behind them), six caustic lines over all the sand including the den
+   (adding), the far school of eleven (their bob too).
+3. `creatures`, as now, plus the second height. Their light comes from the
+   clock.
+4. `motes`: bloom's wash and 22 lights (adding; `bloom` is a new `value`, 0 or
+   1, which the app eases: a fade for free), 30 drifting specks, 10 bubbles
+   with their wobble; unlit: the 30 glowing specks at night. All follow the
+   eased surface where the painter's formulas use `sy`. Hidden behind the
+   walls (`frontAt`).
+5. `surface`: the two surface lines along the wave, foam, sparkles (scaled by
+   the eased level), rain rings; unlit: the moon's path.
+6. `weeds`: the ten corner weeds as strips following the painter's two curves,
+   swaying, drawn over the creatures, lit.
+
+Order between passes follows the painter where it can be seen. Everything is
+drawn at 30 fps from the clock alone: no buffer holds history.
+
+The flash rule (look.md): nothing may swing between light and dark more than
+three times a second over a patch. The painter's rates are below that
+(twinkle 2 and 3 rad/s); rain streaks are thin and sparse. Keep them so.
+
+## 4. Sharpness is the budget
+
+After each step, `claude plugin validate .` must say "runs on any GPU" for all
+three cover files, and the sharpness of each is reported next to 0.4.8's
+(0.97/1.95, 0.76/1.49, 0.57/1.11). The owner finds the picture soft already:
+a step that costs more than a few hundredths needs a cheaper way (a smaller
+cover, fewer loop turns, culling by `hide`), not acceptance. The creatures'
+cover tiers stay.
+
+## 5. Looking at it: the shader on the CPU
+
+`tools/shader_cpu/` runs the shader file itself on the CPU (a mock of
+'claude-code/shader' plus a rewrite of arithmetic into vector calls), over a
+picture rasterised by headless Chromium, and writes PNGs: the frame at given
+times, next to the painter's own picture of the same moment (the plain, lit
+picture at `tm0 + t`, tide and light as they then are). That pair is the
+check for every element: same place, same colour, at several times, low and
+high tide, day, dusk, night, rain, bloom, tide pool and reef, 1.2:1, 1.6:1 and
+2.4:1 windows.
+
+## 6. Tests and rules that stand
+
+- Every number or table the shader repeats is held to stage.js or to the
+  painter's source by test/session.test.js, as now; new ones follow suit.
+- The shader never reads `res`.
+- `npm run shaders` after every change to stage_shader.ts.
+- Layering, text.js for all text in English and Chinese, Google style, CRLF
+  files kept CRLF, hooks/make-colors.* untouched.
+- The web game and the pane's picture do not change: the painter gains
+  options, it loses nothing.
+
+## 7. Decisions after review (these override anything above that differs)
+
+Measured with `claude plugin validate` (throwaway plugins): the validator
+lowers sharpness until the frame costs about 10 ms; below 0.50 on a weak GPU
+the verdict turns to "needs a fast GPU", and cover 2 sits at 0.57. Per-pixel
+arithmetic in a shapes paint is charged cover times its worst case whatever
+its branches; in the picture pass a test on position does save. A sample of a
+small buffer is nearly free; buffers and vertices cost next to nothing.
+
+Cost rules:
+
+- The whole-pool light is a small buffer (`light`, about 40 by 50, float 16,
+  linear, in picture units, written each frame from the clock): add.rgb and
+  keep. The pool pass reads it once a pixel; sprites read it in `place` and
+  carry their lit, premultiplied colour in `a`. The bloom's wash folds into
+  it (add + wash * keep, below the surface). Put the dusk stops on texel rows.
+- Light shafts are a small buffer too (`glow`, about 100 by 63), read once in
+  the pool pass, which cuts them at the wave and at the walls.
+- The rain veil and the water band are in the pool pass, behind tests on y.
+  Sun, bow and clouds are mixed with the veil's colour beforehand
+  (source-over commutes that way).
+- The den's sand stays in the pool pass. Never move it to a shapes pass.
+- Mixed passes are instanced quads (count 4, strip), told apart by instance
+  index; no 'points', no 'lines' (their sizes are in target pixels or
+  unstated). Only the weeds have their own vertex count.
+- Never `clear: true` on a pass onto the picture.
+- Light added (the painter's 'lighter') goes in passes with `blend: 'add'`,
+  which the types document; the passes and tables must stay within 24, so
+  merge the rnd tables into one or two (a table holds 256 rows of 4).
+- The painter's `rnd` cannot be computed in 32-bit floats: every rnd-placed
+  thing reads a table row held to the painter by a test, rounded (whole
+  units or 3 decimals: 13 bits a number; the file has 16384 bits, 6148 used).
+  Rain streaks and rain rings use the shader's own whole-number hash instead
+  (the rings' seed is unbounded): spread the streaks' columns evenly with a
+  jitter so that no two paths lie within 4 units (the flash rule), and leave
+  rain out of the emulator's comparison.
+- Expect about 0.90 / 0.73 / 0.56 (weak) against 0.97 / 0.76 / 0.57. Report it
+  after each step; a step that costs visibly more needs a cheaper way.
+
+The walls: 13 points a side, evenly spaced from y = 55 to 500 (art.js
+buildScene's fore layer), so the edge at any y is two table rows and a mix.
+That edge is the mask for everything the painter hides behind the walls:
+sun's halo, clouds, veil, streaks, boat, gulls, shafts, caustics, school,
+bloom, specks, bubbles, surface lines, rings, foam, sparkles, the band's
+water. In the band the pool pass draws the wall's edge itself near the edge
+(gradient #2c3840 to #5c6c75 over 66.56 units, outline #222d34 2.3 wide), so
+no blurred sky shows beside it; the shader owns the water a few units past
+the picture's clip line for the same reason. The creatures keep `frontAt`
+(the den's copies), so they still pass behind overhanging moss. Not masked,
+because the painter draws them last: stars, moon, moon path, glowing specks,
+weeds.
+
+The band: BAND_TOP 84; BAND_FOOT 156 in the tide pool, 130 on the reef (its
+surface stands at 120, and a polyp grows on the wall at 152). On the reef the
+band's water is the gradient under the reef's tint (art.js: source-atop,
+rgba(90,255,225,0.28) at the top to rgba(70,225,215,0.16) at y = 375); take
+the mix from the painter's own raster in the emulator.
+
+Order, as the painter has it: pool (scene, veil, band, shafts, den, light);
+sky things (sun, bow, clouds, streaks, boat, gulls); school; surface lines
+and rain rings (under the otters); caustics; creatures; bloom lights, specks,
+bubbles; foam and sparkles; weeds; then unlit and over all: stars, moon (at
+(240, 50): its height does not in fact change with the tide at this size; its
+halo is not hidden by the water), moon path, glowing specks.
+
+Cut at the moving wave, as the painter's clip does: shafts, bloom's wash and
+lights, bubbles, and every creature that does not float (a test in their
+paint). Not cut: specks, glowing specks, moon path, moon, stars (their own
+rule: above the wave by 6).
+
+While the dots do not read (the warm-up's plain picture; a window too narrow)
+every pass draws nothing and the pool pass shows the scene as it is. `warm`
+gates the signal dot alone, as now. `told`, `kinds`, `light` and `glow` are
+written every frame (the app may clear buffers when values change).
+
+The second height: only goby, octopus, seal, eel, otter, awake swimming
+residents and the wants bubble over these differ with the tide (at most about
+40 in a full pool). Take both lifts in one paint, the tide forced to 0 and to
+1 through a painter option (which also lets the emulator's reference picture
+be painted at an eased level), pair them in order, check kind and x agree
+(else no stage picture), and carry the second height only for those that
+differ: a flag, and their extra dots after the rest. The reef needs none.
+
+Kept in the picture and known to be imperfect, as in 0.4.x: eggs, snail
+trails, sleepers' z's and walkers' ready glows (hidden where they reach the
+den). A swimming resident's ready glow is lifted with its host as a creature
+of its own kind, like the wants bubble (no turning, never flipped, the
+host's motion across, second height where the host has one). The wants
+bubble's own nod takes its up-and-down channel, so it slips a few units
+against a bobbing host.
+
+Wants: the painter's choice becomes one exported function; game.ts keeps the
+kind shown while it is still hungry unless another is hungrier by 0.05, hands
+it to the stage picture as an option (absent, the painter's own rule), and a
+change of wants alone waits 10 s, not 1.5 s. castKey gains it and
+`pearls > 0`.
+
+The clock, precisely: poolClock(now) = tideT + max(0, now - lastTick) / 1000.
+The clock dot is (poolClock(now) + STAGE_AHEAD_MS / 1000) mod 360. The stage
+keeps the unwrapped clock it was painted for and `played`, the sum of
+clamp(now - last asked, 0, STAGE_AWAY_MS) over its calls; drift is
+|poolClock(now) - clock0 - played / 1000|, zero while the game ticks, and
+moves only on a real break (an absence, a restored save, a spring tide). Past
+STAGE_DRIFT_S = 8 the picture is painted anew, drift alone no sooner than 60 s
+after the last such. STAGE_LONGEST_MS = 60 min repaints regardless: 32-bit
+`time` grows coarse after hours. One helper wraps the time handed to
+backdropPicture, stagePicture and warmUp (never the pane's); the cache slots
+stay in unwrapped milliseconds. `bloom` (st.bloom >= 1) comes back from
+stageScene and is sent as a value in the warm-up too.
+
+New invariant test, in place of the five-minute one: the same pool painted
+isStaging at low and high tide, day and night, bloom or none, two times,
+gives the same Svg apart from the clock and tm dots.
+
+To be looked at in the app, since no emulator can: the first frame after a
+restart at night; the pool after the window was hidden two minutes (does the
+tide still agree with the toast?); rain, for the flash rule.
