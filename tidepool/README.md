@@ -143,7 +143,7 @@ long it was and what the pool gathered meanwhile.
 | `/tidepool load <save>` | Takes up a save, from here or from the web game. |
 | `/tidepool backups`     | Lists the older saves kept behind this one.      |
 | `/tidepool restore <n>` | Goes back to one of them.                        |
-| `/tidepool trial`       | Steps the GPU trial: one fish, a crowd, off.     |
+| `/tidepool trial`       | Steps the GPU trial: fish, crowd, stage, off.    |
 
 Older saves are kept by themselves: one an hour for the last six hours, the
 last of each of up to seven days before, and the last six taken before a save
@@ -190,30 +190,42 @@ takes in a bubble left to fade.
   moving rather than jumping. A picture that moves by itself is drawn again at
   every frame the screen shows, the whole window of it, on the thread the app
   answers typing on; ten still pictures a second cost it about half as much.
-- The engine redraws a backdrop ten times a second at most; only a shader
-  runs faster, on the GPU. But the app starts a shader over, after a pause of
-  about a second, at every new picture under it, and reads a picture that
-  moves by itself afresh as it moves, so a shader can draw only what the
-  picture leaves out. `/tidepool trial` tries that out over the picture of
-  the moment it began, with nothing fading behind anything. One fish is left
-  out of the pool and carried instead in a corner at its foot, drawn on black
-  and on white; beside it the pool's foreground (the rock walls and the
-  nearest weed), small, on black and on white too; and dots whose colours
-  say how the fish swings across and up and down (`gpu_swim.js`,
-  `gpu_swim_shader.ts`). The shader draws the fish swimming as it would,
-  thirty times a second, behind the foreground. Typed again, 120 more swim
-  with it, to tell what drawing a whole pool costs. Typed a third time, it is
-  off. By the left edge of the window, halfway up, a dot says how it goes
-  (green, the shader draws; red, it reads the dots wrong; none, it does not
-  play) and a white bar under it how many frames a second it gets, with
-  marks at 30 and 60. It is a trial: the fish swims in front of every other
-  creature, takes the light of the corner wherever it swims (a little off
-  at dusk), where it passes behind the foreground the edge only roughly
-  follows the rock (it is read off a small copy), whatever stands on the
-  sand at the corner is hidden with it, and where no shader plays the fish
-  is missing and the corner shows. Once the app stops a shader (it flashed
-  or ran too slowly), it plays none again until Claude restarts. The trial
-  lasts until Claude restarts.
+- The engine redraws a backdrop ten times a second at most; only a shader runs
+  faster, on the GPU. But the app starts a shader over, after a pause of about
+  a second, at every new picture under it, and reads a picture that moves by
+  itself afresh as it moves, so a shader can draw only what the picture leaves
+  out. `/tidepool trial` tries that out over the picture of the moment it
+  began, with nothing fading behind anything. One fish is left out of the pool
+  and carried instead in a corner at its foot, drawn on black and on white;
+  beside it the pool's foreground (the rock walls and the nearest weed),
+  small, on black and on white too; and dots whose colours say how the fish
+  swings across and up and down (`gpu_swim.js`, `gpu_swim_shader.ts`). The
+  shader draws the fish swimming as it would, thirty times a second, behind
+  the foreground. Typed again, 120 more swim with it, to tell what drawing a
+  whole pool costs. Typed a third time, it is the stage: every creature but an
+  egg (which keeps its cracks there) is left out of the picture and carried in
+  a den at its foot instead (each kind's one drawing in an atlas on black and
+  on white, the foreground small, and dots that say where each creature stood
+  and how it moves, `stage.js`), and the shader draws each where it is at
+  every frame, behind the foreground (`stage_shader.ts`); the den is hidden
+  under the sand on either side of it, and the picture is painted again only
+  when the pool looks different. Typed a fourth time, it is off. By the left
+  edge of the window, halfway up, a dot says how it goes (green, the shader
+  draws; red, it reads the dots wrong; none, it does not play) and a white bar
+  under it how many frames a second it gets, with marks at 30 and 60. It is a
+  trial: the fish swims in front of every other creature, takes the light of
+  the corner wherever it swims (a little off at dusk), where it passes behind
+  the foreground the edge only roughly follows the rock (it is read off a
+  small copy), whatever stands on the sand at the corner is hidden with it,
+  and where no shader plays the fish is missing and the corner shows. On the
+  stage, the shader lights each creature as the pool's light falls where it is
+  (but the night's glowing specks and the moon's path on the water stay under
+  them); the drawings are kept smaller in the den, so on a screen of ordinary
+  density the creatures are a little soft; the sand over the den is drawn from
+  what lies beside it; a window narrower than 1.2 to 1 crops the den, and then
+  (as wherever no shader plays) the pool is empty, with the den at its foot.
+  Once the app stops a shader (it flashed or ran too slowly), it plays none
+  again until Claude restarts. The trial lasts until Claude restarts.
 
 ## Coming from an older version
 

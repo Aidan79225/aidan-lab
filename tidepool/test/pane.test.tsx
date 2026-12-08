@@ -472,7 +472,7 @@ test('the backdrop is a still picture, painted afresh as the pool moves on', asy
   expect(next).not.toBe(first);
 });
 
-test('the trial shows one fish, then a crowd, over one picture, then turns off', async ($, on) => {
+test('the trial shows one fish, then a crowd, over one picture, then the stage, then turns off', async ($, on) => {
   mock.store(on);
   const clock = mock.clock(on);
   on('command.register', () => ({value: {command: 'tidepool'}}));
@@ -513,6 +513,20 @@ test('the trial shows one fish, then a crowd, over one picture, then turns off',
   expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({crowd: 1});
   const crowded = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
   expect(crowded).toBe(source);
+  // the stage: every creature drawn by the GPU, over a picture of its own
+  const stage = await $.command.run({command: 'tidepool', args: 'trial'});
+  expect(String(stage.text)).toContain('every creature');
+  const staged = await ui.find({type: 'Shader'});
+  expect(staged?.props.module).toBe('src/adapter/claude/stage_shader.ts');
+  expect(staged?.props.values).toBeUndefined();
+  const den = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  expect(den.includes('fill="#25c871"')).toBe(true);
+  expect(den).not.toBe(source);
+  expect(den.length).toBeLessThanOrEqual(120000);
+  // it holds still while the pool looks the same
+  await new Promise(resolve => setTimeout(resolve, 120));
+  await clock.advance(100);
+  expect(String((await ui.find({type: 'Svg'}))?.props.source ?? '')).toBe(den);
   const off = await $.command.run({command: 'tidepool', args: 'trial'});
   expect(String(off.text)).toContain('ten pictures');
   expect(await ui.find({type: 'Shader'})).toBeUndefined();

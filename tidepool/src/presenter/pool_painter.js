@@ -67,6 +67,23 @@ const EFFECT_SECONDS = {heart: 1 / 0.7, ripple: 0.5, float: 1 / 1.2};
  * @param {!Object<string, *>} st The pool.
  * @return {number} How high its water stands, 0 at low tide to 1 at high.
  */
+/**
+ * How far into dusk and into night the pool is, 0 to 1 each: one day lasts
+ * four tides, light, a warm dusk, a blue night, dawn.
+ * @param {number} tideT The pool's tide clock.
+ * @return {{dayP: number, dusk: number, night: number}} Where in the day,
+ *     and the two.
+ */
+function lightOf(tideT) {
+  const dayP = (tideT % 360) / 360;
+  const ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  const night = ramp(0.55, 0.66, dayP) - ramp(0.9, 1, dayP);
+  const dusk =
+    Math.max(0, 1 - Math.abs(dayP - 0.56) / 0.09) +
+    Math.max(0, 1 - Math.abs(dayP - 0.96) / 0.06);
+  return {dayP, dusk, night};
+}
+
 function tideLevelOf(st) {
   if (S.habOf(st) === 'reef') {
     return 0.5;
@@ -501,12 +518,8 @@ function paintPool(c, view, tm, r) {
   const u = scene.u;
   const sy = surfaceY();
   // one day lasts four tides: light, a warm dusk, a blue night, dawn
-  const dayP = (st.tideT % 360) / 360;
+  const {dayP, dusk, night} = lightOf(st.tideT);
   const ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
-  const night = ramp(0.55, 0.66, dayP) - ramp(0.9, 1, dayP);
-  const dusk =
-    Math.max(0, 1 - Math.abs(dayP - 0.56) / 0.09) +
-    Math.max(0, 1 - Math.abs(dayP - 0.96) / 0.06);
   // a shower passes once a day, and leaves a rainbow
   const rain = Math.min(ramp(0.27, 0.3, dayP), 1 - ramp(0.37, 0.4, dayP));
   const bow = Math.min(ramp(0.39, 0.42, dayP), 1 - ramp(0.48, 0.52, dayP));
@@ -954,7 +967,8 @@ function paintPool(c, view, tm, r) {
       a,
       true,
       true,
-      {x: go},
+      // it scuttles: hops, eight radians a second, while it walks
+      {x: go, hop: {height: 1.5 * u, angle: tm * 8 + a * 9, rate: 8}},
     );
   });
   each('lobster', (a, b, p, i) => {
@@ -1199,7 +1213,8 @@ function paintPool(c, view, tm, r) {
       mood('octopus'),
       false,
       1 - Math.cos(bob.angle) * 0.05,
-      {x: go, y: bob},
+      // it stretches as it bobs: longer at the top of each bob
+      {x: go, y: bob, stretch: 0.05},
     );
   });
 
@@ -1484,7 +1499,8 @@ function paintPool(c, view, tm, r) {
       mood('otter'),
       false,
       1,
-      {x: o[3]},
+      // it floats on the surface wave, which goes on moving under it
+      {x: o[3], wave: {angles: [tm * 1.5, -tm * 0.8]}},
     );
   }
   // patches of foam drifting along the surface, thicker when the tide is in
@@ -1692,6 +1708,7 @@ export {
   driftSpot,
   visitorSpot,
   tideLevelOf,
+  lightOf,
   floatSize,
   greetingHeart,
   surfaceYOf,

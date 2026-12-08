@@ -21,6 +21,7 @@ import {
   driftSpot,
   floatSize,
   greetingHeart,
+  lightOf,
   paintEffects,
   paintPool,
   residentSpot,
@@ -49,6 +50,20 @@ import {
   dotColors,
   isSwimmer,
 } from './gpu_swim.js';
+import {extentOf} from './extent.js';
+import {
+  ATLAS_HEIGHT,
+  DEN_TOP,
+  DOT as STAGE_DOT,
+  FRONT as STAGE_FRONT,
+  FRONT_SCALE as STAGE_FRONT_SCALE,
+  bytesOf,
+  creatureOf,
+  dotAt,
+  hex,
+  layDen,
+  stageDots,
+} from './stage.js';
 
 /** The group the pool's foreground is painted in, in the trial's picture. */
 const FRONT_ID = 'pool-front';
@@ -86,8 +101,13 @@ const ICON_SIZE = 88;
  * @param {boolean} moves Whether it moves as the painter says, or stands
  *     where it is at the moment painted, with fading copies behind it of
  *     where it was a moment before.
- * @param {?{swimmer: ?Object}=} lift Where to keep the first swimmer, left
- *     out of the pool for the GPU to move, if one is to be.
+ * @param {?({swimmer: ?Object}|{creatures: !Array<!Object>,
+ *     kinds: !Map<string, !Object>,
+ *     except: (function(string): boolean|undefined)})=} lift What the GPU
+ *     is to draw, if anything: for the trial, where to keep the first
+ *     swimmer, left out of the pool; for the stage, every creature, each
+ *     left out of the pool and taken down with its kind of drawing, but for
+ *     those `except` keeps in it.
  * @param {!Array<{ago: number, opacity: number}>=} trail The fading copies a
  *     still one leaves behind it.
  * @return {function(...*)}
@@ -105,6 +125,22 @@ function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
     // one that turns is drawn facing one way or the other, never mid-turn;
     // a still one may be caught narrow, turning
     const across = motion && motion.turns ? facing : dir;
+    if (lift && lift.creatures && !(lift.except && lift.except(id))) {
+      // the stage leaves every creature out of the pool, for the GPU to draw
+      if (!lift.kinds.has(key)) {
+        lift.kinds.set(key, {
+          key,
+          box: boxOf(key, draw, id, isContent ? 1 : low),
+        });
+      }
+      lift.creatures.push(
+        creatureOf(
+          {x, y, scale, dir, said},
+          [...lift.kinds.keys()].indexOf(key),
+        ),
+      );
+      return;
+    }
     if (lift && !lift.swimmer && isSwimmer(said)) {
       lift.swimmer = {key, x, y, scale, said};
       return;
@@ -134,6 +170,26 @@ function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
     }
     stamp([creaturePose(said, x, y)].filter(Boolean));
   };
+}
+
+/** How far each drawing reaches from its foot, by its key. */
+const BOXES = new Map();
+
+/**
+ * @param {string} key
+ * @param {function(...*)} draw
+ * @param {string} id
+ * @param {number} mood
+ * @return {{left: number, top: number, right: number, bottom: number}} How
+ *     far the drawing kept under the key reaches, shadow and all.
+ */
+function boxOf(key, draw, id, mood) {
+  let box = BOXES.get(key);
+  if (box === undefined) {
+    box = extentOf(c => draw(c, id, 0, 0, 1, 1, POSE_TIME, ICON, mood, true));
+    BOXES.set(key, box);
+  }
+  return box;
 }
 
 /**
@@ -237,18 +293,7 @@ function paintCorner(context, lifted) {
     {at: CORNER.frontOnBlack, color: '#000000'},
     {at: CORNER.frontOnWhite, color: '#ffffff'},
   ]) {
-    context.fillStyle = color;
-    context.fillRect(at.x, at.y, at.width, at.height);
-    // whatever of it reaches past the picture's edge stays out of the rest
-    context.save();
-    context.beginPath();
-    context.rect(at.x, at.y, at.width, at.height);
-    context.clip();
-    context.copy(
-      FRONT_ID,
-      ` transform="translate(${at.x} ${at.y})scale(${FRONT_SCALE})"`,
-    );
-    context.restore();
+    paintFront(context, at, color, FRONT_SCALE);
   }
 }
 
@@ -276,12 +321,85 @@ function paintDots(context, lifted) {
 }
 
 /**
+ * Paints the stage's den, over the pool's light, so that its drawings keep their
+ * own colours: each kind's drawing in its cell, on black and then on white,
+ * and the pool's foreground, small, on black and on white.
+ * @param {!SvgContext} context
+ * @param {!Den} den
+ */
+function paintDen(context, den) {
+  const top = DEN_TOP + 2;
+  for (const {offset, color} of [
+    {offset: 0, color: '#000000'},
+    {offset: den.whiteOffset, color: '#ffffff'},
+  ]) {
+    context.fillStyle = color;
+    context.fillRect(den.atlasLeft + offset, top, den.atlasWidth, ATLAS_HEIGHT);
+    for (const cell of den.cells) {
+      context.save();
+      context.translate(cell.footX + offset, cell.footY);
+      context.scale(den.scale, den.scale);
+      context.use(cell.key);
+      context.restore();
+    }
+  }
+  for (const {at, color} of [
+    {at: STAGE_FRONT.onBlack, color: '#000000'},
+    {at: STAGE_FRONT.onWhite, color: '#ffffff'},
+  ]) {
+    paintFront(context, at, color, STAGE_FRONT_SCALE);
+  }
+}
+
+/**
+ * Paints the pool's foreground small, in a box of its own colour.
+ * @param {!SvgContext} context
+ * @param {{x: number, y: number, width: number, height: number}} at
+ * @param {string} color
+ * @param {number} scale
+ */
+function paintFront(context, at, color, scale) {
+  context.fillStyle = color;
+  context.fillRect(at.x, at.y, at.width, at.height);
+  // whatever of it reaches past the picture's edge stays out of the rest
+  context.save();
+  context.beginPath();
+  context.rect(at.x, at.y, at.width, at.height);
+  context.clip();
+  context.copy(
+    FRONT_ID,
+    ` transform="translate(${at.x} ${at.y})scale(${scale})"`,
+  );
+  context.restore();
+}
+
+/**
+ * Paints the stage's dots over everything, so that each keeps the very
+ * colour it says.
+ * @param {!SvgContext} context
+ * @param {!Array<number>} dots Every dot's whole number.
+ */
+function paintStageDots(context, dots) {
+  dots.forEach((value, index) => {
+    const {x, y} = dotAt(index);
+    context.fillStyle = hex(bytesOf(value));
+    context.fillRect(
+      x - STAGE_DOT / 2,
+      y - STAGE_DOT / 2,
+      STAGE_DOT,
+      STAGE_DOT,
+    );
+  });
+}
+
+/**
  * Paints the pool once, at one level of detail.
  * @param {!Session} session
  * @param {!Object} options As `poolPicture` takes them.
  * @param {{density: number, growth: number}} detail How much of the crowd to
  *     draw (1 for all the web page would), and how overgrown the scene is.
- * @return {string} An SVG document.
+ * @return {?string} An SVG document; null for a stage whose creatures the
+ *     den cannot carry.
  */
 function paintPicture(session, options, detail) {
   const {
@@ -291,11 +409,18 @@ function paintPicture(session, options, detail) {
     isCalm = false,
     isStill = false,
     isLifting = false,
+    isStaging = false,
   } = options;
   const state = session.state;
   const context = new SvgContext();
   // the trial's swimmer, which the GPU moves: only out of a still picture
-  const lift = isStill && isLifting ? {swimmer: null} : null;
+  // or every creature, for the stage
+  let lift = null;
+  if (isStill && isStaging) {
+    lift = {creatures: [], kinds: new Map()};
+  } else if (isStill && isLifting) {
+    lift = {swimmer: null};
+  }
   // the trial's picture stays up while the GPU moves its swimmer: one moment,
   // with nothing fading behind anything
   const trail = lift ? [] : TRAIL;
@@ -340,24 +465,44 @@ function paintPicture(session, options, detail) {
       (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
       0,
       !isStill,
-      null,
+      // an egg stays in the pool: its cracks are painted over it there
+      lift && lift.creatures
+        ? {...lift, except: form => R.stageOf(form) === 0}
+        : null,
       trail,
     ),
     // a molt's shell is the web page's alone: a picture is not painted again
     molts: [],
     // a still picture's scenery stays where it is, with fading copies
     mark: isStill ? makeStillMark(context, trail) : makeMark(context),
-    // the trial's foreground, in a group of its own to copy into the corner
+    // the trial's foreground, in a group of its own to copy into the trial's
+    // corner or the stage's den
     front: lift
       ? isStart =>
           isStart ? context.open(` id="${FRONT_ID}"`) : context.close()
       : undefined,
     // the trial's corner takes the pool's light where it lies, so that the
     // shader can tell what of it shows through
-    beforeLight: lift ? () => paintCorner(context, lift.swimmer) : undefined,
+    beforeLight:
+      lift && !lift.creatures
+        ? () => paintCorner(context, lift.swimmer)
+        : undefined,
   };
   paintPool(context, view, time, sim.rates(state));
-  if (lift) {
+  if (lift && lift.creatures) {
+    // the stage's den lies over the pool's light: the shader lights each
+    // creature where it is
+    const den = layDen([...lift.kinds.values()], lift.creatures.length);
+    if (den === null) {
+      // too many creatures, or kinds, for the den
+      return null;
+    }
+    paintDen(context, den);
+    paintStageDots(
+      context,
+      stageDots(den, lift.creatures, lightOf(state.tideT)),
+    );
+  } else if (lift) {
     paintDots(context, lift.swimmer);
   }
   // it fills whatever frame it is put in, and keeps the pool's floor in it
@@ -380,28 +525,34 @@ const DETAILS = [
  * @param {!Session} session
  * @param {{width: number, height: number, time: number, limit: number,
  *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
- *     isLifting: (boolean|undefined)}} options
+ *     isLifting: (boolean|undefined), isStaging: (boolean|undefined)}} options
  *     The picture's size in its own units, the moment it shows and moves on
  *     from (in seconds, on any clock that keeps running), the most characters
  *     it may run to, whether it is the calm picture: plainly drawn, with
  *     nobody passing through; whether it is still: the pool as it is at
  *     that moment, with nothing moving; and, for a still one, whether it is
  *     the trial's: with no fading copies, and one swimmer left out of the
- *     pool and carried in a corner for the GPU to move (gpu_swim.js). A
+ *     pool and carried in a corner for the GPU to move (gpu_swim.js); or the
+ *     stage's: every creature left out of the pool and carried in a den for
+ *     the GPU to draw (stage.js). A
  *     moving picture is drawn afresh at every frame it is shown in, all of
  *     it however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */
 export function poolPicture(session, options) {
-  let picture = '';
+  let picture = null;
   for (const detail of DETAILS) {
-    picture = paintPicture(session, options, detail);
-    if (picture.length <= options.limit) {
-      break;
+    const painted = paintPicture(session, options, detail);
+    if (painted !== null) {
+      picture = painted;
+      if (painted.length <= options.limit) {
+        break;
+      }
     }
   }
-  return picture;
+  // a stage none of whose pictures the den can carry is drawn as it stands
+  return picture ?? poolPicture(session, {...options, isStaging: false});
 }
 
 /**

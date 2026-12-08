@@ -1,0 +1,702 @@
+/**
+ * @fileoverview The stage's shader, over one still picture of the pool that
+ * leaves every creature out of it (stage.js lays the picture's den out; the
+ * numbers here are the same, and a test holds them to it). The den, at the
+ * picture's foot, carries each kind of creature's one drawing in an atlas on
+ * black and on white, the pool's foreground drawn small on black and on
+ * white, and dots that say where each creature stood and how it moves.
+ *
+ * Every frame, each creature is drawn where it is now, as the painter would
+ * have it: swinging back and forth and up and down, facing the way it goes
+ * and narrow as it turns, leaning about its foot, hopping, bobbing and
+ * stretching, or riding the surface wave; in the order the painter put them
+ * down, and behind the rock walls and the nearest weed. The den is hidden
+ * under the sand on either side of it.
+ *
+ * By the window's left edge, halfway up, a dot says the shader plays (green;
+ * red if it reads the dots wrong, or the window is too narrow to show the
+ * whole den) and a bar under it how many frames a second it gets, with
+ * marks at 30 and 60. Where the shader does not play, the
+ * picture shows as it is: the pool with nobody in it, and the den at its
+ * foot.
+ */
+
+import {
+  abs,
+  buffer,
+  clamp,
+  cos,
+  dot,
+  dt,
+  first,
+  floor,
+  length,
+  max,
+  mix,
+  mod,
+  picture,
+  scene,
+  shader,
+  shapes,
+  sin,
+  size,
+  smoothstep,
+  time,
+  vec2,
+  vec3,
+  vec4,
+} from 'claude-code/shader';
+import type {Buffer, Spot} from 'claude-code/shader';
+
+/** The picture's own size, in its units. */
+const WIDTH = 800;
+const HEIGHT = 500;
+
+/** The den's top, the space round its parts, the side of one dot, how many
+ * dots stand in a column, and where the grid of dots starts across. */
+const DEN_TOP = 416;
+const GAP = 2;
+const DOT = 3;
+const ROWS = 26;
+const DOTS_X = 400;
+
+/** The foreground's two small copies: their left edge, their tops, and how
+ * much smaller they are. */
+const FRONT_X = 338;
+const FRONT_BLACK_Y = 418;
+const FRONT_WHITE_Y = 457.5;
+const FRONT_SCALE = 0.075;
+
+/** The first and last dot's colour, as bytes. */
+const KNOWN_R = 37;
+const KNOWN_G = 200;
+const KNOWN_B = 113;
+
+/** How many dots the header takes, each kind, and each creature. */
+const HEADER_DOTS = 9;
+const KIND_DOTS = 4;
+const CREATURE_DOTS = 7;
+
+/** The most creatures, and the most kinds of drawing. */
+const MOST_CREATURES = 240;
+const MOST_KINDS = 64;
+
+/** The header's numbers are kept to a sixteenth, the atlas's scale to a
+ * millionth. */
+const FINE = 16;
+const SCALE_FINE = 1e6;
+
+/** The ranges a creature's numbers span (stage.js's `RANGES`). */
+const X_LOW = -400;
+const X_HIGH = 1200;
+const Y_LOW = -400;
+const Y_HIGH = 900;
+const SCALE_HIGH = 8;
+const ACROSS_HIGH = 1000;
+const LEAN_HIGH = 0.5;
+const RATE_HIGH = 8;
+const UP_DOWN_HIGH = 64;
+
+/** What a creature does besides its swings, one bit each. */
+const TURNS = 1;
+const FLIPPED = 2;
+const LEANS = 4;
+const HOPS = 8;
+const STRETCHES = 16;
+const FLOATS = 32;
+
+/** How much one that stretches as it bobs does. */
+const STRETCH = 0.05;
+
+/** As the painter turns a creature round: never narrower than this. */
+const NARROWEST = 0.18;
+
+/** The surface wave one that floats rides: two swells, each how far it moves
+ * across, how high, and how fast in time. */
+const WAVE_ACROSS_0 = 0.03;
+const WAVE_ACROSS_1 = 0.011;
+const WAVE_HEIGHT_0 = 3;
+const WAVE_HEIGHT_1 = 2;
+const WAVE_RATE_0 = 1.5;
+const WAVE_RATE_1 = -0.8;
+
+/** A whole turn, in radians. */
+const TURN = 6.283185307179586;
+
+/** The largest whole numbers a dot and half a dot say. */
+const WHOLE = 16777215;
+const HALF_WHOLE = 4095;
+
+/** Where in a drawing, read back, it is this faint or fainter, it is taken
+ * for clear water: the light over the den is never quite even. Fully there
+ * from the second. */
+const FAINT = 0.03;
+const SOLID = 0.12;
+
+/** How far in from the edges of the foreground's small copies they are read,
+ * in the copies' units, and how their blurred edges are sharpened back. */
+const FRONT_INSET = 1;
+const FRONT_SOFT = 0.25;
+const FRONT_HARD = 0.75;
+
+/** Where the signal dot sits in from the window's left edge, and its size,
+ * in points; the frame-rate bar: how far below the dot, how thick, and how
+ * many points long one frame a second makes it. */
+const SIGNAL_IN = 24;
+const SIGNAL_SIZE = 9;
+const BAR_BELOW = 20;
+const BAR_THICK = 4;
+const BAR_STEP = 2;
+
+/** The pool's light (pool_painter.js, after `beforeLight`): its edges
+ * darken toward a colour, from a ring about a point a little below the
+ * middle out to a wider one; at dusk, a warm colour down the picture, at
+ * the top, a third and three fifths of the way down, and the foot, each
+ * how strong at the deepest dusk; at night, a blue all over. */
+const EDGE_X = 400;
+const EDGE_Y = 275;
+const EDGE_NEAR = 225;
+const EDGE_FAR = 640;
+const EDGE_R = 4;
+const EDGE_G = 30;
+const EDGE_B = 46;
+const EDGE_ALPHA = 0.32;
+const DUSK_UPPER_AT = 0.3;
+const DUSK_LOWER_AT = 0.6;
+const DUSK_TOP = 0.5;
+const DUSK_UPPER = 0.22;
+const DUSK_LOWER = 0.06;
+const DUSK_FOOT = 0.16;
+const NIGHT_R = 8;
+const NIGHT_G = 16;
+const NIGHT_B = 62;
+const NIGHT_ALPHA = 0.56;
+
+/** How far over the den's top the row its cover matches there lies, and
+ * how far down that match fades. */
+const OVER = 1.5;
+
+/** How alike to the sand over the den a colour beside it must be to count
+ * fully: the square of a distance between colours. */
+const LIKE_SAND = 0.01;
+const BLEND_DOWN = 24;
+
+/** How many windows the creatures may cover between them, at most: the
+ * fullest pool, the reef, covers a little more than one. */
+const COVER = 2;
+
+/**
+ * @param s A point in the picture, in its units, y down.
+ * @return Where it is on the screen, 0 to 1 across and up: the picture
+ *     fills the window and keeps its foot in it, as its root says.
+ */
+const uvOf = (s: vec2): vec2 => {
+  const k = max(size.x / WIDTH, size.y / HEIGHT);
+  return vec2(
+    ((size.x - WIDTH * k) * 0.5 + s.x * k) / size.x,
+    ((HEIGHT - s.y) * k) / size.y,
+  );
+};
+
+/**
+ * @param uv A spot on the screen.
+ * @return The point of the picture there, in its units, y down.
+ */
+const pictureOf = (uv: vec2): vec2 => {
+  const k = max(size.x / WIDTH, size.y / HEIGHT);
+  const point = vec2(uv * size);
+  return vec2((point.x - (size.x - WIDTH * k) * 0.5) / k, HEIGHT - point.y / k);
+};
+
+/**
+ * @param index Which dot.
+ * @return Its colour, as the picture shows it.
+ */
+const dotColor = (index: number): vec4 => {
+  const column = floor(index / ROWS);
+  const row = index - column * ROWS;
+  return scene.sample(
+    uvOf(
+      vec2(
+        DOTS_X + column * DOT + DOT * 0.5,
+        DEN_TOP + GAP + row * DOT + DOT * 0.5,
+      ),
+    ),
+  );
+};
+
+/**
+ * @param index Which dot.
+ * @return The whole number it says.
+ */
+const wholeAt = (index: number): number => {
+  const c = dotColor(index);
+  return (
+    floor(c.r * 255 + 0.5) * 65536 +
+    floor(c.g * 255 + 0.5) * 256 +
+    floor(c.b * 255 + 0.5)
+  );
+};
+
+/**
+ * @param index Which dot.
+ * @return 1 if it is the known colour, else 0.
+ */
+const isKnown = (index: number): number => {
+  const c = dotColor(index);
+  return abs(c.r * 255 - KNOWN_R) +
+    abs(c.g * 255 - KNOWN_G) +
+    abs(c.b * 255 - KNOWN_B) <
+    3
+    ? 1
+    : 0;
+};
+
+/** @return The top 12 bits of a whole number. */
+const highOf = (whole: number): number => floor(whole / (HALF_WHOLE + 1));
+
+/** @return The bottom 12 bits of a whole number. */
+const lowOf = (whole: number): number =>
+  whole - highOf(whole) * (HALF_WHOLE + 1);
+
+/**
+ * @param whole A field's whole number.
+ * @param low The low end of the range it spans.
+ * @param high The high end.
+ * @param most The largest whole number the field holds.
+ * @return What it says.
+ */
+const valueOf = (
+  whole: number,
+  low: number,
+  high: number,
+  most: number,
+): number => low + ((high - low) * whole) / most;
+
+/**
+ * @param flags A creature's flags.
+ * @param bit One of them.
+ * @return Whether it is set.
+ */
+const has = (flags: number, bit: number): boolean =>
+  mod(floor(flags / bit), 2) > 0.5;
+
+/** How many kinds of drawing there are, as the header says. */
+const kindCount = (): number => wholeAt(2);
+
+/**
+ * What the dots say, read once a frame. Each column but the last is one
+ * creature: where it stood when painted, how large, and which drawing (the
+ * first texel); its first motion, and its flags (the second); its second
+ * motion (the third). The last column is the header: how many creatures,
+ * 1 if the dots read right, the atlas's scale, and how far the atlas on
+ * white is from the one on black (the first texel); the den's two edges and
+ * the seconds a frame takes, smoothed (the second); how far into dusk and
+ * into night the pool is (the third).
+ */
+const told: Buffer = buffer(
+  {size: [MOST_CREATURES + 1, 4], float: 32, filter: 'nearest'},
+  p => {
+    const column = p.cell.x;
+    const row = p.cell.y;
+    if (column > MOST_CREATURES - 0.5) {
+      if (row < 0.5) {
+        const creatures = wholeAt(1);
+        const kinds = kindCount();
+        const last =
+          HEADER_DOTS + kinds * KIND_DOTS + creatures * CREATURE_DOTS;
+        // a window too narrow for the den crops it: its drawings are not
+        // all there to read
+        const isShown =
+          wholeAt(3) / FINE >= pictureOf(vec2(0, 0)).x &&
+          wholeAt(4) / FINE <= pictureOf(vec2(1, 0)).x;
+        const isRead =
+          isKnown(0) > 0.5 &&
+          creatures < MOST_CREATURES + 0.5 &&
+          kinds < MOST_KINDS + 0.5 &&
+          isKnown(last) > 0.5 &&
+          isShown
+            ? 1
+            : 0;
+        return vec4(
+          creatures,
+          isRead,
+          wholeAt(6) / SCALE_FINE,
+          wholeAt(5) / FINE,
+        );
+      }
+      if (row < 1.5) {
+        const last = told.at(vec2(MOST_CREATURES, 1));
+        const took = clamp(dt, 0.001, 1);
+        return vec4(
+          wholeAt(3) / FINE,
+          wholeAt(4) / FINE,
+          first ? took : mix(last.z, took, 0.05),
+          0,
+        );
+      }
+      return vec4(wholeAt(7) / WHOLE, wholeAt(8) / WHOLE, 0, 0);
+    }
+    if (row > 2.5) {
+      return vec4(0);
+    }
+    const from = HEADER_DOTS + kindCount() * KIND_DOTS + column * CREATURE_DOTS;
+    if (row < 0.5) {
+      const third = wholeAt(from + 2);
+      const kind = floor(third / 262144);
+      return vec4(
+        valueOf(wholeAt(from), X_LOW, X_HIGH, WHOLE),
+        valueOf(wholeAt(from + 1), Y_LOW, Y_HIGH, WHOLE),
+        valueOf(lowOf(third), 0, SCALE_HIGH, HALF_WHOLE),
+        kind,
+      );
+    }
+    const third = wholeAt(from + 2);
+    const flags = highOf(third) - floor(third / 262144) * 64;
+    if (row < 1.5) {
+      const swing = wholeAt(from + 3);
+      return vec4(
+        valueOf(
+          highOf(swing),
+          0,
+          has(flags, LEANS) ? LEAN_HIGH : ACROSS_HIGH,
+          HALF_WHOLE,
+        ),
+        valueOf(lowOf(swing), 0, TURN, HALF_WHOLE),
+        valueOf(wholeAt(from + 4), 0, RATE_HIGH, WHOLE),
+        flags,
+      );
+    }
+    const swing = wholeAt(from + 5);
+    return vec4(
+      valueOf(
+        highOf(swing),
+        0,
+        has(flags, FLOATS) ? TURN : UP_DOWN_HIGH,
+        HALF_WHOLE,
+      ),
+      valueOf(lowOf(swing), 0, TURN, HALF_WHOLE),
+      valueOf(wholeAt(from + 6), 0, RATE_HIGH, WHOLE),
+      0,
+    );
+  },
+);
+
+/**
+ * Each kind of drawing, read once a frame, a column each: its foot in the
+ * atlas on black, and how far it reaches left and right of it (the first
+ * texel); up and down (the second).
+ */
+const kinds: Buffer = buffer(
+  {size: [MOST_KINDS, 2], float: 32, filter: 'nearest'},
+  p => {
+    const from = HEADER_DOTS + p.cell.x * KIND_DOTS;
+    const footX = wholeAt(from) / FINE;
+    const footY = wholeAt(from + 1) / FINE;
+    const across = wholeAt(from + 2);
+    const down = wholeAt(from + 3);
+    const left = -highOf(across) / FINE;
+    const top = -highOf(down) / FINE;
+    if (p.cell.y < 0.5) {
+      return vec4(footX, footY, left, lowOf(across) / FINE);
+    }
+    return vec4(top, lowOf(down) / FINE, 0, 0);
+  },
+);
+
+/**
+ * @param onBlack Something as drawn on black.
+ * @param onWhite The same, drawn on white.
+ * @return How much of what lies behind it shows through, 0 to 1: what of the
+ *     white shows through it. The den lies over the pool's light, so its
+ *     black and white are black and white.
+ */
+const throughOf = (onBlack: vec4, onWhite: vec4): number => {
+  const shown = vec3(onWhite.rgb - onBlack.rgb);
+  return clamp((shown.r + shown.g + shown.b) / 3, 0, 1);
+};
+
+/**
+ * @param s A point in the picture, in its units.
+ * @return How much the foreground hides there, 0 to 1, read off its small
+ *     copies, their edges sharpened.
+ */
+const frontAt = (s: vec2): number => {
+  const small = clamp(
+    vec2(s * FRONT_SCALE),
+    vec2(FRONT_INSET),
+    vec2(WIDTH * FRONT_SCALE - FRONT_INSET, HEIGHT * FRONT_SCALE - FRONT_INSET),
+  );
+  const onBlack = scene.sample(
+    uvOf(vec2(FRONT_X + small.x, FRONT_BLACK_Y + small.y)),
+  );
+  const onWhite = scene.sample(
+    uvOf(vec2(FRONT_X + small.x, FRONT_WHITE_Y + small.y)),
+  );
+  const hidden = 1 - throughOf(onBlack, onWhite);
+  return smoothstep(FRONT_SOFT, FRONT_HARD, hidden);
+};
+
+/**
+ * The pool's light, as the painter lays it over the whole pool: the edges
+ * a little darker, a warm dusk deepest at the top, and a blue night, each a
+ * colour over what is under it.
+ * @param s A point in the picture, in its units.
+ * @return What the light makes of a colour c there: c * w + rgb, with c and
+ *     rgb premultiplied.
+ */
+const lightAt = (s: vec2): vec4 => {
+  const light = told.at(vec2(MOST_CREATURES, 2));
+  const far = clamp(
+    (length(vec2(s - vec2(EDGE_X, EDGE_Y))) - EDGE_NEAR) /
+      (EDGE_FAR - EDGE_NEAR),
+    0,
+    1,
+  );
+  const edge = EDGE_ALPHA * far;
+  let keep = 1 - edge;
+  let add = vec3((vec3(EDGE_R, EDGE_G, EDGE_B) / 255) * edge);
+  if (light.x > 0.01) {
+    // the dusk's four stops, down the picture: colour and strength each
+    // mixed between them, as an Svg's gradient mixes them
+    const down = clamp(s.y / HEIGHT, 0, 1);
+    const top = vec4(vec3(255, 96, 60) / 255, DUSK_TOP);
+    const upper = vec4(vec3(255, 170, 80) / 255, DUSK_UPPER);
+    const lower = vec4(vec3(255, 150, 90) / 255, DUSK_LOWER);
+    const foot = vec4(vec3(90, 50, 130) / 255, DUSK_FOOT);
+    let mixed = vec4(
+      mix(lower, foot, (down - DUSK_LOWER_AT) / (1 - DUSK_LOWER_AT)),
+    );
+    if (down < DUSK_UPPER_AT) {
+      mixed = vec4(mix(top, upper, down / DUSK_UPPER_AT));
+    } else if (down < DUSK_LOWER_AT) {
+      mixed = vec4(
+        mix(
+          upper,
+          lower,
+          (down - DUSK_UPPER_AT) / (DUSK_LOWER_AT - DUSK_UPPER_AT),
+        ),
+      );
+    }
+    let dusk = vec4(vec3(mixed.rgb * mixed.a), mixed.a);
+    dusk = vec4(dusk * light.x);
+    add = vec3(add * (1 - dusk.a) + dusk.rgb);
+    keep = keep * (1 - dusk.a);
+  }
+  if (light.y > 0.01) {
+    const night = NIGHT_ALPHA * light.y;
+    add = vec3(
+      add * (1 - night) + (vec3(NIGHT_R, NIGHT_G, NIGHT_B) / 255) * night,
+    );
+    keep = keep * (1 - night);
+  }
+  return vec4(add, keep);
+};
+
+/**
+ * @param row The row of the picture, in its units.
+ * @param across Where in the den the point is.
+ * @param left The den's left edge.
+ * @param right Its right edge.
+ * @param sand The sand just over the den.
+ * @return What lies at either side of the den, the left blending into the
+ *     right, a few spots each side so that one thing there is faint, and
+ *     each counting the less the less it looks like sand: the rock walls
+ *     reach down beside the den in places.
+ */
+const besideDen = (
+  row: number,
+  across: number,
+  left: number,
+  right: number,
+  sand: vec4,
+): vec4 => {
+  // what of the picture the window shows, across, in its units
+  const shownLeft = pictureOf(vec2(0, 0)).x + 1;
+  const shownRight = pictureOf(vec2(1, 0)).x - 1;
+  const share = clamp((across - left) / max(right - left, 1), 0, 1);
+  let sum = vec4(0);
+  let weight = 0;
+  for (const away of [3, 9, 15]) {
+    const l = scene.sample(
+      uvOf(vec2(clamp(left - away, shownLeft, shownRight), row)),
+    );
+    const r = scene.sample(
+      uvOf(vec2(clamp(right + away, shownLeft, shownRight), row)),
+    );
+    const lOff = vec3(l.rgb - sand.rgb);
+    const rOff = vec3(r.rgb - sand.rgb);
+    const lWeight = (1 - share) / (LIKE_SAND + dot(lOff, lOff));
+    const rWeight = share / (LIKE_SAND + dot(rOff, rOff));
+    sum = vec4(sum + l * lWeight + r * rWeight);
+    weight = weight + lWeight + rWeight;
+  }
+  return vec4(sum / max(weight, 0.0001));
+};
+
+/**
+ * @param s A point of the den, in the picture's units.
+ * @param left The den's left edge.
+ * @param right Its right edge.
+ * @return The sand the den is hidden under: what lies at either side of it,
+ *     at its top as the row just over it is, and less so further down, so
+ *     that no edge shows along its top.
+ */
+const overDen = (s: vec2, left: number, right: number): vec4 => {
+  const over = DEN_TOP - OVER;
+  const width = right - left;
+  const sand = vec4(
+    (scene.sample(uvOf(vec2(left + width * 0.25, over))) +
+      scene.sample(uvOf(vec2(left + width * 0.5, over))) +
+      scene.sample(uvOf(vec2(left + width * 0.75, over)))) /
+      3,
+  );
+  const off = vec4(
+    scene.sample(uvOf(vec2(s.x, over))) -
+      besideDen(over, s.x, left, right, sand),
+  );
+  const near = clamp(1 - (s.y - DEN_TOP) / BLEND_DOWN, 0, 1);
+  return vec4(besideDen(s.y, s.x, left, right, sand) + off * near);
+};
+
+/** The pool with the den hidden, and the dot and bar on it. */
+const pool = picture(p => {
+  const s = pictureOf(p.uv);
+  const point = vec2(p.uv * size);
+  const middle = vec2(SIGNAL_IN, size.y * 0.5);
+  const head = told.at(vec2(MOST_CREATURES, 0));
+  if (length(vec2(point - middle)) < SIGNAL_SIZE) {
+    return head.y < 0.5 ? vec4(0.85, 0.1, 0.1, 1) : vec4(0.2, 0.85, 0.35, 1);
+  }
+  // the bar: as long as the frames a second, with marks at 30 and 60
+  const edges = told.at(vec2(MOST_CREATURES, 1));
+  const fps = 1 / max(edges.z, 0.001);
+  const along = point.x - (SIGNAL_IN - SIGNAL_SIZE);
+  const down = abs(point.y - (middle.y - BAR_BELOW));
+  if (
+    down < BAR_THICK * 1.5 &&
+    (abs(along - 30 * BAR_STEP) < 1 || abs(along - 60 * BAR_STEP) < 1)
+  ) {
+    return vec4(0.05, 0.05, 0.1, 1);
+  }
+  if (down < BAR_THICK * 0.5 && along > 0 && along < fps * BAR_STEP) {
+    return vec4(1, 1, 1, 1);
+  }
+  if (head.y > 0.5 && s.x > edges.x && s.x < edges.y && s.y > DEN_TOP) {
+    // the den, under the sand beside it
+    return overDen(s, edges.x, edges.y);
+  }
+  return scene.sample(p.uv);
+});
+
+/**
+ * @param going How fast it goes across: its direction is what counts.
+ * @return How wide it is drawn, as the painter turns its own: the way it
+ *     goes, and narrow (never flat) as it turns round.
+ */
+const widthOf = (going: number): number => {
+  const turning = clamp(going * 5, -1, 1);
+  if (abs(turning) < NARROWEST) {
+    return turning < 0 ? -NARROWEST : NARROWEST;
+  }
+  return turning;
+};
+
+/**
+ * @param x Across.
+ * @param first Where the first swell was when painted.
+ * @param second Where the second was.
+ * @param t Seconds since.
+ * @return How far the surface stands off its middle there.
+ */
+const waveAt = (x: number, first: number, second: number, t: number): number =>
+  sin(x * WAVE_ACROSS_0 + first + WAVE_RATE_0 * t) * WAVE_HEIGHT_0 +
+  sin(x * WAVE_ACROSS_1 + second + WAVE_RATE_1 * t) * WAVE_HEIGHT_1;
+
+/**
+ * Every creature, in the order the painter put them down: each its drawing's
+ * box, placed where it is now, as wide as it is drawn, stretched and leaning
+ * as it is. `a` carries the point of the atlas on black it draws, and which
+ * drawing.
+ */
+const creatures = shapes(
+  {count: 4, instances: MOST_CREATURES, draw: 'strip', cover: COVER},
+  (vertex, index) => {
+    const head = told.at(vec2(MOST_CREATURES, 0));
+    if (head.y < 0.5 || index > head.x - 0.5) {
+      return {hide: true};
+    }
+    const at = told.at(vec2(index, 0));
+    const one = told.at(vec2(index, 1));
+    const two = told.at(vec2(index, 2));
+    const flags = one.w;
+    const cell = kinds.at(vec2(at.w, 0));
+    const reach = kinds.at(vec2(at.w, 1));
+    // where in each motion it is now, from where it was when painted
+    const aNow = one.y + one.z * time;
+    const bNow = two.y + two.z * time;
+    let x = at.x;
+    let y = at.y;
+    let across = has(flags, FLIPPED) ? -1 : 1;
+    let lean = 0;
+    let long = 1;
+    if (has(flags, LEANS)) {
+      lean = one.x * sin(aNow);
+    } else {
+      x = x + one.x * (sin(aNow) - sin(one.y));
+      if (has(flags, TURNS)) {
+        across = widthOf(cos(aNow));
+      }
+    }
+    if (has(flags, HOPS)) {
+      y =
+        y +
+        two.x *
+          (abs(sin(two.y)) * abs(cos(one.y)) - abs(sin(bNow)) * abs(cos(aNow)));
+    } else if (has(flags, FLOATS)) {
+      y = y + waveAt(x, two.y, two.x, time) - waveAt(at.x, two.y, two.x, 0);
+    } else {
+      y = y + two.x * (sin(bNow) - sin(two.y));
+      if (has(flags, STRETCHES)) {
+        long = 1 - cos(bNow) * STRETCH;
+      }
+    }
+    // the corner of its box in the atlas, from its foot
+    const corner = vec2(
+      vertex === 0 || vertex === 2 ? cell.z : cell.w,
+      vertex < 2 ? reach.x : reach.y,
+    );
+    const grown = at.z / max(head.z, 0.01);
+    const sideways = corner.x * grown * across * long;
+    const upright = (corner.y * grown) / long;
+    const point = vec2(
+      x + sideways * cos(lean) - upright * sin(lean),
+      y + sideways * sin(lean) + upright * cos(lean),
+    );
+    const uv = uvOf(point);
+    return {
+      at: vec4(uv.x * 2 - 1, uv.y * 2 - 1, 0, 1),
+      a: vec4(cell.x + corner.x, cell.y + corner.y, 0, 0),
+    };
+  },
+  (spot: Spot) => {
+    const offset = told.at(vec2(MOST_CREATURES, 0)).w;
+    const onBlack = scene.sample(uvOf(vec2(spot.a.x, spot.a.y)));
+    const onWhite = scene.sample(uvOf(vec2(spot.a.x + offset, spot.a.y)));
+    // over what is behind it, it shows as onBlack + behind * through: its
+    // own part, premultiplied, is onBlack
+    const through = throughOf(onBlack, onWhite);
+    const own = vec4(onBlack.rgb, 1 - through);
+    // what is all but clear is clear water
+    const kept = clamp((own.a - FAINT) / (SOLID - FAINT), 0, 1);
+    // in the pool's light where it is
+    const s = pictureOf(spot.uv);
+    const light = lightAt(s);
+    const lit = vec4(vec3(own.rgb * light.w + light.rgb * own.a), own.a);
+    // behind the foreground: as much of it shows as the foreground does not
+    // hide
+    return vec4(lit * (kept * (1 - frontAt(s))));
+  },
+);
+
+export default shader({fps: 30, passes: [told, kinds, pool, creatures]});

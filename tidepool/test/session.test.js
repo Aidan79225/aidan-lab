@@ -33,6 +33,9 @@ import {
   isSwimmer,
   valueOf,
 } from '../src/adapter/claude/gpu_swim.js';
+import * as STAGE from '../src/adapter/claude/stage.js';
+import {extentOf} from '../src/adapter/claude/extent.js';
+import {SHOWN} from '../src/presenter/pool_painter.js';
 import {readFileSync} from 'fs';
 import {
   HOURLY,
@@ -538,6 +541,486 @@ const fresh = () => new Session(sim.newState(0), seeded());
     limit: 1e5,
   });
   assert.ok(!moving.includes('#25c871'));
+}
+
+// the stage: every creature left out of a still picture for the GPU to draw,
+// carried in a den at its foot, with dots that say where each stood and how
+// it moves
+{
+  // a drawing's reach, found by painting it into a canvas that draws nothing
+  assert.deepStrictEqual(
+    extentOf(c => {
+      c.translate(10, 0);
+      c.fillRect(-5, -20, 10, 20);
+    }),
+    {left: 5, top: -20, right: 15, bottom: 0},
+  );
+  const ring = extentOf(c => {
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(0, 0, 10, 0, 2 * Math.PI);
+    c.stroke();
+  });
+  assert.ok(
+    Math.abs(ring.left + 11) < 0.01 && Math.abs(ring.bottom - 11) < 0.01,
+  );
+  assert.deepStrictEqual(
+    extentOf(() => {}),
+    {
+      left: 0,
+      top: 0,
+      right: 0,
+      bottom: 0,
+    },
+  );
+
+  // each creature's dots say its numbers to within a hair of them
+  const {FLAGS, RANGES: SPANS} = STAGE;
+  const creatures = [
+    {
+      x: 204.5,
+      y: 350,
+      kind: 3,
+      flags: FLAGS.turns,
+      scale: 1.68,
+      aRange: 272,
+      aAngle: 5.1,
+      aRate: 0.2,
+      bRange: 5,
+      bAngle: 2.2,
+      bRate: 0.7,
+    },
+    {
+      x: -12,
+      y: 470.25,
+      kind: 63,
+      flags: FLAGS.leans | FLAGS.flipped,
+      scale: 0.4,
+      aRange: 0.05,
+      aAngle: 1,
+      aRate: 1.2,
+      bRange: 0,
+      bAngle: 0,
+      bRate: 0,
+    },
+    {
+      x: 640,
+      y: 410,
+      kind: 0,
+      flags: FLAGS.hops,
+      scale: 1.1,
+      aRange: 34,
+      aAngle: 6.2,
+      aRate: 0.45,
+      bRange: 1.5,
+      bAngle: 3,
+      bRate: 8,
+    },
+    {
+      x: 300,
+      y: 150,
+      kind: 7,
+      flags: FLAGS.floats,
+      scale: 1,
+      aRange: 120,
+      aAngle: 0.5,
+      aRate: 0.1,
+      bRange: 4.4,
+      bAngle: 1.9,
+      bRate: 0,
+    },
+    {
+      x: 520,
+      y: 260,
+      kind: 12,
+      flags: FLAGS.stretches,
+      scale: 1.3,
+      aRange: 80,
+      aAngle: 2,
+      aRate: 0.3,
+      bRange: 12,
+      bAngle: 0.7,
+      bRate: 1.1,
+    },
+  ];
+  for (const creature of creatures) {
+    const dots = STAGE.creatureDots(creature);
+    assert.strictEqual(dots.length, STAGE.CREATURE_DOTS);
+    assert.ok(
+      dots.every(dot => Number.isInteger(dot) && dot >= 0 && dot < 2 ** 24),
+    );
+    const read = STAGE.readCreature(dots);
+    assert.strictEqual(read.kind, creature.kind);
+    assert.strictEqual(read.flags, creature.flags);
+    const a = creature.flags & FLAGS.leans ? SPANS.lean : SPANS.across;
+    const b = creature.flags & FLAGS.floats ? SPANS.angle : SPANS.upDown;
+    const hair = {x: SPANS.x, y: SPANS.y, aRate: SPANS.rate, bRate: SPANS.rate};
+    const half = {
+      scale: SPANS.scale,
+      aRange: a,
+      aAngle: SPANS.angle,
+      bRange: b,
+      bAngle: SPANS.angle,
+    };
+    for (const [key, [low, high]] of Object.entries(hair)) {
+      assert.ok(
+        Math.abs(read[key] - creature[key]) <= (high - low) / 2 ** 24,
+        key,
+      );
+    }
+    for (const [key, [low, high]] of Object.entries(half)) {
+      assert.ok(
+        Math.abs(read[key] - creature[key]) <= (high - low) / 4095,
+        key,
+      );
+    }
+  }
+
+  // how the painter says a creature moves, taken down as the stage keeps it
+  const swing = (range, speed, angle) => ({
+    range,
+    period: (2 * Math.PI) / speed,
+    angle,
+    at: 0,
+  });
+  const fish = STAGE.creatureOf(
+    {
+      x: 100,
+      y: 200,
+      scale: 1.2,
+      dir: -1,
+      said: {x: swing(50, 0.3, 7), y: swing(4, 0.8, -1), turns: true},
+    },
+    2,
+  );
+  assert.strictEqual(
+    fish.flags,
+    FLAGS.turns,
+    'one that turns is never flipped',
+  );
+  assert.ok(Math.abs(fish.aAngle - (7 - 2 * Math.PI)) < 1e-9);
+  assert.ok(Math.abs(fish.bAngle - (2 * Math.PI - 1)) < 1e-9);
+  const snail = STAGE.creatureOf(
+    {x: 1, y: 2, scale: -1, dir: 1, said: {x: swing(9, 0.1, 0)}},
+    0,
+  );
+  assert.strictEqual(snail.flags, FLAGS.flipped);
+  assert.strictEqual(snail.scale, 1);
+  const weed = STAGE.creatureOf(
+    {x: 1, y: 2, scale: 1, dir: 1, said: {lean: swing(0.05, 1.2, 3)}},
+    0,
+  );
+  assert.strictEqual(weed.flags, FLAGS.leans);
+  assert.strictEqual(STAGE.motionAt(weed, 0).x, 1, 'a lean stays on its foot');
+  const still = STAGE.creatureOf({x: 5, y: 6, scale: 1, dir: 1}, 1);
+  assert.deepStrictEqual(STAGE.motionAt(still, 99), {
+    x: 5,
+    y: 6,
+    across: 1,
+    long: 1,
+    lean: 0,
+  });
+
+  // the surface wave is the painter's
+  const painter = readFileSync(
+    new URL('../src/presenter/pool_painter.js', import.meta.url),
+    'utf8',
+  );
+  const {WAVE} = STAGE;
+  assert.ok(
+    painter.includes(
+      `Math.sin(x * ${WAVE.across[0]} + tm * ${WAVE.rate[0]}) * ${WAVE.height[0]} +\n` +
+        `  Math.sin(x * ${WAVE.across[1]} - tm * ${-WAVE.rate[1]}) * ${WAVE.height[1]};`,
+    ),
+    'the wave',
+  );
+
+  // the stage's pictures, read back as the shader reads them
+  const dotsOf = svg => {
+    const colors = new Map();
+    const dot =
+      /<path d="M([0-9.]+) ([0-9.]+)h3v3h-3z"(?: fill="#([0-9a-f]{3}|[0-9a-f]{6})")?\/>/g;
+    for (const [, x, y, color = '000'] of svg.matchAll(dot)) {
+      colors.set(
+        x + ',' + y,
+        color.length === 3 ? color.replace(/./g, d => d + d) : color,
+      );
+    }
+    const dots = [];
+    for (let i = 0; ; i++) {
+      const {x, y} = STAGE.dotAt(i);
+      const color = colors.get(x - STAGE.DOT / 2 + ',' + (y - STAGE.DOT / 2));
+      if (color === undefined) {
+        return dots;
+      }
+      dots.push(parseInt(color, 16));
+    }
+  };
+  const staging = {
+    ...STAGE.PICTURE,
+    isCalm: true,
+    isStill: true,
+    isStaging: true,
+    limit: 120000,
+  };
+  for (const hab of ['tide', 'reef']) {
+    const state = sim.newState(0);
+    state.hab = hab;
+    state.level = 30;
+    for (const species of sim.speciesOf(state)) {
+      state.counts[species.id] = SHOWN[species.id];
+    }
+    const session = new Session(state, () => 0.5);
+    const at = 1234.5;
+    const picture = poolPicture(session, {...staging, time: at});
+    assert.ok(picture.length <= 120000, hab + ' fits');
+    assert.ok(!/NaN|undefined|Infinity/.test(picture));
+    const stage = STAGE.readStage(dotsOf(picture));
+    assert.ok(stage !== null, hab + ' reads');
+    const {den} = stage;
+    // the whole crowd, in a den inside the picture at its foot
+    const crowd = sim.speciesOf(state).reduce((sum, s) => sum + SHOWN[s.id], 0);
+    assert.ok(stage.creatures.length >= crowd, hab + ' carries everyone');
+    assert.ok(stage.creatures.length <= STAGE.MOST_CREATURES);
+    // within what the narrowest window shows
+    assert.ok(STAGE.ALWAYS_SHOWN.left >= 0);
+    assert.ok(STAGE.ALWAYS_SHOWN.right <= STAGE.PICTURE.width);
+    assert.ok(den.left >= STAGE.ALWAYS_SHOWN.left, hab + ' left');
+    assert.ok(den.right <= STAGE.ALWAYS_SHOWN.right, hab + ' right');
+    // the light the pool lies in, read back
+    assert.deepStrictEqual(stage.light, {dusk: 0, night: 0});
+    assert.ok(den.right - den.left <= STAGE.DEN_WIDEST);
+    // its parts, left to right: atlas on black, foreground, dots, atlas on
+    // white, none over another; each cell within its atlas, none over another
+    const atlasLeft = den.left + STAGE.GAP;
+    const whiteLeft = atlasLeft + den.whiteOffset;
+    const dotsRight = STAGE.dotAt(dotsOf(picture).length - 1).x + STAGE.DOT / 2;
+    assert.ok(
+      STAGE.FRONT.onBlack.x + STAGE.FRONT.onBlack.width <= STAGE.DOTS_X,
+    );
+    assert.ok(dotsRight < whiteLeft);
+    const boxes = den.cells.map(c => [
+      c.footX + c.left,
+      c.footY + c.top,
+      c.footX + c.right,
+      c.footY + c.bottom,
+    ]);
+    for (const [i, [l, t, r, b]] of boxes.entries()) {
+      assert.ok(
+        l >= atlasLeft && r <= STAGE.FRONT.onBlack.x - STAGE.GAP,
+        'within',
+      );
+      assert.ok(
+        t >= STAGE.DEN_TOP + STAGE.GAP && b <= STAGE.PICTURE.height - STAGE.GAP,
+      );
+      // the corner each kind's light is read at lies clear of every drawing
+      for (const [ol, ot, or, ob] of boxes.slice(i + 1)) {
+        assert.ok(r <= ol || or <= l || b <= ot || ob <= t, 'apart');
+      }
+    }
+    for (const [i, [l, t]] of boxes.entries()) {
+      const [x, y] = [l - 1, t - 1];
+      assert.ok(
+        boxes.every(
+          ([bl, bt, br, bb], j) =>
+            j === i || !(x >= bl && x <= br && y >= bt && y <= bb),
+        ),
+      );
+    }
+    // a moment later, each creature is where the stage says it will be
+    for (const t of [0.3, 11]) {
+      const later = STAGE.readStage(
+        dotsOf(poolPicture(session, {...staging, time: at + t})),
+      );
+      const taken = new Set();
+      for (const creature of stage.creatures) {
+        const now = STAGE.motionAt(creature, t);
+        let best = null;
+        for (const [j, other] of later.creatures.entries()) {
+          if (taken.has(j) || other.kind !== creature.kind) {
+            continue;
+          }
+          const there = STAGE.motionAt(other, 0);
+          const off = Math.hypot(there.x - now.x, there.y - now.y);
+          if (best === null || off < best.off) {
+            best = {j, off, there};
+          }
+        }
+        taken.add(best.j);
+        assert.ok(best.off < 0.6, `${hab} at ${t}: ${best.off}`);
+        assert.ok(Math.abs(best.there.across - now.across) < 0.02);
+        assert.ok(Math.abs(best.there.lean - now.lean) < 0.001);
+        assert.ok(Math.abs(best.there.long - now.long) < 0.001);
+      }
+    }
+    // the stage leaves the pool empty: no creature is drawn outside the den
+    const plain = poolPicture(session, {
+      ...staging,
+      isStaging: false,
+      time: at,
+    });
+    const uses = text => text.split('<use').length - 1;
+    assert.ok(uses(picture) < uses(plain), 'fewer stamps in the pool');
+  }
+
+  // a stage the den cannot carry is drawn as it stands
+  assert.strictEqual(
+    STAGE.layDen(
+      new Array(65).fill({
+        key: 'k',
+        box: {left: -1, top: -1, right: 1, bottom: 1},
+      }),
+      1,
+    ),
+    null,
+  );
+  assert.strictEqual(STAGE.layDen([], STAGE.MOST_CREATURES + 1), null);
+
+  // the shader reads the very den this lays out
+  const shader = readFileSync(
+    new URL('../src/adapter/claude/stage_shader.ts', import.meta.url),
+    'utf8',
+  );
+  const constant = name =>
+    Number(new RegExp(`const ${name} = (-?[0-9.e]+);`).exec(shader)[1]);
+  const expected = {
+    WIDTH: STAGE.PICTURE.width,
+    HEIGHT: STAGE.PICTURE.height,
+    DEN_TOP: STAGE.DEN_TOP,
+    GAP: STAGE.GAP,
+    DOT: STAGE.DOT,
+    ROWS: STAGE.ROWS,
+    DOTS_X: STAGE.DOTS_X,
+    FRONT_X: STAGE.FRONT.onBlack.x,
+    FRONT_BLACK_Y: STAGE.FRONT.onBlack.y,
+    FRONT_WHITE_Y: STAGE.FRONT.onWhite.y,
+    FRONT_SCALE: STAGE.FRONT_SCALE,
+    KNOWN_R: STAGE.KNOWN[0],
+    KNOWN_G: STAGE.KNOWN[1],
+    KNOWN_B: STAGE.KNOWN[2],
+    HEADER_DOTS: STAGE.HEADER_DOTS,
+    KIND_DOTS: STAGE.KIND_DOTS,
+    CREATURE_DOTS: STAGE.CREATURE_DOTS,
+    MOST_CREATURES: STAGE.MOST_CREATURES,
+    MOST_KINDS: STAGE.MOST_KINDS,
+    FINE: STAGE.FINE,
+    SCALE_FINE: STAGE.SCALE_FINE,
+    X_LOW: SPANS.x[0],
+    X_HIGH: SPANS.x[1],
+    Y_LOW: SPANS.y[0],
+    Y_HIGH: SPANS.y[1],
+    SCALE_HIGH: SPANS.scale[1],
+    ACROSS_HIGH: SPANS.across[1],
+    LEAN_HIGH: SPANS.lean[1],
+    RATE_HIGH: SPANS.rate[1],
+    UP_DOWN_HIGH: SPANS.upDown[1],
+    TURNS: FLAGS.turns,
+    FLIPPED: FLAGS.flipped,
+    LEANS: FLAGS.leans,
+    HOPS: FLAGS.hops,
+    STRETCHES: FLAGS.stretches,
+    FLOATS: FLAGS.floats,
+    STRETCH: STAGE.STRETCH,
+    NARROWEST: STAGE.NARROWEST,
+    WAVE_ACROSS_0: WAVE.across[0],
+    WAVE_ACROSS_1: WAVE.across[1],
+    WAVE_HEIGHT_0: WAVE.height[0],
+    WAVE_HEIGHT_1: WAVE.height[1],
+    WAVE_RATE_0: WAVE.rate[0],
+    WAVE_RATE_1: WAVE.rate[1],
+    TURN: 2 * Math.PI,
+    WHOLE: 2 ** 24 - 1,
+    EDGE_X: STAGE.PICTURE.width / 2,
+    EDGE_Y: STAGE.PICTURE.height * 0.55,
+    EDGE_NEAR: Math.min(STAGE.PICTURE.width, STAGE.PICTURE.height) * 0.45,
+    EDGE_FAR: Math.max(STAGE.PICTURE.width, STAGE.PICTURE.height) * 0.8,
+    HALF_WHOLE: 4095,
+  };
+  for (const [name, value] of Object.entries(expected)) {
+    assert.strictEqual(constant(name), value, name);
+  }
+  for (const low of [
+    SPANS.across[0],
+    SPANS.lean[0],
+    SPANS.angle[0],
+    SPANS.rate[0],
+    SPANS.upDown[0],
+    SPANS.scale[0],
+  ]) {
+    assert.strictEqual(low, 0, 'the shader reads these from 0');
+  }
+  assert.strictEqual(SPANS.angle[1], 2 * Math.PI);
+
+  // the shader lights each creature as the painter lights the pool
+  const lightOrder = [
+    'Math.min(W, H) * 0.45',
+    "g.addColorStop(1, 'rgba(4,30,46,0.32)');",
+    'g.addColorStop(0, `rgba(255,96,60,${0.5 * dusk})`);',
+    'g.addColorStop(0.3, `rgba(255,170,80,${0.22 * dusk})`);',
+    'g.addColorStop(0.6, `rgba(255,150,90,${0.06 * dusk})`);',
+    'g.addColorStop(1, `rgba(90,50,130,${0.16 * dusk})`);',
+    'c.fillStyle = `rgba(8,16,62,${0.56 * night})`;',
+  ];
+  let from = painter.indexOf('view.beforeLight(c)');
+  for (const part of lightOrder) {
+    const at = painter.indexOf(part, from);
+    assert.ok(at > from, 'the painter lights the pool so: ' + part);
+    from = at;
+  }
+  const lights = {
+    EDGE_R: 4,
+    EDGE_G: 30,
+    EDGE_B: 46,
+    EDGE_ALPHA: 0.32,
+    DUSK_UPPER_AT: 0.3,
+    DUSK_LOWER_AT: 0.6,
+    DUSK_TOP: 0.5,
+    DUSK_UPPER: 0.22,
+    DUSK_LOWER: 0.06,
+    DUSK_FOOT: 0.16,
+    NIGHT_R: 8,
+    NIGHT_G: 16,
+    NIGHT_B: 62,
+    NIGHT_ALPHA: 0.56,
+  };
+  for (const [name, value] of Object.entries(lights)) {
+    assert.strictEqual(constant(name), value, name);
+  }
+  for (const color of [
+    '255, 96, 60',
+    '255, 170, 80',
+    '255, 150, 90',
+    '90, 50, 130',
+  ]) {
+    assert.ok(shader.includes(`vec3(${color})`), color);
+  }
+
+  // dusk and night are said in the dots, and an egg stays in the pool, where
+  // its cracks are painted over it
+  {
+    const session = fresh();
+    Object.assign(session.state.counts, {algae: 9, crab: 4});
+    session.state.tideT = 0.6 * 360;
+    session.state.res = {
+      list: [{uid: 1, form: R.FORMS.find(f => f.stage === 0).id, growth: 0}],
+    };
+    const staged = poolPicture(session, {...staging, time: 50});
+    const read = STAGE.readStage(dotsOf(staged));
+    assert.ok(
+      read.light.dusk > 0.5 && read.light.night > 0.3,
+      JSON.stringify(read.light),
+    );
+    // the egg is not one of the creatures the stage carries: the same pool
+    // without it carries as many, in as many kinds
+    const without = fresh();
+    Object.assign(without.state.counts, {algae: 9, crab: 4});
+    without.state.tideT = session.state.tideT;
+    const bare = STAGE.readStage(
+      dotsOf(poolPicture(without, {...staging, time: 50})),
+    );
+    assert.strictEqual(read.creatures.length, bare.creatures.length, 'egg');
+    assert.strictEqual(read.den.cells.length, bare.den.cells.length);
+  }
 }
 
 // a still picture's fading copies stand where the thing was a moment before

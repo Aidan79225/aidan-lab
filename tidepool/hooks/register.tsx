@@ -45,9 +45,11 @@ let ticks = 0;
 
 // The trial `/tidepool trial` steps through, until Claude restarts: off; one
 // swimmer that the GPU moves, over one picture held from the moment
-// `heldAt` that leaves it out (src/adapter/claude/gpu_swim.js); and the same
-// with a crowd of copies of it.
-const TRIAL_STEPS = ['off', 'swim', 'crowd'] as const;
+// `heldAt` that leaves it out (src/adapter/claude/gpu_swim.js); the same
+// with a crowd of copies of it; and the stage, every creature but an egg
+// drawn by the GPU over a picture of the pool without them
+// (src/adapter/claude/stage.js).
+const TRIAL_STEPS = ['off', 'swim', 'crowd', 'stage'] as const;
 let trial: (typeof TRIAL_STEPS)[number] = 'off';
 let heldAt = 0;
 
@@ -148,7 +150,7 @@ export const register: Register = on => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" steps the GPU trial: one swimmer, then a crowd, then off.',
+        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" steps the GPU trial: one swimmer, then a crowd, then every creature, then off.',
     });
     try {
       await $.theme.set(FULL_LOOK);
@@ -180,7 +182,12 @@ export const register: Register = on => {
         heldAt = now;
       }
       await update($, frame, count => count + 1);
-      const said = {off: 'trialOff', swim: 'trialSwim', crowd: 'trialCrowd'};
+      const said = {
+        off: 'trialOff',
+        swim: 'trialSwim',
+        crowd: 'trialCrowd',
+        stage: 'trialStage',
+      };
       return {text: game.t(said[trial])};
     }
     if (verb === 'load') {
@@ -313,6 +320,16 @@ export const register: Register = on => {
     const alt =
       'Your tide pool: sand, rocks, weed, and everyone who lives there';
 
+    if (trial === 'stage' && e.surface === 'desktop') {
+      // The stage: a picture of the pool with nobody in it, every creature
+      // carried in a den at its foot, which the GPU draws where each is at
+      // every frame. The picture stays as long as the pool looks the same.
+      return (
+        <Shader module="../src/adapter/claude/stage_shader.ts">
+          <Svg source={game.stagePicture(Date.now())} alt={alt} />
+        </Shader>
+      );
+    }
     if (trial !== 'off' && e.surface === 'desktop') {
       // The trial: the picture of the moment it began, its swimmer left out
       // of the pool and carried in a corner, which the GPU draws where it
