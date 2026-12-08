@@ -3,8 +3,8 @@ declare module 'claude-code' {
     'little-tide-pool': {
       /** Counts the game's seconds: whoever draws the game reads it. */
       beat: Shaped<number>;
-      /** Names the pool's look: whoever draws the picture reads it. */
-      scene: Shaped<string>;
+      /** Counts the backdrop's frames: whoever draws the backdrop reads it. */
+      frame: Shaped<number>;
     };
   }
 }

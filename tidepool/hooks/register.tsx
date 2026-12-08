@@ -7,7 +7,11 @@
 import {atom, read, update} from 'claude-code';
 import type {EngineInterface, Register} from 'claude-code';
 
-import {Game, type Notice} from '../src/adapter/claude/game.js';
+import {
+  BACKDROP_FRAME_MS,
+  Game,
+  type Notice,
+} from '../src/adapter/claude/game.js';
 import {
   BACKDROP_SCENE,
   BASE_LOOK,
@@ -26,12 +30,12 @@ const TICK_MS = 1000;
 const SAVE_EVERY_TICKS = 15;
 
 // Whoever draws the game reads `beat`, which moves every second; whoever
-// draws only the picture reads `scene`, which moves when the pool looks new.
+// draws the backdrop reads `frame`, which moves ten times a second.
 const beat = atom({plugin: 'little-tide-pool', key: 'beat'} as const, 0, {
   shape: 'beat-1',
 });
-const scene = atom({plugin: 'little-tide-pool', key: 'scene'} as const, '', {
-  shape: 'scene-1',
+const frame = atom({plugin: 'little-tide-pool', key: 'frame'} as const, 0, {
+  shape: 'frame-1',
 });
 
 // The one game of the session. A reload starts the module over, and the
@@ -65,10 +69,6 @@ function tell($: EngineInterface, notices: readonly Notice[]): void {
 
 async function redraw($: EngineInterface, playing: Game): Promise<void> {
   await update($, beat, count => count + 1);
-  const look = playing.backdropKey();
-  if (look !== (await read($, scene))) {
-    await update($, scene, () => look);
-  }
 }
 
 async function pass($: EngineInterface, playing: Game): Promise<void> {
@@ -99,6 +99,21 @@ async function start($: EngineInterface): Promise<Game> {
   tell($, playing.claimDaily(new Date(now)));
   await playing.save(now).catch(error => busy($, error));
   tell($, playing.takeReturn());
+  // The backdrop is a still picture painted afresh ten times a second, which
+  // the app shows for far less than a picture that moves by itself. A frame
+  // still waiting to be drawn leaves the next one out.
+  let isDrawing = false;
+  $.clock.every(BACKDROP_FRAME_MS, () => {
+    if (isDrawing) {
+      return;
+    }
+    isDrawing = true;
+    void update($, frame, count => count + 1)
+      .catch(error => busy($, error))
+      .finally(() => {
+        isDrawing = false;
+      });
+  });
   // a tick waits its turn; while one is still waiting, the next is left out
   let isWaiting = false;
   $.clock.every(TICK_MS, () => {
@@ -274,10 +289,9 @@ export const register: Register = on => {
       return next(e);
     }
     const {Svg} = $.ui.resolve(e);
-    await read($, scene);
+    await read($, frame);
 
-    // An image, not a frame: it moves all the same, and a frame of the whole
-    // window cost the app more than twice as much at every frame.
+    // An image, not a frame of its own: the app draws an image for less.
     return (
       <Svg
         source={game.backdropPicture(Date.now())}

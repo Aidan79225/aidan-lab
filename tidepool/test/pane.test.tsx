@@ -436,3 +436,38 @@ test('residents in the pane: an egg comes, hatches by a press, and two sessions 
   expect(await shows(terminal, 'nest-face')).toEqual(['nest-face', false]);
   await terminal.unmount();
 });
+
+test('the backdrop is a still picture, painted afresh as the pool moves on', async ($, on) => {
+  mock.store(on);
+  const clock = mock.clock(on);
+  on('command.register', () => ({value: {command: 'tidepool'}}));
+  on('ui.open', () => ({value: {isPlaced: true}}));
+  on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
+  on('ui.toast', () => ({value: undefined}));
+  on('ui.log', () => ({value: undefined}));
+  on('session.start', (_, e) => ({cwd: e.cwd}));
+  await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
+  const ui = await $.ui.mount({
+    plugin: 'little-tide-pool',
+    surface: 'desktop',
+    component: 'Backdrop',
+    props: {
+      scene: 'tide-pool',
+      plugin: 'little-tide-pool',
+      glass: {blur: 8, opacity: 0.74},
+    },
+  });
+  const source = async () =>
+    String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  const first = await source();
+  expect(first.startsWith('<svg')).toBe(true);
+  // nothing in it moves by itself: the app would draw it afresh every frame
+  expect(first.includes('<style>')).toBe(false);
+  expect(first.includes('animation')).toBe(false);
+  // a moment on, the next picture shows the pool as it is then
+  await new Promise(resolve => setTimeout(resolve, 120));
+  await clock.advance(100);
+  const next = await source();
+  expect(next.startsWith('<svg')).toBe(true);
+  expect(next).not.toBe(first);
+});

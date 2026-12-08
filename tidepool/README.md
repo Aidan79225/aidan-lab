@@ -181,9 +181,13 @@ takes in a bubble left to fade.
   and a heart for a visitor greeted.
 - The picture is painted afresh only when the pool looks different. In
   between it moves by itself: the painter says how each creature, cloud and
-  bubble is moving, and the picture carries that on in CSS. The backdrop
-  moves the same way, and is shown as an image rather than a frame of its
-  own, which costs the app less than half as much at every frame.
+  bubble is moving, and the picture carries that on in CSS.
+- The backdrop behind the conversation moves differently: it is a still
+  picture of the pool, painted afresh ten times a second, as often as the
+  engine redraws a backdrop. A picture that moves by itself is drawn again at
+  every frame the screen shows, the whole window of it, on the thread the app
+  answers typing on; ten still pictures a second cost it about a quarter as
+  much.
 
 ## Coming from an older version
 

@@ -363,6 +363,14 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(backdrop.includes('preserveAspectRatio="xMidYMax slice"'));
   assert.ok(!backdrop.includes('id="turtle"'), 'nobody passes through it');
   assert.ok(backdrop.length < pane.length, 'and it is drawn plainly');
+  assert.ok(backdrop.includes('<style>'), 'a calm picture may still move');
+  // behind the conversation nothing moves: a moving picture is drawn afresh,
+  // the whole window of it, at every frame
+  const still = poolPicture(session, {...calm, isStill: true});
+  assert.ok(!still.includes('<style>'), 'no motion is written');
+  assert.ok(!/class="[swfglo]"|--p:|animation/.test(still), 'nothing moves');
+  assert.strictEqual(count(still, '<g'), count(still, '</g>'), 'groups close');
+  assert.ok(still.includes('<use') && !/NaN|undefined|Infinity/.test(still));
   assert.notStrictEqual(pictureKey(session), pictureKey(session, true));
   session.visitor = null;
   assert.strictEqual(pictureKey(session), pictureKey(session, true));

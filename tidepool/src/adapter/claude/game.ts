@@ -149,14 +149,25 @@ const PANE_PICTURE = {width: 640, height: 400, limit: 120000};
 /**
  * The pool as it lies behind the conversation: calm, and short enough that
  * the app, which writes a backdrop out again at greater length wherever it
- * shows it still, stays within what an SVG element may hold.
+ * shows it still, stays within what an SVG element may hold. Each one is
+ * still, the pool at one moment: a picture that moves by itself is drawn
+ * afresh at every frame the screen shows, the whole window of it, on the
+ * thread the app answers typing on. A new one is painted instead as often as
+ * the engine redraws a backdrop.
  */
 const BACKDROP_PICTURE = {
   width: 800,
   height: 500,
   isCalm: true,
+  isStill: true,
   limit: 100000,
 };
+
+/**
+ * How long each still picture of the backdrop shows: ten a second, as often
+ * as the engine redraws one.
+ */
+export const BACKDROP_FRAME_MS = 100;
 
 /** A mark of something just done, where it is in the pane's picture. */
 type Effect = {
@@ -183,8 +194,6 @@ const EFFECTS_KEPT = 24;
 
 /** The side of a creature's portrait beside its name, in pixels. */
 export const PORTRAIT_SIZE = 40;
-
-type Frame = typeof PANE_PICTURE | typeof BACKDROP_PICTURE;
 
 /**
  * A picture of the pool in the pane: the look it is of, what it is called
@@ -267,7 +276,8 @@ export class Game {
   private backUnkept: Notice[] = [];
   /** The same, once a save has kept what was paid: still to be told. */
   private backKept: Notice[] = [];
-  private pictures = new Map<string, string>();
+  /** The backdrop last painted, and the moment it shows. */
+  private backdrop: {at: number; source: string} | null = null;
   // the pane's pool: the picture in each of its two places, and which of
   // them holds the pool as it looks now
   private shown: [Shown | null, Shown | null] = [null, null];
@@ -967,14 +977,6 @@ export class Game {
   }
 
   /**
-   * Names the look of the pool behind the conversation; it changes exactly
-   * when that picture would.
-   */
-  backdropKey(): string {
-    return pictureKey(this.session, true);
-  }
-
-  /**
    * The pool as the pane shows it, moving on from `now`: two pictures, the
    * second lying over the first, either of which may be missing. A pool
    * that has come to look different is painted into whichever place is free
@@ -1021,9 +1023,21 @@ export class Game {
     return {key, source, alt: this.t('title'), since: now};
   }
 
-  /** The pool as it lies behind the conversation, moving on from `now`. */
+  /**
+   * The pool as it lies behind the conversation at `now`: one still picture
+   * for each moment a backdrop is drawn, so that drawn ten times a second it
+   * moves as the pane's picture does.
+   */
   backdropPicture(now: number): string {
-    return this.picture('backdrop', BACKDROP_PICTURE, now);
+    const at = Math.floor(now / BACKDROP_FRAME_MS) * BACKDROP_FRAME_MS;
+    if (this.backdrop === null || this.backdrop.at !== at) {
+      const source: string = poolPicture(this.session, {
+        ...BACKDROP_PICTURE,
+        time: at / 1000,
+      });
+      this.backdrop = {at, source};
+    }
+    return this.backdrop.source;
   }
 
   /** A creature's small portrait, as the web page's shop shows it. */
@@ -1046,26 +1060,6 @@ export class Game {
     }
     const made: string = residentIcon(form, PORTRAIT_SIZE * 2, isAsleep);
     this.icons.set(key, made);
-    return made;
-  }
-
-  // A picture is kept until the pool looks different: it moves by itself,
-  // and the app keeps a frame going only while its source stays the same.
-  private picture(use: string, frame: Frame, now: number): string {
-    const isCalm = 'isCalm' in frame;
-    const key = use + pictureKey(this.session, isCalm);
-    const kept = this.pictures.get(key);
-    if (kept !== undefined) {
-      return kept;
-    }
-    const made = poolPicture(this.session, {...frame, time: now / 1000});
-    // one picture for each use is all that is worth keeping
-    for (const old of this.pictures.keys()) {
-      if (old.startsWith(use)) {
-        this.pictures.delete(old);
-      }
-    }
-    this.pictures.set(key, made);
     return made;
   }
 }
