@@ -211,10 +211,12 @@ takes in a bubble left to fade.
   hidden under sand drawn as the painter lays it, and the picture is painted
   again only when a creature comes, goes or changes (and for the tide, the
   bloom and the light, every five minutes): each new picture stands the
-  creatures still for a moment. Typed a fourth time, it is off. By the left edge of the window,
-  halfway up, a dot says how it goes (green, the shader draws; red, it reads
-  the dots wrong; none, it does not play) and a white bar under it how many
-  frames a second it gets, with marks at 30 and 60. It is a trial: the fish
+  creatures still for a moment. Typed a fourth time, it is off. By the left
+  edge of the window, halfway up, a dot says how it goes (green, the shader
+  draws; red, it reads the dots wrong; none, it does not play; on the stage,
+  red, orange, purple or blue say which reading went wrong, the last that
+  the window is too narrow) and a white bar under it how many frames a second
+  it gets, with marks at 30 and 60. It is a trial: the fish
   swims in front of every other creature, takes the light of the corner
   wherever it swims (a little off at dusk), where it passes behind the
   foreground the edge only roughly follows the rock (it is read off a small
@@ -224,10 +226,9 @@ takes in a bubble left to fade.
   (but the night's glowing specks and the moon's path on the water stay under
   them); each kind's drawing is kept in the den in proportion to the largest
   it is drawn, as large as the den has room for (packed close, some turned a
-  quarter round: in a full pool about three fifths of it, on the reef about
-  two fifths), so a creature is a little soft within, though the shader
-  sharpens its edges back, and on the reef the steps between the den's
-  pixels too; the shader draws on the sand over the den the ripples,
+  quarter round: in a full pool about half of it, on the reef about
+  three eighths), so a creature is a little soft within, though the shader
+  sharpens its edges back; the shader draws on the sand over the den the ripples,
   pebbles, shells and light lines the painter puts there (an egg, a snail's
   trail, a want's bubble, or a plant's foot that reaches the den is hidden
   under it); a window narrower than 1.2 to 1

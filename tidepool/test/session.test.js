@@ -804,7 +804,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
     // each kind kept large enough that none is drawn much larger than kept
     for (const creature of stage.creatures) {
       const grown = creature.scale / den.cells[creature.kind].scale;
-      assert.ok(grown < 2.7, `${hab}: drawn ${grown} times as large`);
+      assert.ok(grown < 2.9, `${hab}: drawn ${grown} times as large`);
     }
     // its parts, left to right: foreground, dots, atlas on black, atlas on
     // white, none over another; each cell within its atlas (turned or not),
@@ -942,11 +942,10 @@ const fresh = () => new Session(sim.newState(0), seeded());
   );
   const constant = name =>
     Number(new RegExp(`const ${name} = (-?[0-9.e]+);`).exec(shader)[1]);
-  // the shader reads the picture at the screen's own pixels: in a buffer's
-  // pass, `res` is the buffer's
+  // the shader never reads `res`: in a buffer's pass it is the buffer's
+  // size, not the picture's
   const code = shader.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   assert.ok(!/\bres\b/.test(code), 'no res');
-  assert.ok(code.includes('const screenPixels = (): vec2 => vec2(size / px);'));
   const expected = {
     WIDTH: STAGE.PICTURE.width,
     HEIGHT: STAGE.PICTURE.height,

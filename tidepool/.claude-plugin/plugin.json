@@ -1,6 +1,6 @@
 {
   "name": "little-tide-pool",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Little Tide Pool, playable inside Claude: the whole idle game in a pane, your own pool as the backdrop, sea colours and the sound of surf.",
   "types": "./types/index.d.ts"
 }

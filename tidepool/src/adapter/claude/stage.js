@@ -38,16 +38,12 @@ export const GAP = 2;
 /** How tall the atlas is: the den's height inside its gaps. */
 export const ATLAS_HEIGHT = PICTURE.height - DEN_TOP - 2 * GAP;
 
-/**
- * The side of one dot; dots touch, and each is read at the one pixel of
- * the screen nearest its middle, which it covers whole wherever the
- * picture is drawn at least a pixel a unit.
- */
-export const DOT = 2;
+/** The side of one dot; dots touch, and are read at their middles. */
+export const DOT = 3;
 
 /** How many dots stand in each column of the grid: as many as the den
  * holds. */
-export const ROWS = ATLAS_HEIGHT / DOT;
+export const ROWS = Math.floor(ATLAS_HEIGHT / DOT);
 
 /**
  * The narrowest window, width to height, the den is laid out for: the

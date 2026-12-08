@@ -14,8 +14,8 @@
  * under sand drawn as the painter lays it, with what lies on it.
  *
  * By the window's left edge, halfway up, a dot says the shader plays (green;
- * red if it reads the dots wrong, or the window is too narrow to show the
- * whole den) and a bar under it how many frames a second it gets, with
+ * otherwise a colour that says why it draws no creature: see `FIRST_WRONG`)
+ * and a bar under it how many frames a second it gets, with
  * marks at 30 and 60. Where the shader does not play, the
  * picture shows as it is: the pool with nobody in it, and the den at its
  * foot.
@@ -32,14 +32,12 @@ import {
   dy,
   first,
   floor,
-  fwidth,
   length,
   max,
   min,
   mix,
   mod,
   picture,
-  px,
   range,
   scene,
   shader,
@@ -64,8 +62,8 @@ const HEIGHT = 500;
  * dots stand in a column, and where the grid of dots starts across. */
 const DEN_TOP = 416;
 const GAP = 2;
-const DOT = 2;
-const ROWS = 40;
+const DOT = 3;
+const ROWS = 26;
 const DOTS_X = 166;
 
 /** The foreground's two small copies: their left edge, their tops, and how
@@ -155,6 +153,15 @@ const FRONT_HARD = 0.75;
  * in points; the frame-rate bar: how far below the dot, how thick, and how
  * many points long one frame a second makes it. */
 const SIGNAL_IN = 24;
+
+/** Why the dots are not read, as the dot's colour says: red, its first dot
+ * is not the known colour; orange, it says more creatures or kinds than
+ * there can be; purple, the last dot is not the known colour; blue, the
+ * window is too narrow to show the whole den. */
+const FIRST_WRONG = 1;
+const COUNTS_WRONG = 2;
+const LAST_WRONG = 3;
+const CROPPED = 4;
 const SIGNAL_SIZE = 9;
 const BAR_BELOW = 20;
 const BAR_THICK = 4;
@@ -207,10 +214,6 @@ const EDGE_BLUR = 2;
 
 const EDGE_FROM = 0.5;
 const EDGE_TO = 0.8;
-
-/** How many of the screen's pixels the blend from one of the den's pixels
- * to the next spans at most, where a drawing is drawn larger than this. */
-const CRISP_PIXELS = 2;
 
 /** The sand darkens as it goes down (art.js), toward this colour: none
  * from the first height, the most at the picture's foot. */
@@ -354,15 +357,8 @@ const pictureOf = (uv: vec2): vec2 => {
 };
 
 /**
- * @return How many pixels the screen is across and up, as the picture of
- *     the Svg is: in a buffer's pass, `res` is the buffer's own.
- */
-const screenPixels = (): vec2 => vec2(size / px);
-
-/**
  * @param index Which dot.
- * @return Its colour, as the picture shows it: the one pixel nearest its
- *     middle, which it covers whole.
+ * @return Its colour, as the picture shows it.
  */
 const dotColor = (index: number): vec4 => {
   const column = floor(index / ROWS);
@@ -373,8 +369,7 @@ const dotColor = (index: number): vec4 => {
       DEN_TOP + GAP + row * DOT + DOT * 0.5,
     ),
   );
-  const pixels = screenPixels();
-  return scene.sample(vec2((floor(uv * pixels) + 0.5) / pixels));
+  return scene.sample(uv);
 };
 
 /**
@@ -441,8 +436,8 @@ const kindCount = (): number => wholeAt(2);
  * creature: where it stood when painted, how large, and which drawing (the
  * first texel); its first motion, and its flags (the second); its second
  * motion (the third). The last column is the header: how many creatures,
- * 1 if the dots read right, and how far the atlas on white is from the one
- * on black (the first texel); the den's two edges, the seconds a frame
+ * 1 if the dots read right, why not if they do not (`FIRST_WRONG`), and how
+ * far the atlas on white is from the one on black (the first texel); the den's two edges, the seconds a frame
  * takes, smoothed, and 1 for the reef (the second); how far into dusk and
  * into night the pool is, and where the light's lines on the sand stood
  * (the third).
@@ -463,15 +458,23 @@ const told: Buffer = buffer(
         const isShown =
           wholeAt(3) / FINE >= pictureOf(vec2(0, 0)).x &&
           wholeAt(4) / FINE <= pictureOf(vec2(1, 0)).x;
-        const isRead =
-          isKnown(0) > 0.5 &&
-          creatures < MOST_CREATURES + 0.5 &&
-          kinds < MOST_KINDS + 0.5 &&
-          isKnown(last) > 0.5 &&
-          isShown
-            ? 1
-            : 0;
-        return vec4(creatures, isRead, 0, wholeAt(5) / FINE);
+        // why the dots are not read, if they are not: the first is not
+        // the known colour, the counts are past the most, the last is not
+        // the known colour, or the window crops the den
+        let wrong = 0;
+        if (isKnown(0) < 0.5) {
+          wrong = FIRST_WRONG;
+        } else if (
+          creatures > MOST_CREATURES + 0.5 ||
+          kinds > MOST_KINDS + 0.5
+        ) {
+          wrong = COUNTS_WRONG;
+        } else if (isKnown(last) < 0.5) {
+          wrong = LAST_WRONG;
+        } else if (!isShown) {
+          wrong = CROPPED;
+        }
+        return vec4(creatures, wrong > 0.5 ? 0 : 1, wrong, wholeAt(5) / FINE);
       }
       if (row < 1.5) {
         const last = told.at(vec2(MOST_CREATURES, 1));
@@ -578,38 +581,14 @@ const throughOf = (onBlack: vec4, onWhite: vec4): number => {
 };
 
 /**
- * @param uv A spot of the den on the screen.
- * @return How far to move it to read the picture there as a linear read
- *     does, between its four nearest pixels; but where a drawing is drawn
- *     more than `CRISP_PIXELS` of the screen's pixels to each of the den's,
- *     with the blend from one of those pixels to the next steepened to span
- *     that many of the screen's, and no more. Steeper, it would show the
- *     den's pixels as steps along a slanting edge.
- */
-const crispShift = (uv: vec2): vec2 => {
-  const pixels = screenPixels();
-  const texel = vec2(uv * pixels - 0.5);
-  const start = vec2(floor(texel));
-  const slope = vec2(
-    max(vec2(1 / (max(fwidth(texel), vec2(0.0001)) * CRISP_PIXELS)), vec2(1)),
-  );
-  const f = vec2(clamp((texel - start - 0.5) * slope + 0.5, vec2(0), vec2(1)));
-  return vec2((start + f + 0.5) / pixels - uv);
-};
-
-/**
  * @param at A point of the atlas on black, in the picture's units.
  * @return The drawing there, premultiplied: over what is behind it, it
  *     shows as onBlack + behind * through, so its own part is onBlack.
  */
 const ownAt = (at: vec2): vec4 => {
   const offset = told.at(vec2(MOST_CREATURES, 0)).w;
-  // both copies moved alike, so that each is read at the same point of its
-  // drawing, and their edges stay together
-  const uv = uvOf(at);
-  const shift = crispShift(uv);
-  const onBlack = scene.sample(vec2(uv + shift));
-  const onWhite = scene.sample(vec2(uvOf(vec2(at.x + offset, at.y)) + shift));
+  const onBlack = scene.sample(uvOf(at));
+  const onWhite = scene.sample(uvOf(vec2(at.x + offset, at.y)));
   return vec4(onBlack.rgb, 1 - throughOf(onBlack, onWhite));
 };
 
@@ -921,7 +900,19 @@ const pool = picture(p => {
   const middle = vec2(SIGNAL_IN, size.y * 0.5);
   const head = told.at(vec2(MOST_CREATURES, 0));
   if (length(vec2(point - middle)) < SIGNAL_SIZE) {
-    return head.y < 0.5 ? vec4(0.85, 0.1, 0.1, 1) : vec4(0.2, 0.85, 0.35, 1);
+    if (head.y > 0.5) {
+      return vec4(0.2, 0.85, 0.35, 1);
+    }
+    if (head.z > CROPPED - 0.5) {
+      return vec4(0.2, 0.45, 0.95, 1);
+    }
+    if (head.z > LAST_WRONG - 0.5) {
+      return vec4(0.85, 0.2, 0.85, 1);
+    }
+    if (head.z > COUNTS_WRONG - 0.5) {
+      return vec4(0.95, 0.6, 0.1, 1);
+    }
+    return vec4(0.85, 0.1, 0.1, 1);
   }
   // the bar: as long as the frames a second, with marks at 30 and 60
   const edges = told.at(vec2(MOST_CREATURES, 1));
