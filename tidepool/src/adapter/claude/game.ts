@@ -198,6 +198,15 @@ const STAGE_AHEAD_MS = 1000;
  */
 const STAGE_AWAY_MS = 3000;
 
+/**
+ * How long the stage starts on a plain still picture of the pool, its
+ * creatures in it, before its own picture. Until a shader first draws, the
+ * app shows the picture under it as it is, which for the stage's own is the
+ * pool with nobody in it and the den at its foot; once one draws, a new
+ * picture under it leaves the last frame up until the next.
+ */
+const STAGE_WARM_MS = 5000;
+
 /** A mark of something just done, where it is in the pane's picture. */
 type Effect = {
   kind: 'float' | 'heart' | 'ripple';
@@ -313,6 +322,8 @@ export class Game {
   private stageWaiting: {cast: string; since: number} | null = null;
   /** When the stage was last asked for its picture. */
   private stageAskedAt = -Infinity;
+  /** The plain picture the stage starts on, and since when. */
+  private stageWarm: {source: string; since: number} | null = null;
   // the pane's pool: the picture in each of its two places, and which of
   // them holds the pool as it looks now
   private shown: [Shown | null, Shown | null] = [null, null];
@@ -1125,12 +1136,45 @@ export class Game {
   }
 
   /**
+   * What the stage shows at `now`: for a few seconds after it starts (and
+   * again when it is come back to), a plain still picture of the pool with
+   * its creatures in it, which the shader shows as it is while it warms up;
+   * then its own picture (`stagePicture`).
+   */
+  stageScene(now: number): {source: string; isWarming: boolean} {
+    const isBack = now - this.stageAskedAt > STAGE_AWAY_MS;
+    let warm = this.stageWarm;
+    // a clock set back moves the warm-up back with it: what of it has
+    // passed stays passed
+    if (warm !== null && now < this.stageAskedAt) {
+      warm.since -= this.stageAskedAt - now;
+    }
+    if (isBack || warm === null) {
+      this.leaveStage();
+      warm = {
+        source: poolPicture(this.session, {
+          ...BACKDROP_PICTURE,
+          time: now / 1000,
+        }),
+        since: now,
+      };
+      this.stageWarm = warm;
+    }
+    if (now - warm.since < STAGE_WARM_MS) {
+      this.stageAskedAt = now;
+      return {source: warm.source, isWarming: true};
+    }
+    return {source: this.stagePicture(now), isWarming: false};
+  }
+
+  /**
    * Forgets the stage's picture: the next time the stage shows, it starts
    * from the pool as it is then.
    */
   leaveStage(): void {
     this.stage = null;
     this.stageWaiting = null;
+    this.stageWarm = null;
   }
 
   /** A creature's small portrait, as the web page's shop shows it. */

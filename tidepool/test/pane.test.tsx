@@ -526,19 +526,21 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   const ui = await backdropOn($, 'desktop');
   const svg = async () =>
     String((await ui.find({type: 'Svg'}))?.props.source ?? '');
-  // the stage: every creature drawn by the GPU, over a picture of its own
-  const staged = await ui.find({type: 'Shader'});
-  expect(staged?.props.module).toBe('src/adapter/claude/stage_shader.ts');
-  expect(staged?.props.values).toBeUndefined();
-  const den = await svg();
-  // the den the shader reads: its first dot says the dots read right
-  expect(den.includes('fill="#25c871"')).toBe(true);
-  expect(den.includes('<style>')).toBe(false);
-  expect(den.length).toBeLessThanOrEqual(120000);
-  // it holds still while the pool looks the same: a new one starts the GPU over
+  // the stage starts on a plain picture, which its shader shows as it is
+  // while it warms up: the app shows the picture under it alone till then
+  const warming = await ui.find({type: 'Shader'});
+  expect(warming?.props.module).toBe('src/adapter/claude/stage_shader.ts');
+  expect(warming?.props.values).toEqual({warm: 1});
+  const plainFirst = await svg();
+  expect(plainFirst.startsWith('<svg')).toBe(true);
+  expect(plainFirst.includes('#25c871')).toBe(false);
+  expect(plainFirst.includes('<style>')).toBe(false);
+  // it holds still while the shader warms up: a new one starts it over.
+  // What follows it, the stage's own picture, is game.ts's (stage.test.ts)
   await new Promise(resolve => setTimeout(resolve, 120));
   await clock.advance(100);
-  expect(await svg()).toBe(den);
+  expect(await svg()).toBe(plainFirst);
+  expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({warm: 1});
   // classic: ten still pictures a second, with no shader
   const classic = await $.command.run({
     command: 'tidepool',
@@ -560,9 +562,11 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   // with no word, the other one: the stage again
   const smooth = await $.command.run({command: 'tidepool', args: 'backdrop'});
   expect(String(smooth.text)).toContain('Desktop backdrop: smooth');
+  // it starts afresh, on a plain picture again
   const again = await ui.find({type: 'Shader'});
   expect(again?.props.module).toBe('src/adapter/claude/stage_shader.ts');
-  expect((await svg()).includes('fill="#25c871"')).toBe(true);
+  expect(again?.props.values).toEqual({warm: 1});
+  expect((await svg()).startsWith('<svg')).toBe(true);
   expect(kept).toEqual(['classic', 'smooth']);
 });
 

@@ -334,12 +334,19 @@ export const register: Register = on => {
       // The stage: a picture of the pool with nobody in it, every creature
       // carried in a den at its foot, which the GPU draws where each is at
       // every frame. The picture stays as long as its creatures look the
-      // same, a few minutes at most. Where the app plays no shader (Reduce
+      // same, a few minutes at most; it starts, for a few seconds, on a
+      // plain picture of the pool, which the shader shows as it is: until a
+      // shader first draws, the app shows the picture under it alone. Where
+      // the app plays no shader (Reduce
       // Motion, a GPU too slow), it shows the pool with nobody in it, which
       // no hook can tell: `/tidepool backdrop classic` is for that.
+      const {source, isWarming} = game.stageScene(Date.now());
       return (
-        <Shader module="../src/adapter/claude/stage_shader.ts">
-          <Svg source={game.stagePicture(Date.now())} alt={alt} />
+        <Shader
+          module="../src/adapter/claude/stage_shader.ts"
+          values={{warm: isWarming ? 1 : 0}}
+        >
+          <Svg source={source} alt={alt} />
         </Shader>
       );
     }

@@ -196,7 +196,12 @@ takes in a bubble left to fade.
   den is hidden under sand drawn as the painter lays it, and the picture is
   painted again only when a creature comes, goes or changes (and for the
   tide, the bloom and the light, every five minutes): each new picture stands
-  the creatures still for a moment. The shader lights each creature as the
+  the creatures still for a moment. Until a shader first draws, the app shows
+  the picture under it alone, which for the stage's own would be the pool
+  with nobody in it and the den at its foot; so the stage starts (and starts
+  again when it is switched to, or come back to) on a plain still picture of
+  the pool, its creatures in it, which the shader shows as it is for five
+  seconds while it warms up. The shader lights each creature as the
   pool's light falls where it is (but the night's glowing specks and the
   moon's path on the water stay under them). Each kind's drawing is kept in
   the den in proportion to the largest it is drawn, as large as the den has

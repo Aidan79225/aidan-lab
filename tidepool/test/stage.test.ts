@@ -94,3 +94,56 @@ test('a clock set back does not hold the stage still', async () => {
   expect(after.size).toBe(2);
   expect([...after][0]).toBe(first);
 });
+
+test('the stage starts on a plain picture of the pool, then shows its own', async () => {
+  const game = await gameAt(NOW);
+  const first = game.stageScene(NOW);
+  expect(first.isWarming).toBe(true);
+  // a plain picture: its creatures in it, and no den
+  expect(first.source.includes('#25c871')).toBe(false);
+  expect(first.source).toBe(game.backdropPicture(NOW));
+  // it holds still while the shader warms up
+  for (let at = NOW + 100; at < NOW + 5000; at += 100) {
+    expect(game.stageScene(at)).toEqual(first);
+  }
+  const own = game.stageScene(NOW + 5000);
+  expect(own.isWarming).toBe(false);
+  expect(own.source.includes('fill="#25c871"')).toBe(true);
+  expect(own.source.includes('<style>')).toBe(false);
+  expect(own.source.length).toBeLessThanOrEqual(120000);
+  expect(game.stageScene(NOW + 5100)).toEqual(own);
+});
+
+test('the stage warms up again once left, or come back to', async () => {
+  const game = await gameAt(NOW);
+  for (let at = NOW; at <= NOW + 6000; at += 100) {
+    game.stageScene(at);
+  }
+  expect(game.stageScene(NOW + 6100).isWarming).toBe(false);
+  // switched away and back
+  game.leaveStage();
+  expect(game.stageScene(NOW + 6200).isWarming).toBe(true);
+  for (let at = NOW + 6300; at <= NOW + 12000; at += 100) {
+    game.stageScene(at);
+  }
+  expect(game.stageScene(NOW + 12100).isWarming).toBe(false);
+  // unasked for a while: the app has started its GPU over
+  expect(game.stageScene(NOW + 20000).isWarming).toBe(true);
+  // a clock set back during the warm-up keeps what of it has passed
+  for (let at = NOW + 20100; at <= NOW + 22000; at += 100) {
+    game.stageScene(at);
+  }
+  expect(game.stageScene(NOW + 1000).isWarming).toBe(true);
+  for (let at = NOW + 1100; at < NOW + 4000; at += 100) {
+    expect(game.stageScene(at).isWarming).toBe(true);
+  }
+  const live = game.stageScene(NOW + 4000);
+  expect(live.isWarming).toBe(false);
+  // and one set back once it is done keeps the stage as it is
+  for (let at = NOW + 4100; at <= NOW + 9000; at += 100) {
+    game.stageScene(at);
+  }
+  const back = game.stageScene(NOW + 2000);
+  expect(back.isWarming).toBe(false);
+  expect(back.source).toBe(live.source);
+});

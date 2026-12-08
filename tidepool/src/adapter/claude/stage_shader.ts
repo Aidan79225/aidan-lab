@@ -1,6 +1,8 @@
 /**
- * @fileoverview The stage's shader, over one still picture of the pool that
- * leaves every creature out of it (stage.js lays the picture's den out; the
+ * @fileoverview The stage's shader, over a still picture of the pool. For its
+ * first few seconds (game.ts, while `warm` is 1) that is a plain picture with
+ * its creatures in it and no den, which it shows as it is; then the stage's
+ * own, which leaves every creature out of it (stage.js lays its den out; the
  * numbers here are the same, and a test holds them to it). The den, at the
  * picture's foot, carries the pool's foreground drawn small on black and on
  * white, dots that say where each creature stood and how it moves, and each
@@ -13,10 +15,11 @@
  * down, and behind the rock walls and the nearest weed. The den is hidden
  * under sand drawn as the painter lays it, with what lies on it.
  *
- * Where it draws no creature, a dot by the window's left edge, halfway up,
- * says why in its colour (see `FIRST_WRONG`). Where the shader does not
- * play, the picture shows as it is: the pool with nobody in it, and the den
- * at its foot.
+ * Where it draws no creature on the stage's own picture, a dot by the
+ * window's left edge, halfway up, says why in its colour (see
+ * `FIRST_WRONG`). Where the shader does not play, the picture shows as it
+ * is: while it warms up the pool with its creatures in it, after that the
+ * pool with nobody in it and the den at its foot.
  */
 
 import {
@@ -46,9 +49,17 @@ import {
   time,
   vec2,
   vec3,
+  values,
   vec4,
 } from 'claude-code/shader';
 import type {Buffer, Spot} from 'claude-code/shader';
+
+/** 1 while the stage starts on a plain picture of the pool (game.ts). That
+ * picture carries no den, so its dots do not read and it shows as it is;
+ * `warm` only keeps the dot that says so away. The app eases it, so all else
+ * goes by the dots of the picture under it, which change with it at once:
+ * the dot shows only where `warm` is wholly 0. */
+const {warm} = values({warm: [0, 1]});
 
 /** The picture's own size, in its units. */
 const WIDTH = 800;
@@ -885,7 +896,11 @@ const pool = picture(p => {
   const point = vec2(p.uv * size);
   const middle = vec2(SIGNAL_IN, size.y * 0.5);
   const head = told.at(vec2(MOST_CREATURES, 0));
-  if (head.y < 0.5 && length(vec2(point - middle)) < SIGNAL_SIZE) {
+  if (
+    warm < 0.01 &&
+    head.y < 0.5 &&
+    length(vec2(point - middle)) < SIGNAL_SIZE
+  ) {
     if (head.z > CROPPED - 0.5) {
       return vec4(0.2, 0.45, 0.95, 1);
     }
