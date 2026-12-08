@@ -1,13 +1,13 @@
 /**
- * @fileoverview A trial: one swimmer that the GPU moves, sixty times a second,
- * over the backdrop's ten still pictures a second. The picture leaves the
- * swimmer out where it swims, and carries it instead in a corner of its own:
- * drawn once on black and once on white, which together tell how see-through
- * each of its points is, and beside them a row of dots whose colours say
- * where it is, how fast it goes and which way it faces. The shader
- * (gpu_swim_shader.ts) reads them back and draws the swimmer where it is at
- * every frame, then hides the corner. The two files share the numbers below;
- * a test holds them to it.
+ * @fileoverview A trial of a backdrop the GPU moves, over one picture that
+ * stays up as long as the trial does. The picture carries one swimmer, as
+ * it stands in the pool, also in a corner of its own: drawn once on black
+ * and once on white, which together tell how see-through each of its points
+ * is, and beside them a row of dots whose colours say where it stands and
+ * how wide it is drawn there. The shader (gpu_swim_shader.ts) reads them
+ * back, takes the swimmer out of the pool where it stands, draws a crowd of
+ * copies of it swimming, and hides the corner. The two files share the
+ * numbers below; a test holds them to it.
  */
 
 /** The picture's own size, in its units. */
@@ -50,8 +50,12 @@ export const RANGES = {
 /** The first dot's colour, which tells the shader it reads the dots right. */
 export const KNOWN = [37, 200, 113];
 
-/** The third channel of the last dot: none, facing on, facing back. */
-export const FACING = {none: 0, on: 128, back: 255};
+/**
+ * The third channel of the last dot says how wide the swimmer is drawn,
+ * from facing back (-1) to facing on (1), narrower as it turns:
+ * `middle + step * across`. 0 says there is none.
+ */
+export const ACROSS = {none: 0, middle: 128, step: 127};
 
 /** The largest a swimmer is drawn in its square, so that it fits. */
 export const LARGEST = 1;
@@ -89,22 +93,23 @@ function hex(rgb) {
 /**
  * The swimmer the GPU moves, as the picture saw it.
  * @typedef {{x: number, y: number, vx: number, vy: number, size: number,
- *     isBack: boolean}} Swimmer
+ *     across: number}} Swimmer
  */
 
 /**
  * @param {?Swimmer} swimmer Where it is in the picture, how fast it goes in
- *     units a second, how much larger it is than in its square, and whether
- *     it faces back; null for none.
+ *     units a second, how much larger it is than in its square, and how
+ *     wide it is drawn, -1 (facing back) to 1; null for none.
  * @return {!Array<string>} The dots' colours, first to last.
  */
 export function dotColors(swimmer) {
-  const none = [0, 0, FACING.none];
+  const none = [0, 0, ACROSS.none];
   if (swimmer === null) {
     return [hex(KNOWN), ...Array(5).fill(hex(none))];
   }
   const dot = key => hex([...bytesOf(swimmer[key], RANGES[key]), 0]);
-  const facing = swimmer.isBack ? FACING.back : FACING.on;
+  const across = Math.min(1, Math.max(-1, swimmer.across));
+  const facing = Math.round(ACROSS.middle + ACROSS.step * across);
   return [
     hex(KNOWN),
     dot('x'),

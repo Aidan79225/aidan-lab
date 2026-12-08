@@ -124,10 +124,10 @@ const TEXT = {
     backup_spring: 'before a spring tide',
     backup_restore: 'before going back',
     backupHint: 'Older saves are kept too: /tidepool backups',
-    trialOn:
-      'Trial on: one fish in the backdrop is moved by the GPU, sixty times a second. A dot by the left edge of the window, halfway up, says how it goes: green, the GPU draws; red, it misreads the picture; none, it does not play. "/tidepool trial" again holds the picture still.',
-    trialStill:
-      'Trial, held still: the picture under the fish no longer changes, and the fish stands where it was. If it shows now and did not before, each new picture starts the GPU over. "/tidepool trial" again turns the trial off.',
+    trialCrowd:
+      'Trial, crowd: the backdrop holds still and the GPU draws 120 fish swimming over it, thirty times a second. By the left edge of the window, halfway up: a dot (green, the GPU draws; red, it misreads the picture; none, it does not play) and under it a white bar as long as the frames it gets a second, with marks at 30 and 60. If the dot goes, the app found it too slow. "/tidepool trial" again shows the patch.',
+    trialPatch:
+      'Trial, patch: the crowd is gone. One fish has been taken out of the pool where it stood, and the water behind it filled in by the GPU: look for a smudge where it was. "/tidepool trial" again turns the trial off.',
     trialOff: 'Trial off: the backdrop is back to ten pictures a second.',
     stirHint:
       'Every message you send is a tap, and the work Claude does stirs the water: bubbles and visitors come sooner.',
@@ -569,10 +569,10 @@ const TEXT = {
     backup_spring: '大潮之前',
     backup_restore: '還原之前',
     backupHint: '較早的存檔也有留著：/tidepool backups',
-    trialOn:
-      '試驗開啟：背景裡有一隻魚改由 GPU 每秒畫 60 次。視窗左側邊緣、半高處的小點會說明狀況：綠色是 GPU 在畫；紅色是它讀錯畫面；沒有點就是它沒在跑。再打一次「/tidepool trial」會把畫面固定住。',
-    trialStill:
-      '試驗（畫面固定）：魚底下的畫面不再更換，魚會停在原地。如果現在看得到魚、剛才看不到，就是每換一張畫面都會讓 GPU 重來。再打一次「/tidepool trial」就會關掉試驗。',
+    trialCrowd:
+      '試驗（魚群）：背景固定不動，GPU 在上面每秒 30 次畫出 120 條游動的魚。視窗左側邊緣、半高處有一個小點（綠色是 GPU 在畫；紅色是讀錯畫面；沒有點就是沒在跑），下方的白條長度代表每秒實際畫幾格，刻度在 30 和 60。如果點消失，代表 App 覺得太慢而停掉。再打一次「/tidepool trial」會顯示補圖。',
+    trialPatch:
+      '試驗（補圖）：魚群收起來了。有一條魚從牠原本的位置被拿掉，後面的水由 GPU 補上：看看那裡有沒有留下痕跡。再打一次「/tidepool trial」就會關掉試驗。',
     trialOff: '試驗關閉：背景回到每秒 10 張畫面。',
     stirHint:
       '你送出的每則訊息都算點一下水面；Claude 做的工作會攪動池水，泡泡和訪客來得更快。',

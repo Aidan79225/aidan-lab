@@ -24,7 +24,7 @@ import {
   CORNER,
   DOT,
   DOT_STEP,
-  FACING,
+  ACROSS,
   HALF,
   KNOWN,
   PICTURE,
@@ -423,19 +423,21 @@ const fresh = () => new Session(sim.newState(0), seeded());
   const swimmer = {x: 204.5, y: 350, vx: 37.7, vy: -3.1, size: 1.68};
   const bytes = color =>
     [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
-  const back = dotColors({...swimmer, isBack: true});
+  const back = dotColors({...swimmer, across: -1});
   assert.deepStrictEqual(bytes(back[0]), KNOWN);
   ['x', 'y', 'vx', 'vy', 'size'].forEach((key, index) => {
     const [low, high] = RANGES[key];
     const read = valueOf(bytes(back[index + 1]), RANGES[key]);
     assert.ok(Math.abs(read - swimmer[key]) <= (high - low) / 65535, key);
   });
-  assert.strictEqual(bytes(back[5])[2], FACING.back);
-  assert.strictEqual(
-    bytes(dotColors({...swimmer, isBack: false})[5])[2],
-    FACING.on,
-  );
-  assert.deepStrictEqual(bytes(dotColors(null)[5]), [0, 0, FACING.none]);
+  // how wide it is drawn: facing back, on, and caught narrow as it turns
+  const width = across =>
+    (bytes(dotColors({...swimmer, across})[5])[2] - ACROSS.middle) /
+    ACROSS.step;
+  assert.strictEqual(width(-1), -1);
+  assert.strictEqual(width(1), 1);
+  assert.ok(Math.abs(width(-0.57) + 0.57) <= 0.5 / ACROSS.step);
+  assert.deepStrictEqual(bytes(dotColors(null)[5]), [0, 0, ACROSS.none]);
   assert.strictEqual(dotColors(null).length, back.length);
 
   // the corner lies at the foot of the picture, in the middle, within it
@@ -467,6 +469,8 @@ const fresh = () => new Session(sim.newState(0), seeded());
     KNOWN_R: KNOWN[0],
     KNOWN_G: KNOWN[1],
     KNOWN_B: KNOWN[2],
+    ACROSS_MIDDLE: ACROSS.middle,
+    ACROSS_STEP: ACROSS.step,
   };
   for (const [name, value] of Object.entries(expected)) {
     assert.strictEqual(constant(name), value, name);
@@ -488,13 +492,19 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(lifted.includes('fill="#25c871"'), 'the first dot is there');
   assert.ok(!plain.includes('#25c871'), 'and only when lifting');
   assert.ok(lifted.includes('fill="#000"') && lifted.includes('fill="#fff"'));
-  // a fish was lifted: two stamps of it went into the corner, and it and
-  // its fading copies left the pool
+  // a fish was lifted: two stamps of it went into the corner, and it stays
+  // in the pool for the shader to take out, with nothing fading behind it
+  // or anything else
   const fishes = text => text.split('href="#goby').length - 1;
-  assert.ok(fishes(lifted) <= fishes(plain), 'it left the pool');
-  assert.ok(fishes(lifted) > 2, 'the others swim on');
-  assert.ok(!/NaN|undefined|Infinity/.test(lifted));
   const count = (text, part) => text.split(part).length - 1;
+  assert.strictEqual(
+    fishes(lifted),
+    5 + 2,
+    'every fish, and two in the corner',
+  );
+  assert.ok(fishes(plain) > 5, 'a still picture has fading copies');
+  assert.ok(count(lifted, '<use') < count(plain, '<use') / 2, 'none here');
+  assert.ok(!/NaN|undefined|Infinity/.test(lifted));
   assert.strictEqual(count(lifted, '<g'), count(lifted, '</g>'));
   // without a fish there is nothing to lift: the dots are still there
   const empty = fresh();

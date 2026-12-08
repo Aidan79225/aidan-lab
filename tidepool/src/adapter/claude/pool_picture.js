@@ -83,11 +83,14 @@ const ICON_SIZE = 88;
  * @param {boolean} moves Whether it moves as the painter says, or stands
  *     where it is at the moment painted, with fading copies behind it of
  *     where it was a moment before.
- * @param {?{swimmer: ?Object}=} lift Where to keep the first swimmer, left
- *     out of the picture for the GPU to move, if one is to be.
+ * @param {?{swimmer: ?Object}=} lift Where to keep the first swimmer, for
+ *     the GPU to move, if one is to be. It is still painted where it is: the
+ *     shader takes it out again.
+ * @param {!Array<{ago: number, opacity: number}>=} trail The fading copies a
+ *     still one leaves behind it.
  * @return {function(...*)}
  */
-function makeStamp(draw, keyOf, low, moves, lift = null) {
+function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
   return (c, id, x, y, scale, dir, tm, seed, mood, shadow, stretch, said) => {
     const motion = moves ? said : undefined;
     const isContent = mood === undefined || mood >= CONTENT_FROM;
@@ -97,12 +100,12 @@ function makeStamp(draw, keyOf, low, moves, lift = null) {
     });
     const long = stretch || 1;
     const facing = dir < 0 ? -1 : 1;
-    if (lift && !lift.swimmer && isSwimmer(said)) {
-      lift.swimmer = {key, x, y, scale, facing, said};
-      return;
-    }
-    // one that turns is drawn facing one way or the other, never mid-turn
+    // one that turns is drawn facing one way or the other, never mid-turn;
+    // a still one may be caught narrow, turning
     const across = motion && motion.turns ? facing : dir;
+    if (lift && !lift.swimmer && isSwimmer(said)) {
+      lift.swimmer = {key, x, y, scale, across, said};
+    }
     const stamp = groups => {
       // each motion has a group of its own: the stamp itself is placed by a
       // transform, which a turn or a lean about its foot would otherwise move
@@ -120,7 +123,7 @@ function makeStamp(draw, keyOf, low, moves, lift = null) {
       return;
     }
     // still: where it was a moment before, fading, and then where it is
-    for (const {ago, opacity} of TRAIL) {
+    for (const {ago, opacity} of trail) {
       const then = creatureTrail(said, x, y, ago);
       if (then !== null) {
         stamp([` opacity="${opacity}"${then}`]);
@@ -156,9 +159,10 @@ function makeMark(context) {
  * between a description and the null that ends it stays where it is, and
  * fading copies of it follow, where it was a moment before.
  * @param {!SvgContext} context
+ * @param {!Array<{ago: number, opacity: number}>=} trail The fading copies.
  * @return {function(?Object)}
  */
-function makeStillMark(context) {
+function makeStillMark(context, trail = TRAIL) {
   const opened = [];
   return motion => {
     if (motion) {
@@ -172,7 +176,7 @@ function makeStillMark(context) {
       return;
     }
     context.close();
-    for (const {ago, opacity} of TRAIL) {
+    for (const {ago, opacity} of trail) {
       const then = sceneryTrail(last.motion, ago);
       if (then !== null) {
         context.copy(last.id, ` opacity="${opacity}"${then}`);
@@ -244,7 +248,7 @@ function paintDots(context, lifted) {
       vx,
       vy,
       size: Math.abs(lifted.scale) / drawn,
-      isBack: lifted.facing < 0,
+      across: lifted.across,
     };
   }
   dotColors(swimmer).forEach((color, index) => {
@@ -274,6 +278,9 @@ function paintPicture(session, options, detail) {
   const context = new SvgContext();
   // the trial's swimmer, which the GPU moves: only out of a still picture
   const lift = isStill && isLifting ? {swimmer: null} : null;
+  // the trial's picture stays up while the GPU moves its swimmer: one moment,
+  // with nothing behind anything
+  const trail = lift ? [] : TRAIL;
   const layer = () => {
     const made = context.layer();
     return [made, made];
@@ -307,6 +314,7 @@ function paintPicture(session, options, detail) {
       0.3,
       !isStill,
       lift,
+      trail,
     ),
     // a resident is awake, or asleep
     putResident: makeStamp(
@@ -314,11 +322,13 @@ function paintPicture(session, options, detail) {
       (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
       0,
       !isStill,
+      null,
+      trail,
     ),
     // a molt's shell is the web page's alone: a picture is not painted again
     molts: [],
     // a still picture's scenery stays where it is, with fading copies
-    mark: isStill ? makeStillMark(context) : makeMark(context),
+    mark: isStill ? makeStillMark(context, trail) : makeMark(context),
     // the trial's squares take the pool's light, as its swimmer would
     beforeLight: lift ? () => paintSquares(context, lift.swimmer) : undefined,
   };
@@ -351,8 +361,9 @@ const DETAILS = [
  *     from (in seconds, on any clock that keeps running), the most characters
  *     it may run to, whether it is the calm picture: plainly drawn, with
  *     nobody passing through; whether it is still: the pool as it is at
- *     that moment, with nothing moving; and, for a still one, whether the
- *     trial's swimmer is left for the GPU to move (gpu_swim.js). A moving picture is drawn afresh at
+ *     that moment, with nothing moving; and, for a still one, whether it is the
+ *     trial's: with no fading copies, and its swimmer carried in a corner
+ *     for the GPU to move (gpu_swim.js). A moving picture is drawn afresh at
  *     every frame it is shown in, all of it however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
