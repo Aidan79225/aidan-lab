@@ -333,7 +333,10 @@ const GLINT_B = 215;
 const GLINT_ALPHA = 0.11;
 
 /** How many windows the creatures may cover between them, at most: the
- * fullest pool, the reef, covers a little more than one. */
+ * fullest pool, the reef, covers a little more than one. The app makes the
+ * picture as much less sharp as this is more, so tools/stage_shaders.js
+ * writes this file again declaring each lesser cover in COVERS (stage.js),
+ * and the stage plays the least that its creatures fit in. */
 const COVER = 2;
 
 /**

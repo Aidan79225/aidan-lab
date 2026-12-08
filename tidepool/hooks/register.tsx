@@ -340,13 +340,34 @@ export const register: Register = on => {
       // the app plays no shader (Reduce
       // Motion, a GPU too slow), it shows the pool with nobody in it, which
       // no hook can tell: `/tidepool backdrop classic` is for that.
-      const {source, isWarming} = game.stageScene(Date.now());
+      // The shader file is the one that declares the least the creatures
+      // cover (tools/stage_shaders.js): the app draws the sharper for it.
+      const {source, isWarming, cover} = game.stageScene(Date.now());
+      const values = {warm: isWarming ? 1 : 0};
+      const svg = <Svg source={source} alt={alt} />;
+      if (cover <= 0.5) {
+        return (
+          <Shader
+            module="../src/adapter/claude/stage_shader_cover_0_5.ts"
+            values={values}
+          >
+            {svg}
+          </Shader>
+        );
+      }
+      if (cover <= 1) {
+        return (
+          <Shader
+            module="../src/adapter/claude/stage_shader_cover_1.ts"
+            values={values}
+          >
+            {svg}
+          </Shader>
+        );
+      }
       return (
-        <Shader
-          module="../src/adapter/claude/stage_shader.ts"
-          values={{warm: isWarming ? 1 : 0}}
-        >
-          <Svg source={source} alt={alt} />
+        <Shader module="../src/adapter/claude/stage_shader.ts" values={values}>
+          {svg}
         </Shader>
       );
     }

@@ -51,6 +51,7 @@ import {
   creatureOf,
   dotAt,
   hex,
+  coverOf,
   layDen,
   stageDots,
 } from './stage.js';
@@ -416,6 +417,9 @@ function paintPicture(session, options, detail) {
       // too many creatures, or kinds, for the den
       return null;
     }
+    if (options.staged) {
+      options.staged.cover = coverOf(den, lift.creatures);
+    }
     paintDen(context, den);
     paintStageDots(
       context,
@@ -445,16 +449,18 @@ const DETAILS = [
  * @param {!Session} session
  * @param {{width: number, height: number, time: number, limit: number,
  *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
- *     isStaging: (boolean|undefined)}} options
+ *     isStaging: (boolean|undefined),
+ *     staged: ({cover: number}|undefined)}} options
  *     The picture's size in its own units, the moment it shows and moves on
  *     from (in seconds, on any clock that keeps running), the most characters
  *     it may run to, whether it is the calm picture: plainly drawn, with
  *     nobody passing through; whether it is still: the pool as it is at
  *     that moment, with nothing moving; and, for a still one, whether it is
  *     the stage's: with no fading copies, and every creature left out of
- *     the pool and carried in a den for the GPU to draw (stage.js). A moving
- *     picture is drawn afresh at every frame it is shown in, all of it
- *     however little moves.
+ *     the pool and carried in a den for the GPU to draw (stage.js), and
+ *     then `staged`, if given, is told the cover its shader is to declare
+ *     for them (`coverOf`). A moving picture is drawn afresh at every frame
+ *     it is shown in, all of it however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */

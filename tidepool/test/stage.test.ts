@@ -106,6 +106,8 @@ test('the stage starts on a plain picture of the pool, then shows its own', asyn
   for (let at = NOW + 100; at < NOW + 5000; at += 100) {
     expect(game.stageScene(at)).toEqual(first);
   }
+  // ten algae cover little: the shader that declares least plays them
+  expect(first.cover).toBe(0.5);
   const own = game.stageScene(NOW + 5000);
   expect(own.isWarming).toBe(false);
   expect(own.source.includes('fill="#25c871"')).toBe(true);
@@ -146,4 +148,43 @@ test('the stage warms up again once left, or come back to', async () => {
   const back = game.stageScene(NOW + 2000);
   expect(back.isWarming).toBe(false);
   expect(back.source).toBe(live.source);
+});
+
+test('a stage whose creatures come to cover more warms up again under another shader', async () => {
+  const game = await gameAt(NOW);
+  for (let at = NOW; at <= NOW + 6000; at += 100) {
+    game.stageScene(at);
+  }
+  expect(game.stageScene(NOW + 6100)).toMatchObject({
+    isWarming: false,
+    cover: 0.5,
+  });
+  // a crowd of the largest comes, and is painted once it has held a moment
+  const st = (game as any).session.state;
+  st.level = 30;
+  for (const species of sim.speciesOf(st)) {
+    st.counts[species.id] = 99;
+  }
+  let scene = game.stageScene(NOW + 6200);
+  for (let at = NOW + 6300; at <= NOW + 14000 && !scene.isWarming; at += 100) {
+    scene = game.stageScene(at);
+  }
+  expect(scene.isWarming).toBe(true);
+  expect(scene.cover).toBeGreaterThan(0.5);
+  expect(scene.source.includes('#25c871')).toBe(false);
+});
+
+test('the stage starts its own picture on the pool as it is once the warm-up is over', async () => {
+  const game = await gameAt(NOW);
+  expect(game.stageScene(NOW).isWarming).toBe(true);
+  const painted = (game as any).stage.source;
+  // a creature joins while the plain picture shows
+  (game as any).session.state.counts.algae = 14;
+  for (let at = NOW + 100; at < NOW + 5000; at += 100) {
+    game.stageScene(at);
+  }
+  const scene = game.stageScene(NOW + 5000);
+  expect(scene.isWarming).toBe(false);
+  expect(scene.source === painted).toBe(false);
+  expect(game.stageScene(NOW + 5100).source).toBe(scene.source);
 });

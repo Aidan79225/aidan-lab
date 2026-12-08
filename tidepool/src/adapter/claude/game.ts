@@ -40,7 +40,7 @@ import {
   residentIcon,
   spotsIn,
 } from './pool_picture.js';
-import {PICTURE} from './stage.js';
+import {COVERS, PICTURE} from './stage.js';
 
 /**
  * What the store keeps: the pool, the language, which sitting at the pool
@@ -316,14 +316,26 @@ export class Game {
   private backKept: Notice[] = [];
   /** The backdrop last painted, and its moment. */
   private backdrop: {at: number; source: string} | null = null;
-  /** The stage's picture, what it shows, and when it was painted. */
-  private stage: {cast: string; source: string; since: number} | null = null;
+  /** The stage's picture, what it shows, when it was painted, and the
+   * cover its shader is to declare for its creatures. */
+  private stage: {
+    cast: string;
+    source: string;
+    since: number;
+    cover: number;
+  } | null = null;
   /** A look of the creatures the stage has not painted yet, and since when. */
   private stageWaiting: {cast: string; since: number} | null = null;
   /** When the stage was last asked for its picture. */
   private stageAskedAt = -Infinity;
-  /** The plain picture the stage starts on, and since when. */
-  private stageWarm: {source: string; since: number} | null = null;
+  /** The plain picture the stage starts on, since when, the cover the
+   * shader it starts declares, and whether its warm-up is over. */
+  private stageWarm: {
+    source: string;
+    since: number;
+    cover: number;
+    isOver: boolean;
+  } | null = null;
   // the pane's pool: the picture in each of its two places, and which of
   // them holds the pool as it looks now
   private shown: [Shown | null, Shown | null] = [null, null];
@@ -1126,11 +1138,13 @@ export class Game {
         return kept.source;
       }
     }
+    const staged = {cover: COVERS[0] ?? 2};
     const source: string = poolPicture(this.session, {
       ...STAGE_PICTURE,
       time: (now + STAGE_AHEAD_MS) / 1000,
+      staged,
     });
-    this.stage = {cast, source, since: now};
+    this.stage = {cast, source, since: now, cover: staged.cover};
     this.stageWaiting = null;
     return source;
   }
@@ -1139,9 +1153,16 @@ export class Game {
    * What the stage shows at `now`: for a few seconds after it starts (and
    * again when it is come back to), a plain still picture of the pool with
    * its creatures in it, which the shader shows as it is while it warms up;
-   * then its own picture (`stagePicture`).
+   * then its own picture (`stagePicture`). And the cover the shader is to
+   * declare for its creatures, which says which file plays it: one shader
+   * plays from the warm-up on, so it is the one its first picture needs, and
+   * a picture that needs more starts another, warming up again.
    */
-  stageScene(now: number): {source: string; isWarming: boolean} {
+  stageScene(now: number): {
+    source: string;
+    isWarming: boolean;
+    cover: number;
+  } {
     const isBack = now - this.stageAskedAt > STAGE_AWAY_MS;
     let warm = this.stageWarm;
     // a clock set back moves the warm-up back with it: what of it has
@@ -1151,20 +1172,50 @@ export class Game {
     }
     if (isBack || warm === null) {
       this.leaveStage();
-      warm = {
-        source: poolPicture(this.session, {
-          ...BACKDROP_PICTURE,
-          time: now / 1000,
-        }),
-        since: now,
-      };
-      this.stageWarm = warm;
+      // the stage's picture as it would be now says what its shader needs
+      this.stagePicture(now);
+      warm = this.warmUp(now, this.stage?.cover);
     }
     if (now - warm.since < STAGE_WARM_MS) {
       this.stageAskedAt = now;
-      return {source: warm.source, isWarming: true};
+      return {source: warm.source, isWarming: true, cover: warm.cover};
     }
-    return {source: this.stagePicture(now), isWarming: false};
+    if (!warm.isOver) {
+      // the picture painted as it began may be out of date: the shader
+      // starts on one painted now
+      warm.isOver = true;
+      this.stage = null;
+      this.stageWaiting = null;
+    }
+    const source = this.stagePicture(now);
+    const needed = this.stage?.cover ?? warm.cover;
+    if (needed > warm.cover) {
+      // its creatures have come to cover more than this shader declares
+      warm = this.warmUp(now, needed);
+      return {source: warm.source, isWarming: true, cover: warm.cover};
+    }
+    return {source, isWarming: false, cover: warm.cover};
+  }
+
+  /**
+   * Starts the stage's warm-up at `now`, on a plain still picture of the
+   * pool, under a shader that declares `cover`.
+   */
+  private warmUp(
+    now: number,
+    cover = COVERS[COVERS.length - 1] ?? 2,
+  ): {source: string; since: number; cover: number; isOver: boolean} {
+    const warm = {
+      isOver: false,
+      source: poolPicture(this.session, {
+        ...BACKDROP_PICTURE,
+        time: now / 1000,
+      }),
+      since: now,
+      cover,
+    };
+    this.stageWarm = warm;
+    return warm;
   }
 
   /**

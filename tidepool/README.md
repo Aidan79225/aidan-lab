@@ -211,6 +211,13 @@ takes in a bubble left to fade.
   on the sand over the den the ripples, pebbles, shells and light lines the
   painter puts there (an egg, a snail's trail, a want's bubble, or a plant's
   foot that reaches the den is hidden under it).
+- The app makes the stage's picture less sharp the more of the window its
+  creatures may cover between them, as its shader declares. So there are
+  three copies of the shader, declaring half a window, one and two
+  (`stage_shader.ts` is the source; `npm run shaders` writes the other two
+  from it), and the stage plays the least its creatures' boxes fit in: a
+  pool begun is drawn about twice as sharp as a full one. When a growing
+  pool comes to need more, the stage warms up again under the larger.
 - Where it draws no creature, a dot by the left edge of the window, halfway
   up, says why: red or purple, it read the dots wrong; orange, they say more
   creatures than there can be; blue, the window is narrower than 1.2 to 1,

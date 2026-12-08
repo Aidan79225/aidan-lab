@@ -136,6 +136,53 @@ export const SCALE_FINE = 1e6;
 export const TURNED = 8388608;
 
 /**
+ * How many windows the creatures may cover between them, as the shader
+ * declares it, from the least to the most: each shader file declares one
+ * (stage_shader.ts the last; tools/stage_shaders.js writes the others from
+ * it). The app charges a shader for what it declares and draws the whole
+ * picture the sharper the less that is, so a pool whose creatures cover
+ * little plays the file that declares least for them.
+ */
+export const COVERS = [0.5, 1, 2];
+
+/** How much more than the creatures cover the cover declared leaves room
+ * for. */
+const COVER_ROOM = 1.1;
+
+/**
+ * The widest window, width to height, that the cover is reckoned for: a
+ * window wider than 21 by 9 shows less of the picture than this one does,
+ * so its creatures may cover a little more of it than their shader declares.
+ */
+const WIDEST_WINDOW = 2.4;
+
+/**
+ * The cover the stage's shader is to declare for its creatures: what their
+ * boxes cover between them, as drawn, over the least of the picture that a
+ * window shows (a window of the picture's own shape is the one the app
+ * charges by; a narrower one shows less of the picture's width, a much
+ * wider one less of its height, so the same creatures cover more of it),
+ * with room to spare.
+ * @param {!Den} den
+ * @param {!Array<!Creature>} creatures
+ * @return {number} One of `COVERS`: the least that is enough, or the most.
+ */
+export function coverOf(den, creatures) {
+  let area = 0;
+  for (const creature of creatures) {
+    const cell = den.cells[creature.kind];
+    const grown = creature.scale / cell.scale;
+    area += (cell.right - cell.left) * (cell.bottom - cell.top) * grown ** 2;
+  }
+  const shown = Math.min(
+    (ALWAYS_SHOWN.right - ALWAYS_SHOWN.left) * PICTURE.height,
+    PICTURE.width * (PICTURE.width / WIDEST_WINDOW),
+  );
+  const needed = (area / shown) * COVER_ROOM;
+  return COVERS.find(cover => cover >= needed) ?? COVERS[COVERS.length - 1];
+}
+
+/**
  * What each creature's dots say, and the ranges they span:
  * - where it stood when painted, x and y (24 bits each);
  * - its kind (6 bits), what it does (6 bits) and its size (12 bits);

@@ -21,6 +21,7 @@ import {
   sceneryTrail,
 } from '../src/adapter/claude/svg_motion.js';
 import * as STAGE from '../src/adapter/claude/stage.js';
+import {shaderFileOf, shaderOf} from '../tools/stage_shaders.js';
 import {extentOf} from '../src/adapter/claude/extent.js';
 import {SHOWN} from '../src/presenter/pool_painter.js';
 import {sandMarks, unitOf} from '../src/presenter/art.js';
@@ -744,6 +745,59 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(!plain.includes('pool-front'), hab);
     assert.strictEqual(count(picture, '<g'), count(picture, '</g>'), hab);
     assert.ok(!/NaN|undefined|Infinity/.test(picture), hab);
+  }
+
+  // the cover its shader declares: the least of COVERS that the creatures'
+  // boxes fit in, with room to spare, over what the narrowest window shows
+  {
+    const den = {
+      cells: [{left: -10, top: -10, right: 10, bottom: 0, scale: 1}],
+    };
+    const crowd = n => new Array(n).fill({kind: 0, scale: 1});
+    // 200 units each; a window 21 by 9 shows 800 by 333, less than the
+    // narrowest's 600 by 500
+    assert.strictEqual(STAGE.coverOf(den, crowd(10)), 0.5);
+    assert.strictEqual(STAGE.coverOf(den, crowd(600)), 0.5);
+    assert.strictEqual(STAGE.coverOf(den, crowd(610)), 1, 'one 21 by 9');
+    assert.strictEqual(STAGE.coverOf(den, crowd(1400)), 2);
+    assert.strictEqual(STAGE.coverOf(den, crowd(9000)), 2, 'the most');
+    // drawn twice as large, four times the cover
+    assert.strictEqual(
+      STAGE.coverOf(den, new Array(200).fill({kind: 0, scale: 2})),
+      1,
+    );
+    // a pool begun covers least; a full one, of either habitat, the most
+    for (const [hab, isFull, want] of [
+      ['tide', false, 0.5],
+      ['tide', true, 2],
+      ['reef', true, 2],
+    ]) {
+      const state = sim.newState(0);
+      state.hab = hab;
+      if (isFull) {
+        state.level = 30;
+        for (const species of sim.speciesOf(state)) {
+          state.counts[species.id] = SHOWN[species.id];
+        }
+      }
+      const staged = {cover: 0};
+      poolPicture(new Session(state, () => 0.5), {
+        ...staging,
+        time: 9,
+        staged,
+      });
+      assert.strictEqual(staged.cover, want, hab + ' cover');
+    }
+  }
+  // each shader file is stage_shader.ts declaring its own cover
+  {
+    const folder = new URL('../src/adapter/claude/', import.meta.url);
+    const source = readFileSync(new URL('stage_shader.ts', folder), 'utf8');
+    for (const cover of STAGE.COVERS) {
+      const file = readFileSync(new URL(shaderFileOf(cover), folder), 'utf8');
+      assert.strictEqual(file, shaderOf(source, cover), shaderFileOf(cover));
+      assert.ok(file.includes(`const COVER = ${cover};`));
+    }
   }
 
   // a stage the den cannot carry is drawn as it stands

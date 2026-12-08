@@ -529,7 +529,10 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   // the stage starts on a plain picture, which its shader shows as it is
   // while it warms up: the app shows the picture under it alone till then
   const warming = await ui.find({type: 'Shader'});
-  expect(warming?.props.module).toBe('src/adapter/claude/stage_shader.ts');
+  // a pool this small plays the file that declares least
+  expect(warming?.props.module).toBe(
+    'src/adapter/claude/stage_shader_cover_0_5.ts',
+  );
   expect(warming?.props.values).toEqual({warm: 1});
   const plainFirst = await svg();
   expect(plainFirst.startsWith('<svg')).toBe(true);
@@ -564,7 +567,7 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   expect(String(smooth.text)).toContain('Desktop backdrop: smooth');
   // it starts afresh, on a plain picture again
   const again = await ui.find({type: 'Shader'});
-  expect(again?.props.module).toBe('src/adapter/claude/stage_shader.ts');
+  expect(String(again?.props.module)).toContain('stage_shader');
   expect(again?.props.values).toEqual({warm: 1});
   expect((await svg()).startsWith('<svg')).toBe(true);
   expect(kept).toEqual(['classic', 'smooth']);
@@ -585,5 +588,5 @@ test('a backdrop the store does not know is the stage', async ($, on) => {
   await startWith($, on, {backdrop: 'sparkly'});
   const ui = await backdropOn($, 'desktop');
   const shader = await ui.find({type: 'Shader'});
-  expect(shader?.props.module).toBe('src/adapter/claude/stage_shader.ts');
+  expect(String(shader?.props.module)).toContain('stage_shader');
 });
