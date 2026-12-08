@@ -1056,7 +1056,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
     'const into = mod(clock, TIDE_PERIOD);',
     '? smoothstep(TIDE_HIGH_FROM, TIDE_HIGH_FROM + TIDE_EASE, into)',
     ': 1 - smoothstep(0, TIDE_EASE, into);',
-    'HEIGHT * (SURFACE_LOW - SURFACE_TIDE * level) +',
+    'surfaceAt(level) +',
     'sin(x * WAVE_ACROSS_0 + tm * WAVE_RATE_0) * WAVE_HEIGHT_0 +',
     'sin(x * WAVE_ACROSS_1 + tm * WAVE_RATE_1) * WAVE_HEIGHT_1',
     'let y = at.y - two.w * level;',
@@ -1374,6 +1374,482 @@ const fresh = () => new Session(sim.newState(0), seeded());
     'c.lineWidth = (lw || 1.4) + 0.3;',
   ]) {
     assert.ok(art.includes(part), 'art.js draws the sand so: ' + part);
+  }
+
+  // what moves under and on the water is drawn by the shader as the
+  // painter draws it: the same things, in its order, by its numbers, a
+  // length in the painter's unit being that many of the picture's
+  {
+    const W = STAGE.PICTURE.width;
+    const H = STAGE.PICTURE.height;
+    const unit = unitOf(W, H);
+    const per = value => Number((value / unit).toFixed(6));
+    const k = constant;
+    const rgb = name => [k(name + '_R'), k(name + '_G'), k(name + '_B')].join();
+    const sandTop = k('SAND_TOP');
+    // the painter's order, which the shader's passes keep
+    let from = 0;
+    for (const part of [
+      "if (shows('rays')) {",
+      "if (shows('school')) {",
+      "if (st.bloom >= 1 && shows('bloom')) {",
+      "if (shows('motes')) {",
+      'c.restore();',
+      "if (shows('surface')) {",
+      'if (rain > 0.01) {',
+      'for (const o of otters) {',
+      "if (shows('surface')) {",
+      `if (tideLevel > ${k('SPARKLE_FROM')}) {`,
+    ]) {
+      const at = painter.indexOf(part, from);
+      assert.ok(at > from, 'the painter draws in this order: ' + part);
+      from = at + 1;
+    }
+    assert.ok(
+      shader
+        .replace(/\s+/g, '')
+        .includes(
+          'passes:[told,kinds,light,glow,pool,caustics,underlay,creatures,overlay,],',
+        ),
+      'the passes, in the painter’s order',
+    );
+    for (const part of [
+      // the shafts of light
+      `const lean = (0.5 - (${k('SUN_FROM')} + ${k('SUN_ACROSS')} * Math.min(1, dayP / ${k('SUN_UNTIL')}))) * ${per(k('SHAFT_LEAN'))} * u;`,
+      `for (let i = 0; i < ${k('SHAFTS')}; i++) {`,
+      `const drift = swing(tm, ${k('SHAFT_RATE')}, i * ${k('SHAFT_TURN')}, ${k('SHAFT_DRIFT')});`,
+      'const angle = tm * speed + phase;',
+      'at: Math.sin(angle) * range};',
+      `const x = W * (${k('SHAFT_FIRST')} + i * ${k('SHAFT_APART')}) + drift.at;`,
+      `const w = (${per(k('SHAFT_WIDTH'))} + (i % 2) * ${per(k('SHAFT_WIDER'))}) * u;`,
+      'const g = c.createLinearGradient(0, sy, 0, fy);',
+      '`rgba(' +
+        rgb('SHAFT') +
+        ',${(' +
+        `${k('SHAFT_ALPHA')} + ${k('SHAFT_TIDE')} * tideLevel) * (1 - night * ${k('SHAFT_NIGHT')})` +
+        '})`,',
+      `g.addColorStop(1, 'rgba(${rgb('SHAFT')},0)');`,
+      `c.moveTo(x, sy - ${k('SHAFT_ABOVE')});`,
+      `c.lineTo(x + w, sy - ${k('SHAFT_ABOVE')});`,
+      `c.lineTo(x + w * ${1 + k('SHAFT_SPREAD')} + lean, fy + ${k('SHAFT_BELOW')});`,
+      `c.lineTo(x + lean - w * ${k('SHAFT_SPREAD')}, fy + ${k('SHAFT_BELOW')});`,
+      // the light's lines on the sand
+      `c.lineWidth = ${per(2 * k('CAUSTIC_HALF'))} * u;`,
+      `c.strokeStyle = 'rgba(${rgb('CAUSTIC')},${k('CAUSTIC_ALPHA')})';`,
+      `for (let k = 0; k < ${k('CAUSTICS')}; k++) {`,
+      `for (let x = ${k('CAUSTIC_FROM')}; x <= W + 20; x += ${k('CAUSTIC_STEP')}) {`,
+      `(k * (H - fy)) / ${k('CAUSTICS')} +`,
+      `Math.sin(x * ${k('CAUSTIC_ACROSS_0')} + tm * ${k('CAUSTIC_RATE_0')} + k * ${k('CAUSTIC_APART_0')}) * ${per(k('CAUSTIC_HEIGHT_0'))} * u +`,
+      `Math.sin(x * ${k('CAUSTIC_ACROSS_1')} - tm * ${-k('CAUSTIC_RATE_1')} + k) * ${per(k('CAUSTIC_HEIGHT_1'))} * u;`,
+      // the far school
+      `c.fillStyle = 'rgba(${rgb('SCHOOL')},${k('SCHOOL_ALPHA')})';`,
+      `for (let i = 0; i < ${k('SCHOOL')}; i++) {`,
+      `const way = (tm * ${k('SCHOOL_PACE')} + i * 0.045 + rnd(i * 2.2) * 0.05) % ${k('SCHOOL_SPAN')};`,
+      `const x = (way - ${k('SCHOOL_LEAD')}) * W;`,
+      `sy + (fy - sy) * (0.32 + rnd(i * 3.7) * 0.16) + Math.sin(tm + i) * ${k('SCHOOL_BOB')};`,
+      'const q = (4 + rnd(i) * 2.5) * u;',
+      `c.ellipse(x, y, q, q * ${k('SCHOOL_FLAT')}, 0, 0, 7);`,
+      `c.moveTo(x - q * ${k('TAIL_FROM')}, y);`,
+      `c.lineTo(x - q * ${k('TAIL_TO')}, y - q * ${k('TAIL_HALF')});`,
+      `c.lineTo(x - q * ${k('TAIL_TO')}, y + q * ${k('TAIL_HALF')});`,
+      // a bloom's gold and its rising lights
+      'const g = c.createLinearGradient(0, sy, 0, H);',
+      `g.addColorStop(0, 'rgba(${rgb('WASH_TOP')},${k('WASH_TOP').toFixed(2)})');`,
+      `g.addColorStop(1, 'rgba(${rgb('WASH_FOOT')},${k('WASH_FOOT')})');`,
+      'c.fillRect(0, sy, W, H - sy);',
+      `for (let i = 0; i < ${k('BLOOM_LIGHTS')}; i++) {`,
+      'const a = rnd(i * 3.7 + 9);',
+      'const b = rnd(i * 1.3 + 4);',
+      `const k = (tm / (${k('BLOOM_RISE')} + a * ${k('BLOOM_RISE_MORE')}) + b) % 1;`,
+      `const x = (${k('BLOOM_FROM')} + ${k('BLOOM_ACROSS')} * a) * W + Math.sin(tm + i) * ${per(k('BLOOM_SWAY'))} * u;`,
+      'const y = H - k * (H - sy);',
+      `const tw = 0.5 + 0.5 * Math.sin(tm * ${k('BLOOM_TWINKLE')} + i * ${k('BLOOM_APART')});`,
+      `A.blob(c, x, y, ${per(k('HALO_SIZE'))} * u, ${per(k('HALO_SIZE'))} * u, ` +
+        '`rgba(' +
+        rgb('HALO') +
+        ',${' +
+        k('HALO_ALPHA') +
+        ' * tw})`);',
+      `${per(k('HEART_SIZE'))} * u,`,
+      '`rgba(' +
+        rgb('HEART') +
+        ',${' +
+        k('HEART_ALPHA') +
+        ' * tw * Math.sin(k * Math.PI)})`,',
+      // the drifting specks
+      `for (let i = 0; i < ${k('SPECKS')}; i++) {`,
+      'const a = rnd(i * 2.3 + 5);',
+      'const b = rnd(i * 4.1 + 2);',
+      `((a + tm * ${k('SPECK_PACE')} * (${k('SPECK_PACE_LEAST')} + b)) % 1) * W,`,
+      `sy + ${k('SPECK_DOWN')} + ((b + Math.sin(tm * ${k('SPECK_BOB_RATE')} + a * ${k('SPECK_BOB_APART')}) * ${k('SPECK_BOB')} + 1) % 1) * (fy - sy),`,
+      `(${per(k('SPECK_SIZE'))} + a * ${per(k('SPECK_LARGER'))}) * u,`,
+      `'rgba(${rgb('SPECK')},${k('SPECK_ALPHA')})',`,
+      // the bubbles
+      `c.lineWidth = ${2 * k('BUBBLE_EDGE_HALF')};`,
+      `for (let i = 0; i < ${k('BUBBLES')}; i++) {`,
+      'const a = rnd(i * 6.7 + 3);',
+      'const b = rnd(i * 1.9 + 8);',
+      `const p = (tm / (${k('BUBBLE_RISE')} + a * ${k('BUBBLE_RISE_MORE')}) + a) % 1;`,
+      `const q = (${per(k('BUBBLE_SIZE'))} + a * ${per(k('BUBBLE_LARGER'))}) * u;`,
+      `const wobble = swing(tm, ${k('BUBBLE_WOBBLE_RATE')}, a * ${k('BUBBLE_WOBBLE_APART')}, ${k('BUBBLE_WOBBLE')});`,
+      `const x = (${k('BUBBLE_FROM')} + ${k('BUBBLE_ACROSS')} * b) * W + wobble.at;`,
+      `const y = fy - p * (fy - sy - ${k('BUBBLE_UNDER')});`,
+      `c.fillStyle = 'rgba(255,255,255,${k('BUBBLE_ALPHA').toFixed(2)})';`,
+      `c.strokeStyle = 'rgba(255,255,255,${k('BUBBLE_EDGE_ALPHA')})';`,
+      `x - q * ${k('SHINE_AT')},`,
+      `y - q * ${k('SHINE_AT')},`,
+      `q * ${k('SHINE_SIZE')},`,
+      `'rgba(255,255,255,${k('SHINE_ALPHA')})',`,
+      // the surface's two lines, and the rain's rings
+      `[0, 'rgba(255,255,255,${k('LINE_ALPHA')})', ${2 * k('LINE_HALF')}],`,
+      `[${k('UNDERLINE_DOWN')}, 'rgba(255,255,255,${k('UNDERLINE_ALPHA')})', ${2 * k('UNDERLINE_HALF')}],`,
+      'c.lineTo(x, waveY(x, tm) + pass[0]);',
+      `const rain = Math.min(ramp(${k('RAIN_FROM')}, ${k('RAIN_FULL')}, dayP), 1 - ramp(${k('RAIN_EASING')}, ${k('RAIN_UNTIL')}, dayP));`,
+      'c.strokeStyle = `rgba(255,255,255,${' + k('RING_ALPHA') + ' * rain})`;',
+      `c.lineWidth = ${2 * k('RING_HALF')};`,
+      `for (let i = 0; i < ${k('RINGS')}; i++) {`,
+      `const k = (tm * ${k('RING_RATE')} + rnd(i * 3.3)) % 1;`,
+      `const x = rnd(i * 7.1 + Math.floor(tm * ${k('RING_RATE')} + rnd(i * 3.3))) * W;`,
+      `waveY(x, tm) + ${k('RING_DOWN')},`,
+      `(${per(k('RING_WIDE'))} + k * ${per(k('RING_WIDER'))}) * u,`,
+      `(${per(k('RING_HIGH'))} + k * ${per(k('RING_HIGHER'))}) * u,`,
+      'c.globalAlpha = 1 - k;',
+      // the foam and the sparkles
+      `c.fillStyle = 'rgba(255,255,255,${k('FOAM_ALPHA')})';`,
+      `for (let x = ${k('FOAM_FROM')}; x <= W + 10; x += ${per(k('FOAM_STEP'))} * u) {`,
+      `Math.sin(x * ${k('FOAM_ACROSS_0')} + tm * ${k('FOAM_RATE_0')}) +`,
+      `Math.sin(x * ${k('FOAM_ACROSS_1')} - tm * ${-k('FOAM_RATE_1')}) * ${k('FOAM_WEAKER')} +`,
+      `tideLevel * ${k('FOAM_TIDE')};`,
+      `if (patch < ${k('FOAM_LEAST')}) {`,
+      `(${per(k('FOAM_SIZE'))} + (patch - ${k('FOAM_LEAST')}) * ${per(k('FOAM_LARGER'))}) *`,
+      `(${k('FOAM_SMALL')} + ${k('FOAM_FLUTTER')} * Math.sin(x * ${k('FOAM_FLUTTER_ACROSS')} + tm * ${k('FOAM_FLUTTER_RATE')}));`,
+      `c.arc(x, waveY(x, tm) - q * ${k('FOAM_LIFT')}, q, 0, 7);`,
+      `for (let i = 0; i < ${k('SPARKLES')}; i++) {`,
+      'const x = rnd(i * 3.3 + 1) * W;',
+      `const tw = Math.max(0, Math.sin(tm * ${k('SPARKLE_RATE')} + i * ${k('SPARKLE_APART')}));`,
+      `waveY(x, tm) + ${k('SPARKLE_DOWN')},`,
+      `${per(k('SPARKLE_SIZE'))} * tw * tideLevel * u,`,
+      `'rgba(${rgb('SPARKLE')},${k('SPARKLE_ALPHA')})',`,
+    ]) {
+      assert.ok(painter.includes(part), 'the painter draws so: ' + part);
+    }
+    // the caustics' first number down is on a line of its own
+    assert.ok(
+      new RegExp(`fy \\+\\s+${k('CAUSTIC_DOWN')} \\+\\s+\\(k \\*`).test(
+        painter,
+      ),
+    );
+    for (const part of [
+      // the shafts
+      'const top = HEIGHT * (SURFACE_LOW - SURFACE_TIDE * level);',
+      'mix(HEIGHT * SURFACE_LOW, HEIGHT * (SURFACE_LOW - SURFACE_TIDE), level);',
+      '(0.5 - (SUN_FROM + SUN_ACROSS * min(1, dayP / SUN_UNTIL))) * SHAFT_LEAN,',
+      '1 / (SAND_TOP + SHAFT_BELOW - top + SHAFT_ABOVE),',
+      'const wide = SHAFT_WIDTH + (isOdd ? SHAFT_WIDER : 0);',
+      'WIDTH * (SHAFT_FIRST + i * SHAFT_APART) +',
+      'sin(tm * SHAFT_RATE + i * SHAFT_TURN) * SHAFT_DRIFT;',
+      'const spread = wide * SHAFT_SPREAD * down;',
+      'const d = max(left - spread - across, across - left - wide - spread);',
+      'const y = mix(top - SHAFT_ABOVE, SAND_TOP + SHAFT_BELOW, down);',
+      '(SHAFT_ALPHA + SHAFT_TIDE * now.x) *',
+      '(1 - SHAFT_NIGHT * now.z) *',
+      'clamp((SAND_TOP - y) / (SAND_TOP - top), 0, 1),',
+      'const across = GLOW_FROM + (p.uv.x * GLOW_COLUMNS - 0.5) * GLOW_STEP;',
+      'const down = (p.uv.y * GLOW_ROWS - 0.5) / (GLOW_ROWS - 1);',
+      '(s.x - shaft.z * down - GLOW_FROM) / (GLOW_STEP * GLOW_COLUMNS) +',
+      '(down * (GLOW_ROWS - 1) + 0.5) / GLOW_ROWS,',
+      '(vec3(SHAFT_R, SHAFT_G, SHAFT_B) / 255) *',
+      // added light, as the app shows it
+      'vec4(vec3(shine + behind * (shine.g - shine)), shine.g);',
+      // the light's lines
+      '(line * (HEIGHT - SAND_TOP)) / CAUSTICS +',
+      'sin(x * CAUSTIC_ACROSS_0 + tm * CAUSTIC_RATE_0 + line * CAUSTIC_APART_0) *',
+      'sin(x * CAUSTIC_ACROSS_1 + tm * CAUSTIC_RATE_1 + line * CAUSTIC_APART_1) *',
+      '(index - line * CAUSTIC_PARTS + CAUSTIC_FIRST) * CAUSTIC_STEP;',
+      'vec3(paintOf(CAUSTIC_R, CAUSTIC_G, CAUSTIC_B, CAUSTIC_ALPHA).rgb),',
+      'vec4(spot.a * (coverOf(abs(spot.b.x) - CAUSTIC_HALF) * coverOf(-spot.b.w))),',
+      // the school
+      'const fish = SCATTERED.at(SCHOOL_ROW + one);',
+      'const way = mod(tm * SCHOOL_PACE + fish.x, SCHOOL_SPAN);',
+      '(way - SCHOOL_LEAD) * WIDTH + own.x,',
+      'top + (SAND_TOP - top) * fish.y + sin(tm + one) * SCHOOL_BOB + own.y,',
+      'paintOf(SCHOOL_R, SCHOOL_G, SCHOOL_B, SCHOOL_ALPHA),',
+      'const body = ovalOut(off, vec2(which, which * SCHOOL_FLAT));',
+      'const slope = TAIL_HALF / (TAIL_TO - TAIL_FROM);',
+      '-off.x - which * TAIL_TO,',
+      '(abs(off.y) + (off.x + which * TAIL_FROM) * slope) /',
+      // the surface's lines and the rings
+      'point = vec2(x, waveAt(x, now.x) + own.y);',
+      '(1 - LINE_ALPHA * coverOf(abs(off.y) - LINE_HALF)) *',
+      'coverOf(abs(off.y - UNDERLINE_DOWN) - UNDERLINE_HALF));',
+      'ramp(RAIN_FROM, RAIN_FULL, dayP),',
+      '1 - ramp(RAIN_EASING, RAIN_UNTIL, dayP),',
+      'if (rain <= 0.01) {',
+      'const turn = tm * RING_RATE + scatterOf(ring);',
+      'const x = scatterOf((floor(turn) + 1) * RINGS + ring) * WIDTH;',
+      'point = vec2(x + own.x, waveAt(x, now.x) + RING_DOWN + own.y);',
+      'color = litOf(vec4((1 - spread) * RING_ALPHA * rain), plainLight(point));',
+      'vec2(RING_WIDE + RING_WIDER * spread, RING_HIGH + RING_HIGHER * spread),',
+      'amount = coverOf(abs(out) - RING_HALF);',
+      // the gold and the lights
+      'vec4(vec3(WASH_TOP_R, WASH_TOP_G, WASH_TOP_B) / 255, WASH_TOP),',
+      'vec4(vec3(WASH_FOOT_R, WASH_FOOT_G, WASH_FOOT_B) / 255, WASH_FOOT),',
+      'clamp((y - top) / (HEIGHT - top), 0, 1),',
+      'return shineOf(vec3(mixed.rgb * (mixed.a * bloom)), behindAt(max(y, top)));',
+      'return vec4(vec3(lit.rgb + gold.rgb * lit.w), lit.w * (1 - gold.a));',
+      'const rising = SCATTERED.at(which);',
+      'tm / (BLOOM_RISE + rising.z * BLOOM_RISE_MORE) + rising.w,',
+      '(0.5 + 0.5 * sin(tm * BLOOM_TWINKLE + which * BLOOM_APART)) * bloom;',
+      '(BLOOM_FROM + BLOOM_ACROSS * rising.z) * WIDTH +',
+      'sin(tm + which) * BLOOM_SWAY,',
+      'HEIGHT - risen * (HEIGHT - top),',
+      'reach = isHeart ? HEART_SIZE : HALO_SIZE;',
+      'paintOf(HEART_R, HEART_G, HEART_B, HEART_ALPHA) *',
+      '(twinkle * sin(risen * PI)),',
+      ': vec4(paintOf(HALO_R, HALO_G, HALO_B, HALO_ALPHA) * twinkle);',
+      // the specks
+      'const speck = SCATTERED.at(one);',
+      'fract(speck.x + tm * SPECK_PACE * (SPECK_PACE_LEAST + speck.y)) * WIDTH,',
+      'sin(tm * SPECK_BOB_RATE + speck.x * SPECK_BOB_APART) * SPECK_BOB +',
+      '(SAND_TOP - top),',
+      'reach = SPECK_SIZE + speck.x * SPECK_LARGER;',
+      'paint = paintOf(SPECK_R, SPECK_G, SPECK_B, SPECK_ALPHA);',
+      // the bubbles
+      'const bubble = SCATTERED.at(BUBBLE_ROW + one - SPECKS);',
+      'tm / (BUBBLE_RISE + bubble.x * BUBBLE_RISE_MORE) + bubble.x,',
+      '(BUBBLE_FROM + BUBBLE_ACROSS * bubble.y) * WIDTH +',
+      'sin(tm * BUBBLE_WOBBLE_RATE + bubble.x * BUBBLE_WOBBLE_APART) *',
+      'SAND_TOP - risen * (SAND_TOP - top - BUBBLE_UNDER),',
+      'reach = BUBBLE_SIZE + bubble.x * BUBBLE_LARGER;',
+      '(1 - BUBBLE_ALPHA * amount) *',
+      '(1 - BUBBLE_EDGE_ALPHA * coverOf(abs(d) - BUBBLE_EDGE_HALF)) *',
+      'length(vec2(off + reach * SHINE_AT)) - reach * SHINE_SIZE,',
+      // the foam and the sparkles
+      'const x = FOAM_FROM + (one - SPECKS - BUBBLES) * FOAM_STEP;',
+      'sin(x * FOAM_ACROSS_0 + tm * FOAM_RATE_0) +',
+      'sin(x * FOAM_ACROSS_1 + tm * FOAM_RATE_1) * FOAM_WEAKER +',
+      'level * FOAM_TIDE;',
+      'if (thick < FOAM_LEAST) {',
+      '(FOAM_SIZE + (thick - FOAM_LEAST) * FOAM_LARGER) *',
+      'FOAM_FLUTTER * sin(x * FOAM_FLUTTER_ACROSS + tm * FOAM_FLUTTER_RATE));',
+      'middle = vec2(x, waveAt(x, level) - reach * FOAM_LIFT);',
+      'paint = vec4(FOAM_ALPHA);',
+      'max(0, sin(tm * SPARKLE_RATE + sparkle * SPARKLE_APART)) *',
+      'if (level <= SPARKLE_FROM || reach < 0.01) {',
+      'const x = SCATTERED.at(SCHOOL_ROW + sparkle).w * WIDTH;',
+      'middle = vec2(x, waveAt(x, level) + SPARKLE_DOWN);',
+      'paint = paintOf(SPARKLE_R, SPARKLE_G, SPARKLE_B, SPARKLE_ALPHA);',
+      // under the wave, and out of the walls
+      '? min(point.y - waveAt(point.x, level), shownAt(point))',
+      'const shownAt = (s: vec2): number => outOfWalls(s) - WALL_EDGE_HALF;',
+      'instances: CAUSTICS * CAUSTIC_PARTS,',
+      'instances: SCHOOL + LINE_PARTS + RINGS,',
+      'instances: 2 * BLOOM_LIGHTS + SPECKS + BUBBLES + FOAMS + SPARKLES,',
+    ]) {
+      assert.ok(shader.includes(part), 'the shader draws so: ' + part);
+    }
+    // the painter's added light shows in the app as a screen, which is
+    // what `shineOf` lays
+    const svgContext = readFileSync(
+      new URL('../src/adapter/claude/svg_context.js', import.meta.url),
+      'utf8',
+    );
+    assert.ok(
+      svgContext.includes("this.globalCompositeOperation === 'lighter'"),
+    );
+    assert.ok(svgContext.includes('? \' style="mix-blend-mode:screen"\''));
+    // no pass adds: every one lays its paint over
+    assert.ok(!/blend:/.test(code), 'no pass adds');
+
+    // what the painter scatters by `rnd` is in the table, row by row, as
+    // closely as the table's numbers are written
+    const scattered = rowsOf('SCATTERED');
+    const coarse = 5.1e-4;
+    const fine = 5.1e-7;
+    const specks = k('SPECKS');
+    const lights = k('BLOOM_LIGHTS');
+    const school = k('SCHOOL');
+    const sparkles = k('SPARKLES');
+    const bubbles = k('BUBBLES');
+    assert.strictEqual(k('SCHOOL_ROW'), specks);
+    assert.strictEqual(k('BUBBLE_ROW'), specks + Math.max(school, sparkles));
+    assert.strictEqual(scattered.length, k('BUBBLE_ROW') + bubbles);
+    assert.ok(lights <= specks);
+    scattered.forEach((row, at) => assert.strictEqual(row.length, 4, at));
+    for (let i = 0; i < specks; i++) {
+      const row = scattered[i];
+      assert.ok(near(row[0], rnd(i * 2.3 + 5), coarse), 'speck ' + i);
+      assert.ok(near(row[1], rnd(i * 4.1 + 2), fine), 'speck ' + i);
+      assert.ok(near(row[2], i < lights ? rnd(i * 3.7 + 9) : 0, fine), i);
+      assert.ok(near(row[3], i < lights ? rnd(i * 1.3 + 4) : 0, coarse), i);
+    }
+    for (let i = 0; i < Math.max(school, sparkles); i++) {
+      const row = scattered[k('SCHOOL_ROW') + i];
+      const isFish = i < school;
+      assert.ok(
+        near(row[0], isFish ? i * 0.045 + rnd(i * 2.2) * 0.05 : 0, coarse),
+        'fish ' + i,
+      );
+      assert.ok(
+        near(row[1], isFish ? 0.32 + rnd(i * 3.7) * 0.16 : 0, coarse),
+        'fish ' + i,
+      );
+      assert.ok(
+        near(row[2], isFish ? (4 + rnd(i) * 2.5) * unit : 0, coarse),
+        'fish ' + i,
+      );
+      assert.ok(
+        near(row[3], i < sparkles ? rnd(i * 3.3 + 1) : 0, coarse),
+        'sparkle ' + i,
+      );
+    }
+    for (let i = 0; i < bubbles; i++) {
+      const row = scattered[k('BUBBLE_ROW') + i];
+      assert.ok(near(row[0], rnd(i * 6.7 + 3), fine), 'bubble ' + i);
+      assert.ok(near(row[1], rnd(i * 1.9 + 8), coarse), 'bubble ' + i);
+      assert.deepStrictEqual(row.slice(2), [0, 0]);
+    }
+
+    // the foam's patches: as many as the painter steps through
+    let foams = 0;
+    for (let x = k('FOAM_FROM'); x <= W + 10; x += k('FOAM_STEP')) {
+      foams++;
+    }
+    assert.strictEqual(k('FOAMS'), foams);
+    // the surface's lines run the picture's width in parts no longer than
+    // two of the painter's
+    assert.ok(painter.includes('for (let x = 0; x <= W + 12; x += 12) {'));
+    assert.ok(W / k('LINE_PARTS') <= 2 * 12);
+
+    // the walls: nowhere wider than WALL_WIDEST, their outline counted;
+    // and they hide the ends of the light's lines, which the shader does
+    // not draw
+    const walls = rowsOf('WALLS');
+    const edge = k('WALL_EDGE_HALF');
+    const widest = Math.max(...walls.flat());
+    assert.ok(widest + edge + 1 <= k('WALL_WIDEST'), String(widest));
+    assert.ok(k('WALL_WIDEST') < widest + edge + 8, 'and not much more');
+    const swell = k('CAUSTIC_HEIGHT_0') + k('CAUSTIC_HEIGHT_1');
+    const linesTop = sandTop + k('CAUSTIC_DOWN') - swell - k('CAUSTIC_HALF');
+    const firstX = k('CAUSTIC_FROM') + k('CAUSTIC_FIRST') * k('CAUSTIC_STEP');
+    const lastX = firstX + k('CAUSTIC_PARTS') * k('CAUSTIC_STEP');
+    for (let y = Math.ceil(linesTop); y <= H; y++) {
+      // the walls' edges there, as `outOfWalls` has them
+      const row = Math.min(
+        (y - k('WALL_TOP')) / k('WALL_STEP'),
+        walls.length - 1,
+      );
+      const upper = Math.min(Math.floor(row), walls.length - 2);
+      const edgeAt = side =>
+        walls[upper][side] +
+        (walls[upper + 1][side] - walls[upper][side]) * (row - upper);
+      assert.ok(edgeAt(0) + edge > firstX, 'left wall hides their start');
+      assert.ok(W - edgeAt(1) - edge < lastX, 'right wall hides their end');
+    }
+
+    // the shafts' buffer reaches as far as a shaft leans, both ways
+    const leans = [0, 1].map(
+      p => (0.5 - (k('SUN_FROM') + k('SUN_ACROSS') * p)) * k('SHAFT_LEAN'),
+    );
+    assert.ok(k('GLOW_FROM') <= -Math.max(...leans));
+    assert.ok(
+      k('GLOW_FROM') + (k('GLOW_COLUMNS') - 1) * k('GLOW_STEP') >=
+        W - Math.min(...leans),
+    );
+    // and no distance out of a shaft is kept past GLOW_FAR, which is well
+    // more than from one of the buffer's points to the next
+    assert.ok(k('GLOW_FAR') > 4 * k('GLOW_STEP'));
+
+    // each pass says honestly how much of the widest window its shapes
+    // can cover at most, and little more
+    const stageSource = readFileSync(
+      new URL('../src/adapter/claude/stage.js', import.meta.url),
+      'utf8',
+    );
+    const widestWindow = Number(
+      /const WIDEST_WINDOW = ([0-9.]+);/.exec(stageSource)[1],
+    );
+    const windowArea = W * (W / widestWindow);
+    const pad = k('PAD');
+    const honest = (name, area) => {
+      const cover = k(name);
+      assert.ok(cover >= area / windowArea, `${name} ${area / windowArea}`);
+      assert.ok(cover < area / windowArea + 0.006, `${name} is small`);
+    };
+    // the light's lines: each part as long as its step, and as high as the
+    // line is thick, which is more straight down the steeper it runs
+    const steepest =
+      k('CAUSTIC_ACROSS_0') * k('CAUSTIC_HEIGHT_0') +
+      k('CAUSTIC_ACROSS_1') * k('CAUSTIC_HEIGHT_1');
+    honest(
+      'CAUSTIC_COVER',
+      k('CAUSTICS') *
+        k('CAUSTIC_PARTS') *
+        k('CAUSTIC_STEP') *
+        2 *
+        (k('CAUSTIC_HALF') + pad) *
+        Math.sqrt(1 + steepest * steepest),
+    );
+    let fishArea = 0;
+    for (let i = 0; i < school; i++) {
+      const long = scattered[k('SCHOOL_ROW') + i][2];
+      fishArea +=
+        (long + long * k('TAIL_TO') + 2 * pad) *
+        2 *
+        (long * k('TAIL_HALF') + pad);
+    }
+    const linesArea =
+      W *
+      (k('LINE_HALF') + k('UNDERLINE_DOWN') + k('UNDERLINE_HALF') + 2 * pad);
+    const ringsArea =
+      k('RINGS') *
+      2 *
+      (k('RING_WIDE') + k('RING_WIDER') + k('RING_HALF') + pad) *
+      2 *
+      (k('RING_HIGH') + k('RING_HIGHER') + k('RING_HALF') + pad);
+    honest('UNDER_COVER', fishArea + linesArea + ringsArea);
+    const square = reach => (2 * (reach + pad)) ** 2;
+    let roundArea =
+      lights * (square(k('HALO_SIZE')) + square(k('HEART_SIZE'))) +
+      sparkles * square(k('SPARKLE_SIZE'));
+    for (let i = 0; i < specks; i++) {
+      roundArea += square(
+        k('SPECK_SIZE') + scattered[i][0] * k('SPECK_LARGER'),
+      );
+    }
+    for (let i = 0; i < bubbles; i++) {
+      roundArea += square(
+        k('BUBBLE_SIZE') +
+          scattered[k('BUBBLE_ROW') + i][0] * k('BUBBLE_LARGER') +
+          k('BUBBLE_EDGE_HALF'),
+      );
+    }
+    // the foam at its thickest, the tide in: over a long while, the most
+    // its patches cover at once
+    let foamArea = 0;
+    for (let tm = 0; tm < 2000; tm += 0.37) {
+      let area = 0;
+      for (let i = 0; i < foams; i++) {
+        const x = k('FOAM_FROM') + i * k('FOAM_STEP');
+        const thick =
+          Math.sin(x * k('FOAM_ACROSS_0') + tm * k('FOAM_RATE_0')) +
+          Math.sin(x * k('FOAM_ACROSS_1') + tm * k('FOAM_RATE_1')) *
+            k('FOAM_WEAKER') +
+          k('FOAM_TIDE');
+        if (thick >= k('FOAM_LEAST')) {
+          area += square(
+            (k('FOAM_SIZE') + (thick - k('FOAM_LEAST')) * k('FOAM_LARGER')) *
+              (k('FOAM_SMALL') +
+                k('FOAM_FLUTTER') *
+                  Math.sin(
+                    x * k('FOAM_FLUTTER_ACROSS') + tm * k('FOAM_FLUTTER_RATE'),
+                  )),
+          );
+        }
+      }
+      foamArea = Math.max(foamArea, area);
+    }
+    honest('OVER_COVER', roundArea + foamArea);
   }
 
   // the pool's clock is said in the dots, and an egg stays in the pool,

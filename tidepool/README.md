@@ -198,9 +198,16 @@ takes in a bubble left to fade.
   works the hour and the tide out from the clock's dot and the time it has
   played, darkens and tints the picture as the painter's light would, and
   draws the band of water the tide rises through under a moving edge, the
-  walls over it. (The sun, the moon, the clouds' drift, the rays, the far
-  school, the motes, the lines on the water and the swaying weed are not
-  drawn on the stage yet: work in progress.) The den is hidden under sand
+  walls over it. What moves under and on the water it draws too, by the
+  painter's own numbers and in its order: the shafts of light, the light's
+  lines on the sand, the far school, the surface's lines and the rain's
+  rings under the creatures, and over them a bloom's gold lights (faded in
+  and out by a `bloom` value the app eases), the specks, the bubbles, the
+  foam and the sparkles. The rain's rings alone land elsewhere than the
+  painter's, scattered by the shader's own numbers. (The sun, the moon, the
+  stars, the clouds' drift, the rain itself, the rainbow and the swaying
+  weed are not drawn on the stage yet: work in progress.) The den is hidden
+  under sand
   drawn as the painter lays it, and the picture is painted again only when
   a creature comes, goes or changes, when the pool's clock has come eight
   seconds apart from the shader's count, and otherwise once an hour: each
