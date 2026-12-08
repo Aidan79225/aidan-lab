@@ -504,6 +504,15 @@ const WASH_FOOT_R = 255;
 const WASH_FOOT_G = 170;
 const WASH_FOOT_B = 190;
 const WASH_FOOT = 0.05;
+/** A full bloom's gold as `goldAt` has it, a paint as strong as its
+ * green: at the surface where that stands highest, and at the picture's
+ * foot. */
+const GOLD_TOP_R = 0.0955;
+const GOLD_TOP_G = 0.0863;
+const GOLD_TOP_B = 0.0793;
+const GOLD_FOOT_R = 0.037;
+const GOLD_FOOT_G = 0.0333;
+const GOLD_FOOT_B = 0.0356;
 const BLOOM_RISE = 6;
 const BLOOM_RISE_MORE = 5;
 const BLOOM_FROM = 0.04;
@@ -721,7 +730,8 @@ const REEF_FOOT_B = 225;
  * strong; its scallop shells, each x, y, how far turned and which colour,
  * a fan this wide, its edge so thick, its ribs so thick in a colour so
  * strong, and how far apart they turn. The light's lines on the sand are
- * not drawn: they move by the clock.
+ * not among them: they move by the clock, and the `caustics` pass draws
+ * them.
  */
 const RIPPLES = table([
   [655.449, 481.448, 58.224],
@@ -914,6 +924,71 @@ const ramp = (a: number, b: number, x: number): number =>
   clamp((x - a) / (b - a), 0, 1);
 
 /**
+ * @param onBlack Something as drawn on black.
+ * @param onWhite The same, drawn on white.
+ * @return How much of what lies behind it shows through, 0 to 1: what of the
+ *     white shows through it. The picture is painted without the pool's
+ *     light, so the den's black and white are black and white.
+ */
+const throughOf = (onBlack: vec4, onWhite: vec4): number => {
+  const shown = vec3(onWhite.rgb - onBlack.rgb);
+  return clamp((shown.r + shown.g + shown.b) / 3, 0, 1);
+};
+
+/**
+ * @param s A point in the picture, in its units.
+ * @return How much the foreground hides there, 0 to 1, read off its small
+ *     copies, their edges sharpened.
+ */
+const frontAt = (s: vec2): number => {
+  const small = clamp(
+    vec2(s * FRONT_SCALE),
+    vec2(FRONT_INSET),
+    vec2(WIDTH * FRONT_SCALE - FRONT_INSET, HEIGHT * FRONT_SCALE - FRONT_INSET),
+  );
+  const onBlack = scene.sample(
+    uvOf(vec2(FRONT_X + small.x, FRONT_BLACK_Y + small.y)),
+  );
+  const onWhite = scene.sample(
+    uvOf(vec2(FRONT_X + small.x, FRONT_WHITE_Y + small.y)),
+  );
+  const hidden = 1 - throughOf(onBlack, onWhite);
+  return smoothstep(FRONT_SOFT, FRONT_HARD, hidden);
+};
+
+/**
+ * @param vertex Which corner of a shape of four, 0 to 3.
+ * @return Where it stands from the shape's middle: -1 or 1 across, and
+ *     the same down.
+ */
+const cornerOf = (vertex: number): vec2 =>
+  vec2(vertex === 0 || vertex === 2 ? -1 : 1, vertex < 2 ? -1 : 1);
+
+/**
+ * @param one Which fish of the far school, from 0.
+ * @param vertex Which corner of its shape, 0 to 3.
+ * @param tm The painter's clock.
+ * @param top How far down the water's surface stands.
+ * @return Where that corner is now, and where it is from the fish's
+ *     middle (pool_painter.js).
+ */
+const fishAt = (one: number, vertex: number, tm: number, top: number): vec4 => {
+  const corner = cornerOf(vertex);
+  const fish = SCATTERED.at(SCHOOL_ROW + one);
+  const way = mod(tm * SCHOOL_PACE + fish.x, SCHOOL_SPAN);
+  const long = fish.z;
+  const own = vec2(
+    corner.x > 0 ? long + PAD : -long * TAIL_TO - PAD,
+    corner.y * (long * TAIL_HALF + PAD),
+  );
+  return vec4(
+    (way - SCHOOL_LEAD) * WIDTH + own.x,
+    top + (SAND_TOP - top) * fish.y + sin(tm + one) * SCHOOL_BOB + own.y,
+    own,
+  );
+};
+
+/**
  * What the dots say, read once a frame. Each column but the last is one
  * creature: where it stood when painted, how large, and which drawing (the
  * first texel); its first motion, and its flags (the second); its second
@@ -927,13 +1002,28 @@ const ramp = (a: number, b: number, x: number): number =>
  * is, and where in its day (the fourth); and of the shafts of light now:
  * how far down their top is, 1 over how far below that their foot, how far
  * the foot leans from the top, and how far down the water's surface
- * stands, its wave apart (the fifth).
+ * stands, its wave apart (the fifth). The fourth row's first texels, which
+ * no creature needs, hold how much of each corner of each of the far
+ * school's fish the foreground leaves to be seen, four to a fish: read
+ * here, where the picture is read anyway, since a pass of shapes that
+ * reads the picture costs as much however small its shapes.
  */
 const told: Buffer = buffer(
   {size: [MOST_CREATURES + 1, 5], float: 32, filter: 'nearest'},
   p => {
     const column = p.cell.x;
     const row = p.cell.y;
+    const painted = valueOf(wholeAt(6), 0, DAY, WHOLE);
+    // the pool's clock now, and its tide, eased from the moment it steps
+    const clock = painted + time;
+    const into = mod(clock, TIDE_PERIOD);
+    const tide =
+      into >= TIDE_HIGH_FROM
+        ? smoothstep(TIDE_HIGH_FROM, TIDE_HIGH_FROM + TIDE_EASE, into)
+        : 1 - smoothstep(0, TIDE_EASE, into);
+    const level = wholeAt(8) > 0.5 ? REEF_LEVEL : tide;
+    const top = HEIGHT * (SURFACE_LOW - SURFACE_TIDE * level);
+    const tm = valueOf(wholeAt(7), 0, TM_SPAN, WHOLE);
     if (column > MOST_CREATURES - 0.5) {
       if (row < 0.5) {
         const creatures = wholeAt(1);
@@ -966,31 +1056,21 @@ const told: Buffer = buffer(
       if (row < 1.5) {
         return vec4(wholeAt(3) / FINE, wholeAt(4) / FINE, 0, wholeAt(8));
       }
-      const painted = valueOf(wholeAt(6), 0, DAY, WHOLE);
       if (row < 2.5) {
-        return vec4(painted, valueOf(wholeAt(7), 0, TM_SPAN, WHOLE), 0, 0);
+        return vec4(painted, tm, 0, 0);
       }
-      // the pool's clock now, and what the painter makes of it: its light
-      // (`lightOf`), and its tide, eased from the moment it steps
-      const clock = painted + time;
+      // what the painter makes of the pool's clock: its light (`lightOf`)
       const dayP = mod(clock, DAY) / DAY;
       const night =
         ramp(NIGHT_FROM, NIGHT_FULL, dayP) - ramp(NIGHT_UNTIL, 1, dayP);
       const dusk =
         max(0, 1 - abs(dayP - DUSK_AT) / DUSK_REACH) +
         max(0, 1 - abs(dayP - DAWN_AT) / DAWN_REACH);
-      const into = mod(clock, TIDE_PERIOD);
-      const tide =
-        into >= TIDE_HIGH_FROM
-          ? smoothstep(TIDE_HIGH_FROM, TIDE_HIGH_FROM + TIDE_EASE, into)
-          : 1 - smoothstep(0, TIDE_EASE, into);
-      const level = wholeAt(8) > 0.5 ? REEF_LEVEL : tide;
       if (row < 3.5) {
         return vec4(level, dusk, night, dayP);
       }
       // the shafts of light start a little over the surface, and lean
       // away from the sun
-      const top = HEIGHT * (SURFACE_LOW - SURFACE_TIDE * level);
       return vec4(
         top - SHAFT_ABOVE,
         1 / (SAND_TOP + SHAFT_BELOW - top + SHAFT_ABOVE),
@@ -999,7 +1079,13 @@ const told: Buffer = buffer(
       );
     }
     if (row > 2.5) {
-      return vec4(0);
+      if (row > 3.5 || column > SCHOOL * 4 - 0.5) {
+        return vec4(0);
+      }
+      // a corner of one of the far school's fish: how much of it shows
+      const fish = floor(column / 4);
+      const corner = fishAt(fish, column - fish * 4, tm + time, top);
+      return vec4(1 - frontAt(vec2(corner.xy)), 0, 0, 0);
     }
     const from = HEADER_DOTS + kindCount() * KIND_DOTS + column * CREATURE_DOTS;
     if (row < 0.5) {
@@ -1114,18 +1200,6 @@ const kinds: Buffer = buffer(
 );
 
 /**
- * @param onBlack Something as drawn on black.
- * @param onWhite The same, drawn on white.
- * @return How much of what lies behind it shows through, 0 to 1: what of the
- *     white shows through it. The picture is painted without the pool's
- *     light, so the den's black and white are black and white.
- */
-const throughOf = (onBlack: vec4, onWhite: vec4): number => {
-  const shown = vec3(onWhite.rgb - onBlack.rgb);
-  return clamp((shown.r + shown.g + shown.b) / 3, 0, 1);
-};
-
-/**
  * @param at A point of the atlas on black, in the picture's units.
  * @return The drawing there, premultiplied: over what is behind it, it
  *     shows as onBlack + behind * through, so its own part is onBlack.
@@ -1135,27 +1209,6 @@ const ownAt = (at: vec2): vec4 => {
   const onBlack = scene.sample(uvOf(at));
   const onWhite = scene.sample(uvOf(vec2(at.x + offset, at.y)));
   return vec4(onBlack.rgb, 1 - throughOf(onBlack, onWhite));
-};
-
-/**
- * @param s A point in the picture, in its units.
- * @return How much the foreground hides there, 0 to 1, read off its small
- *     copies, their edges sharpened.
- */
-const frontAt = (s: vec2): number => {
-  const small = clamp(
-    vec2(s * FRONT_SCALE),
-    vec2(FRONT_INSET),
-    vec2(WIDTH * FRONT_SCALE - FRONT_INSET, HEIGHT * FRONT_SCALE - FRONT_INSET),
-  );
-  const onBlack = scene.sample(
-    uvOf(vec2(FRONT_X + small.x, FRONT_BLACK_Y + small.y)),
-  );
-  const onWhite = scene.sample(
-    uvOf(vec2(FRONT_X + small.x, FRONT_WHITE_Y + small.y)),
-  );
-  const hidden = 1 - throughOf(onBlack, onWhite);
-  return smoothstep(FRONT_SOFT, FRONT_HARD, hidden);
 };
 
 /**
@@ -1295,6 +1348,24 @@ const goldAt = (y: number, top: number): vec4 => {
 };
 
 /**
+ * @param y How far down the picture, in its units.
+ * @param top How far down the water's surface stands.
+ * @return About `goldAt` there, for a pixel's paint, where that costs too
+ *     much: a straight run from the gold at the surface to the gold at the
+ *     picture's foot. What is behind the gold does not run straight (water,
+ *     then sand), so its red and blue are a little off: 2 of 255 or so at
+ *     most, which a test holds.
+ */
+const goldAbout = (y: number, top: number): vec4 =>
+  vec4(
+    mix(
+      vec4(GOLD_TOP_R, GOLD_TOP_G, GOLD_TOP_B, GOLD_TOP_G),
+      vec4(GOLD_FOOT_R, GOLD_FOOT_G, GOLD_FOOT_B, GOLD_FOOT_G),
+      clamp((y - top) / (HEIGHT - top), 0, 1),
+    ) * bloom,
+  );
+
+/**
  * The pool's light now, all over the picture and a little past its edges,
  * worked out once a frame at a few points: what it makes of a colour c at
  * each is c * w + rgb. A bloom's gold is in it, laid under the light, over
@@ -1381,14 +1452,6 @@ const ovalOut = (off: vec2, radii: vec2): number => {
   );
   return (round - 1) / growth;
 };
-
-/**
- * @param vertex Which corner of a shape of four, 0 to 3.
- * @return Where it stands from the shape's middle: -1 or 1 across, and
- *     the same down.
- */
-const cornerOf = (vertex: number): vec2 =>
-  vec2(vertex === 0 || vertex === 2 ? -1 : 1, vertex < 2 ? -1 : 1);
 
 /**
  * @param point A point in the picture, in its units.
@@ -1706,9 +1769,13 @@ const pool = picture(p => {
   const edges = told.at(vec2(MOST_CREATURES, 1));
   const now = told.at(vec2(MOST_CREATURES, 3));
   const isReef = edges.w > 0.5;
+  // where the shafts of light start and the surface stands
+  const shaft = told.at(vec2(MOST_CREATURES, 4));
   let color = vec3(0);
-  // how much of the light in the water shows: none of it over the band
+  // how much of the water's shafts of light shows: none of it over the
+  // band; and how much of a bloom's gold
   let under = s.y > BAND_TOP ? 1 : 0;
+  let gilded = under;
   if (s.x > edges.x && s.x < edges.y && s.y > DEN_TOP) {
     // the den, under sand as the painter lays it
     color = overDen(s);
@@ -1720,16 +1787,18 @@ const pool = picture(p => {
       // it below the wave
       under = coverOf(waveAt(s.x, now.x) - s.y);
       color = vec3(mix(color, waterAt(s, isReef), under));
-      // the gold starts at the surface's own height, wave or none
-      under = under * coverOf(told.at(vec2(MOST_CREATURES, 4)).w - s.y);
+      // the gold starts at the surface's own height, wave or none; the
+      // shafts reach the wave
+      gilded = under * coverOf(shaft.w - s.y);
     }
   }
   if (s.x < WALL_WIDEST || s.x > WIDTH - WALL_WIDEST) {
     // none of the light in the water shows where a rock wall stands
-    under = under * coverOf(-shownAt(s));
+    const shown = coverOf(-shownAt(s));
+    under = under * shown;
+    gilded = gilded * shown;
   }
   // the shafts of light from the surface
-  const shaft = told.at(vec2(MOST_CREATURES, 4));
   if (under > 0 && s.y > shaft.x && s.y < SAND_TOP) {
     const down = (s.y - shaft.x) * shaft.y;
     const shafts = glow.sample(
@@ -1748,11 +1817,12 @@ const pool = picture(p => {
             (shafts.z * under)),
     );
   }
-  if (under < 1) {
-    // a bloom's gold, which the pool's light holds all over, taken out
-    // again wherever the water is not
-    const gold = goldAt(0, 0);
-    color = vec3(mix((color - gold.rgb) / (1 - gold.a), color, under));
+  if (gilded < 1) {
+    // a bloom's gold, which the pool's light holds all over as it is at
+    // each depth, taken out again wherever the water is not: over the
+    // surface, and on the rock walls
+    const gold = goldAbout(s.y, shaft.w);
+    color = vec3(mix((color - gold.rgb) / (1 - gold.a), color, gilded));
   }
   // the pool's light over all of it
   const lit = lightNow(s);
@@ -1850,7 +1920,8 @@ const caustics = shapes(
 
 /**
  * What the painter draws on the water before the creatures that float:
- * the far school's fish, each a body and a tail; the surface's two lines,
+ * the far school's fish, each a body and a tail, fading where the
+ * foreground hides it; the surface's two lines,
  * in parts along the wave; and, while it rains, the rings where drops
  * land, each scattered anew as it starts over. `a` carries each one's
  * paint in the pool's light; `b`, where in the shape a pixel is, which
@@ -1877,22 +1948,16 @@ const underlay = shapes(
     let color = vec4(0);
     let own = vec3(0);
     if (one < SCHOOL - 0.5) {
-      const fish = SCATTERED.at(SCHOOL_ROW + one);
-      const way = mod(tm * SCHOOL_PACE + fish.x, SCHOOL_SPAN);
-      const top = surfaceAt(now.x);
-      const long = fish.z;
-      own = vec3(
-        corner.x > 0 ? long + PAD : -long * TAIL_TO - PAD,
-        corner.y * (long * TAIL_HALF + PAD),
-        long,
-      );
-      point = vec2(
-        (way - SCHOOL_LEAD) * WIDTH + own.x,
-        top + (SAND_TOP - top) * fish.y + sin(tm + one) * SCHOOL_BOB + own.y,
-      );
-      color = litOf(
-        paintOf(SCHOOL_R, SCHOOL_G, SCHOOL_B, SCHOOL_ALPHA),
-        goldenLight(point),
+      const fish = fishAt(one, vertex, tm, surfaceAt(now.x));
+      own = vec3(fish.zw, SCATTERED.at(SCHOOL_ROW + one).z);
+      point = vec2(fish.xy);
+      // behind the moss that hangs over a wall's edge, as the creatures
+      // are: each corner as much as the foreground leaves of it (`told`)
+      color = vec4(
+        litOf(
+          paintOf(SCHOOL_R, SCHOOL_G, SCHOOL_B, SCHOOL_ALPHA),
+          goldenLight(point),
+        ) * told.at(vec2(one * 4 + vertex, 3)).x,
       );
     } else if (one < SCHOOL + LINE_PARTS - 0.5) {
       const x = ((one - SCHOOL + (corner.x > 0 ? 1 : 0)) * WIDTH) / LINE_PARTS;
@@ -2074,7 +2139,9 @@ const creatures = shapes(
 );
 
 /**
- * What the painter draws over the creatures, each a round shape: a bloom's
+ * What is drawn over the creatures, each a round shape (the painter draws
+ * the first three before the otters, and they show over an otter here;
+ * the foam and the sparkles it draws after, as here): a bloom's
  * rising lights, as strong as `bloom` says, each a halo and a heart,
  * swaying, twinkling, under the surface; the drifting specks; the bubbles,
  * rising and wobbling, each with its edge and its shine, under the

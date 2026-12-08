@@ -1387,7 +1387,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
     const k = constant;
     const rgb = name => [k(name + '_R'), k(name + '_G'), k(name + '_B')].join();
     const sandTop = k('SAND_TOP');
-    // the painter's order, which the shader's passes keep
+    // the painter's order, which the shader's passes keep, but that the
+    // bloom's lights, the specks and the bubbles are drawn after the
+    // creatures (the design: one pass for all that is round)
     let from = 0;
     for (const part of [
       "if (shows('rays')) {",
@@ -1644,6 +1646,28 @@ const fresh = () => new Session(sim.newState(0), seeded());
       'const shownAt = (s: vec2): number => outOfWalls(s) - WALL_EDGE_HALF;',
       'instances: CAUSTICS * CAUSTIC_PARTS,',
       'instances: SCHOOL + LINE_PARTS + RINGS,',
+      // a fish passes behind the moss that hangs over a wall: how much of
+      // each of its corners the foreground leaves is read in `told`
+      'if (row > 3.5 || column > SCHOOL * 4 - 0.5) {',
+      'const corner = fishAt(fish, column - fish * 4, tm + time, top);',
+      'return vec4(1 - frontAt(vec2(corner.xy)), 0, 0, 0);',
+      'const fish = fishAt(one, vertex, tm, surfaceAt(now.x));',
+      ') * told.at(vec2(one * 4 + vertex, 3)).x,',
+      // the shafts reach up to the wave; a bloom's gold starts at the
+      // surface's own height, and is taken out where no water is by what
+      // it is at that depth
+      'under = coverOf(waveAt(s.x, now.x) - s.y);',
+      'gilded = under * coverOf(shaft.w - s.y);',
+      'under = under * shown;',
+      'gilded = gilded * shown;',
+      '(shafts.z * under)),',
+      'if (gilded < 1) {',
+      'const gold = goldAbout(s.y, shaft.w);',
+      'color = vec3(mix((color - gold.rgb) / (1 - gold.a), color, gilded));',
+      'vec4(GOLD_TOP_R, GOLD_TOP_G, GOLD_TOP_B, GOLD_TOP_G),',
+      'vec4(GOLD_FOOT_R, GOLD_FOOT_G, GOLD_FOOT_B, GOLD_FOOT_G),',
+      ') * bloom,',
+      'const gold = goldAt(s.y, surfaceAt(now.x));',
       'instances: 2 * BLOOM_LIGHTS + SPECKS + BUBBLES + FOAMS + SPARKLES,',
     ]) {
       assert.ok(shader.includes(part), 'the shader draws so: ' + part);
@@ -1660,6 +1684,69 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(svgContext.includes('? \' style="mix-blend-mode:screen"\''));
     // no pass adds: every one lays its paint over
     assert.ok(!/blend:/.test(code), 'no pass adds');
+    // the school's corners fit in the row of `told` that holds them
+    assert.ok(k('SCHOOL') * 4 <= k('MOST_CREATURES'));
+    // the gold the pool's paint takes out again where no water is runs
+    // straight from the gold at the highest surface to the gold at the
+    // foot, and is never more than 2.5 of 255 from the gold itself,
+    // wherever the tide stands
+    {
+      const lanes = name =>
+        ['_R', '_G', '_B'].map(lane => k(name + lane) / 255);
+      const mixed = (from, to, t) => from.map((v, i) => v + (to[i] - v) * t);
+      const within = t => Math.min(1, Math.max(0, t));
+      const behindAt = y =>
+        y < sandTop
+          ? mixed(
+              lanes('WATER_TOP'),
+              lanes('WATER_MID'),
+              within((y - k('WATER_TOP')) / (k('WATER_MID') - k('WATER_TOP'))),
+            )
+          : mixed(
+              lanes('SAND_TOP'),
+              lanes('SAND_FOOT'),
+              (y - sandTop) / (H - sandTop),
+            );
+      const goldAt = (y, top) => {
+        const wash = mixed(
+          [...lanes('WASH_TOP'), k('WASH_TOP')],
+          [...lanes('WASH_FOOT'), k('WASH_FOOT')],
+          within((y - top) / (H - top)),
+        );
+        const shine = wash.slice(0, 3).map(v => v * wash[3]);
+        const behind = behindAt(Math.max(y, top));
+        return [
+          ...shine.map((v, i) => v + behind[i] * (shine[1] - v)),
+          shine[1],
+        ];
+      };
+      const surfaceAt = level =>
+        H * (k('SURFACE_LOW') - k('SURFACE_TIDE') * level);
+      const ends = ['GOLD_TOP', 'GOLD_FOOT'].map(name => [
+        k(name + '_R'),
+        k(name + '_G'),
+        k(name + '_B'),
+        k(name + '_G'),
+      ]);
+      [goldAt(surfaceAt(1), surfaceAt(1)), goldAt(H, surfaceAt(1))].forEach(
+        (gold, end) =>
+          gold.forEach((lane, i) =>
+            assert.ok(Math.abs(lane - ends[end][i]) <= 0.00005, 'gold'),
+          ),
+      );
+      for (let level = 0; level <= 1; level += 0.05) {
+        const top = surfaceAt(level);
+        for (let y = 0; y <= H; y++) {
+          const about = mixed(...ends, within((y - top) / (H - top)));
+          goldAt(y, top).forEach((lane, i) =>
+            assert.ok(
+              Math.abs(lane - about[i]) * 255 < 2.5,
+              `gold about ${level} ${y}`,
+            ),
+          );
+        }
+      }
+    }
 
     // what the painter scatters by `rnd` is in the table, row by row, as
     // closely as the table's numbers are written

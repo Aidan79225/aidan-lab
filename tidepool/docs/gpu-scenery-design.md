@@ -185,9 +185,16 @@ Cost rules:
   index; no 'points', no 'lines' (their sizes are in target pixels or
   unstated). Only the weeds have their own vertex count.
 - Never `clear: true` on a pass onto the picture.
-- Light added (the painter's 'lighter') goes in passes with `blend: 'add'`,
-  which the types document; the passes and tables must stay within 24, so
-  merge the rnd tables into one or two (a table holds 256 rows of 4).
+- Light added (the painter's 'lighter') was to go in passes with
+  `blend: 'add'`. As built (step 2) no pass adds: svg_context.js writes
+  'lighter' as `mix-blend-mode:screen`, so the app shows a screen, and each
+  added light is laid as an 'over' paint that does the same (`shineOf`).
+  The passes and tables must stay within 24, so merge the rnd tables into
+  one or two (a table holds 256 rows of 4).
+- A shapes pass that reads the picture costs about 0.27 ms however small
+  its shapes (measured, step 2): what a small shape needs of the picture
+  (the far school behind the moss) is read in `told`, which reads the
+  picture anyway, at each shape's corners.
 - The painter's `rnd` cannot be computed in 32-bit floats: every rnd-placed
   thing reads a table row held to the painter by a test, rounded (whole
   units or 3 decimals: 13 bits a number; the file has 16384 bits, 6148 used).
