@@ -17,14 +17,14 @@ import {
   creatureMotion,
   creaturePose,
   creatureTrail,
-  creatureVelocity,
   sceneryTrail,
 } from '../src/adapter/claude/svg_motion.js';
 import {
   CORNER,
   DOT,
   DOT_STEP,
-  ACROSS,
+  FRONT_SCALE,
+  HAS,
   HALF,
   KNOWN,
   PICTURE,
@@ -403,7 +403,8 @@ const fresh = () => new Session(sim.newState(0), seeded());
 }
 
 // the trial: one swimmer left out of a still picture for the GPU to move,
-// carried in a corner of it beside dots that say where it is and how it goes
+// carried in a corner of it beside the foreground and dots that say how it
+// swims
 {
   const swing = {range: 10, period: 2 * Math.PI, angle: 0, at: 0};
   const bob = {range: 5, period: Math.PI, angle: Math.PI / 2, at: 5};
@@ -411,40 +412,56 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(!isSwimmer({x: swing, turns: true}), 'one on the sand is slow');
   assert.ok(!isSwimmer({x: swing, y: bob}), 'nor one that never turns');
   assert.ok(!isSwimmer({x: swing, y: bob, turns: true, lean: swing}));
+  assert.ok(!isSwimmer({x: {...swing, period: 0}, y: bob, turns: true}));
   assert.ok(!isSwimmer(undefined));
-  const {vx, vy} = creatureVelocity({x: swing, y: bob});
-  assert.ok(Math.abs(vx - 10) < 1e-9, 'a swing is fastest in its middle');
-  assert.ok(Math.abs(vy) < 1e-9, 'and still at its end');
-  const across = {from: -200, to: 200, period: 10, done: 0.5};
-  assert.strictEqual(creatureVelocity({x: across}).vx, 40);
-  assert.deepStrictEqual(creatureVelocity(undefined), {vx: 0, vy: 0});
 
   // each dot says its number to within a hair of it
-  const swimmer = {x: 204.5, y: 350, vx: 37.7, vy: -3.1, size: 1.68};
+  const swimmer = {
+    x: 204.5,
+    y: 350,
+    size: 1.68,
+    said: {
+      x: {range: 272, period: (2 * Math.PI) / 0.2, angle: 31.4},
+      y: {range: 5, period: (2 * Math.PI) / 0.7, angle: -2},
+    },
+  };
+  const said = {
+    x: 204.5,
+    y: 350,
+    xRange: 272,
+    xRate: 0.2,
+    xAngle: 31.4 - 4 * 2 * Math.PI,
+    yRange: 5,
+    yRate: 0.7,
+    yAngle: 2 * Math.PI - 2,
+    size: 1.68,
+  };
   const bytes = color =>
     [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
-  const back = dotColors({...swimmer, across: -1});
-  assert.deepStrictEqual(bytes(back[0]), KNOWN);
-  ['x', 'y', 'vx', 'vy', 'size'].forEach((key, index) => {
+  const colors = dotColors(swimmer);
+  assert.deepStrictEqual(bytes(colors[0]), KNOWN);
+  Object.keys(RANGES).forEach((key, index) => {
     const [low, high] = RANGES[key];
-    const read = valueOf(bytes(back[index + 1]), RANGES[key]);
-    assert.ok(Math.abs(read - swimmer[key]) <= (high - low) / 65535, key);
+    const read = valueOf(bytes(colors[index + 1]), RANGES[key]);
+    assert.ok(Math.abs(read - said[key]) <= (high - low) / 65535, key);
   });
-  // how wide it is drawn: facing back, on, and caught narrow as it turns
-  const width = across =>
-    (bytes(dotColors({...swimmer, across})[5])[2] - ACROSS.middle) /
-    ACROSS.step;
-  assert.strictEqual(width(-1), -1);
-  assert.strictEqual(width(1), 1);
-  assert.ok(Math.abs(width(-0.57) + 0.57) <= 0.5 / ACROSS.step);
-  assert.deepStrictEqual(bytes(dotColors(null)[5]), [0, 0, ACROSS.none]);
-  assert.strictEqual(dotColors(null).length, back.length);
+  const last = Object.keys(RANGES).length;
+  assert.strictEqual(bytes(colors[last])[2], HAS.one, 'there is one');
+  assert.deepStrictEqual(bytes(dotColors(null)[last]), [0, 0, HAS.none]);
+  assert.strictEqual(dotColors(null).length, colors.length);
 
-  // the corner lies at the foot of the picture, in the middle, within it
+  // the corner lies at the foot of the picture, in the middle, within it,
+  // and nothing in it overlaps
   assert.ok(CORNER.left > 0 && CORNER.right < PICTURE.width);
   assert.strictEqual(CORNER.top, PICTURE.height - 2 * HALF - 4);
-  assert.ok(CORNER.dots.y + 5 * DOT_STEP + DOT <= PICTURE.height);
-  assert.ok(CORNER.white.x + HALF < CORNER.dots.x);
+  assert.ok(CORNER.dots.y + last * DOT_STEP + DOT <= PICTURE.height);
+  assert.ok(CORNER.white.x + HALF < CORNER.frontOnBlack.x);
+  assert.ok(CORNER.frontOnBlack.x + CORNER.frontOnBlack.width < CORNER.dots.x);
+  assert.ok(
+    CORNER.frontOnBlack.y + CORNER.frontOnBlack.height < CORNER.frontOnWhite.y,
+  );
+  assert.ok(CORNER.frontOnWhite.y + CORNER.frontOnWhite.height <= 500);
+  assert.ok(CORNER.dots.x + DOT <= CORNER.right);
 
   // the shader reads the very corner this lays out
   const shader = readFileSync(
@@ -463,22 +480,25 @@ const fresh = () => new Session(sim.newState(0), seeded());
     BLACK_X: CORNER.black.x,
     WHITE_X: CORNER.white.x,
     SQUARE_Y: CORNER.black.y,
+    FRONT_X: CORNER.frontOnBlack.x,
+    FRONT_BLACK_Y: CORNER.frontOnBlack.y,
+    FRONT_WHITE_Y: CORNER.frontOnWhite.y,
+    FRONT_SCALE,
     DOT_X: CORNER.dots.x + DOT / 2,
     DOT_Y: CORNER.dots.y + DOT / 2,
     DOT_STEP,
     KNOWN_R: KNOWN[0],
     KNOWN_G: KNOWN[1],
     KNOWN_B: KNOWN[2],
-    ACROSS_MIDDLE: ACROSS.middle,
-    ACROSS_STEP: ACROSS.step,
+    TURN: 2 * Math.PI,
   };
   for (const [name, value] of Object.entries(expected)) {
     assert.strictEqual(constant(name), value, name);
   }
-  ['x', 'y', 'vx', 'vy', 'size'].forEach((key, index) => {
-    const [low, high] = RANGES[key];
+  Object.entries(RANGES).forEach(([key, [low, high]], index) => {
+    const end = high === 2 * Math.PI ? 'TURN' : String(high);
     assert.ok(
-      shader.includes(`wide(dot(${index + 1}), ${low}, ${high})`),
+      shader.includes(`wide(dot(${index + 1}), ${low}, ${end})`),
       'the shader reads ' + key + ' over its range',
     );
   });
@@ -492,16 +512,15 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(lifted.includes('fill="#25c871"'), 'the first dot is there');
   assert.ok(!plain.includes('#25c871'), 'and only when lifting');
   assert.ok(lifted.includes('fill="#000"') && lifted.includes('fill="#fff"'));
-  // a fish was lifted: two stamps of it went into the corner, and it stays
-  // in the pool for the shader to take out, with nothing fading behind it
-  // or anything else
+  // a fish was lifted: it left the pool, and two stamps of it went into the
+  // corner; nothing fades behind anything
   const fishes = text => text.split('href="#goby').length - 1;
   const count = (text, part) => text.split(part).length - 1;
-  assert.strictEqual(
-    fishes(lifted),
-    5 + 2,
-    'every fish, and two in the corner',
-  );
+  assert.strictEqual(fishes(lifted), 5 - 1 + 2, 'one fish is in the corner');
+  // the foreground is a group of its own, copied twice into the corner
+  assert.strictEqual(count(lifted, 'id="pool-front"'), 1);
+  assert.strictEqual(count(lifted, 'href="#pool-front"'), 2);
+  assert.ok(!plain.includes('pool-front'), 'only in the trial picture');
   assert.ok(fishes(plain) > 5, 'a still picture has fading copies');
   assert.ok(count(lifted, '<use') < count(plain, '<use') / 2, 'none here');
   assert.ok(!/NaN|undefined|Infinity/.test(lifted));

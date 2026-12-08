@@ -1519,6 +1519,11 @@ function paintPool(c, view, tm, r) {
       );
     }
   }
+  // the foreground, which a surface may want to know apart: nothing alive
+  // stands in front of it
+  if (view.front) {
+    view.front(true);
+  }
   c.drawImage(scene.fore, 0, 0, W, H);
   // nearest of all: dark weed in the bottom corners, out of focus
   c.fillStyle = 'rgba(6,42,58,0.86)';
@@ -1538,6 +1543,9 @@ function paintPool(c, view, tm, r) {
       c.fill();
       mark(null);
     }
+  }
+  if (view.front) {
+    view.front(false);
   }
   // whatever is to take the light as the pool does is painted now, if a
   // surface has any: everything from here on lies over the whole pool

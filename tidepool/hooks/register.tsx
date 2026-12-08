@@ -43,12 +43,11 @@ const frame = atom({plugin: 'little-tide-pool', key: 'frame'} as const, 0, {
 let game: Game | undefined;
 let ticks = 0;
 
-// The trial `/tidepool trial` steps through, until Claude restarts: off; a
-// crowd of copies of one swimmer that the GPU moves, over one picture held
-// from the moment `heldAt`, with the swimmer taken out where it stands
-// (src/adapter/claude/gpu_swim.js); and the same picture with no crowd, to
-// look at where it was taken out.
-const TRIAL_STEPS = ['off', 'crowd', 'patch'] as const;
+// The trial `/tidepool trial` steps through, until Claude restarts: off; one
+// swimmer that the GPU moves, over one picture held from the moment
+// `heldAt` that leaves it out (src/adapter/claude/gpu_swim.js); and the same
+// with a crowd of copies of it.
+const TRIAL_STEPS = ['off', 'swim', 'crowd'] as const;
 let trial: (typeof TRIAL_STEPS)[number] = 'off';
 let heldAt = 0;
 
@@ -149,7 +148,7 @@ export const register: Register = on => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" steps the GPU trial: a crowd of swimmers, then the patch where one was taken out, then off.',
+        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" steps the GPU trial: one swimmer, then a crowd, then off.',
     });
     try {
       await $.theme.set(FULL_LOOK);
@@ -175,13 +174,13 @@ export const register: Register = on => {
     if (verb === 'trial') {
       const next = (TRIAL_STEPS.indexOf(trial) + 1) % TRIAL_STEPS.length;
       trial = TRIAL_STEPS[next] ?? 'off';
-      if (trial === 'crowd') {
-        // the crowd and the patch keep one picture: a new one would start
+      if (trial === 'swim') {
+        // the swimmer and the crowd keep one picture: a new one would start
         // the GPU over
         heldAt = now;
       }
       await update($, frame, count => count + 1);
-      const said = {off: 'trialOff', crowd: 'trialCrowd', patch: 'trialPatch'};
+      const said = {off: 'trialOff', swim: 'trialSwim', crowd: 'trialCrowd'};
       return {text: game.t(said[trial])};
     }
     if (verb === 'load') {
@@ -315,10 +314,10 @@ export const register: Register = on => {
       'Your tide pool: sand, rocks, weed, and everyone who lives there';
 
     if (trial !== 'off' && e.surface === 'desktop') {
-      // The trial: the picture of the moment it began, its swimmer also
-      // carried in a corner, which the GPU takes out where it stands and,
-      // in the crowd, draws many times over where they swim. Going from the
-      // crowd to the patch changes only a value, which keeps it playing.
+      // The trial: the picture of the moment it began, its swimmer left out
+      // of the pool and carried in a corner, which the GPU draws where it
+      // swims, and in the crowd many times over. Going from the swimmer to
+      // the crowd changes only a value, which keeps it playing.
       const crowd = trial === 'crowd' ? 1 : 0;
       return (
         <Shader

@@ -472,7 +472,7 @@ test('the backdrop is a still picture, painted afresh as the pool moves on', asy
   expect(next).not.toBe(first);
 });
 
-test('the trial shows a crowd, then the patch, over one picture, then turns off', async ($, on) => {
+test('the trial shows one fish, then a crowd, over one picture, then turns off', async ($, on) => {
   mock.store(on);
   const clock = mock.clock(on);
   on('command.register', () => ({value: {command: 'tidepool'}}));
@@ -493,11 +493,11 @@ test('the trial shows a crowd, then the patch, over one picture, then turns off'
     },
   });
   expect(await ui.find({type: 'Shader'})).toBeUndefined();
-  const crowd = await $.command.run({command: 'tidepool', args: 'trial'});
-  expect(String(crowd.text)).toContain('120 fish');
+  const swim = await $.command.run({command: 'tidepool', args: 'trial'});
+  expect(String(swim.text)).toContain('one fish');
   const shader = await ui.find({type: 'Shader'});
   expect(shader?.props.module).toBe('src/adapter/claude/gpu_swim_shader.ts');
-  expect(shader?.props.values).toEqual({crowd: 1});
+  expect(shader?.props.values).toEqual({crowd: 0});
   const source = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
   // the corner the shader reads: its first dot says the dots read right
   expect(source.includes('fill="#25c871"')).toBe(true);
@@ -507,12 +507,12 @@ test('the trial shows a crowd, then the patch, over one picture, then turns off'
   await clock.advance(100);
   const later = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
   expect(later).toBe(source);
-  // the patch: the same picture, the crowd gone
-  const patch = await $.command.run({command: 'tidepool', args: 'trial'});
-  expect(String(patch.text)).toContain('patch');
-  expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({crowd: 0});
-  const patched = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
-  expect(patched).toBe(source);
+  // the crowd: the same picture, with a value that keeps the shader going
+  const crowd = await $.command.run({command: 'tidepool', args: 'trial'});
+  expect(String(crowd.text)).toContain('120 more fish swim with it');
+  expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({crowd: 1});
+  const crowded = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  expect(crowded).toBe(source);
   const off = await $.command.run({command: 'tidepool', args: 'trial'});
   expect(String(off.text)).toContain('ten pictures');
   expect(await ui.find({type: 'Shader'})).toBeUndefined();
