@@ -184,12 +184,11 @@ takes in a bubble left to fade.
   bubble is moving, and the picture carries that on in CSS.
 - The backdrop behind the conversation moves differently: it is a still
   picture of the pool, painted afresh ten times a second, as often as the
-  engine redraws a backdrop, and a shader eases each picture into the next on
-  the GPU, so creatures slide rather than jump. A picture that moves by
-  itself is drawn again at every frame the screen shows, the whole window of
-  it, on the thread the app answers typing on; ten still pictures a second
-  cost it about half as much. Where the shader does not play (the phone,
-  Reduce Motion) the pictures show as they are.
+  engine redraws a backdrop. Each picture carries fading copies of what moves,
+  where it was over the tenth of a second before, so a creature reads as
+  moving rather than jumping. A picture that moves by itself is drawn again at
+  every frame the screen shows, the whole window of it, on the thread the app
+  answers typing on; ten still pictures a second cost it about half as much.
 
 ## Coming from an older version
 

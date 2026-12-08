@@ -610,6 +610,17 @@ export class SvgContext {
   }
 
   /**
+   * Stamps a copy of a group in the body, where it stands, whatever the
+   * context's own transform: what it holds was placed as it was painted.
+   * @param {string} id
+   * @param {string=} attributes More for the copy to carry.
+   */
+  copy(id, attributes = '') {
+    this.group_(null);
+    this.out_.push(`<use href="#${id}"${attributes}/>`);
+  }
+
+  /**
    * Starts a group that what is painted next goes in, until `close`.
    * @param {string} attributes What the group carries, each with a space
    *     before it.

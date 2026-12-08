@@ -12,7 +12,13 @@ import {
   spotsIn,
 } from '../src/adapter/claude/pool_picture.js';
 import {SvgContext} from '../src/adapter/claude/svg_context.js';
-import {creatureMotion} from '../src/adapter/claude/svg_motion.js';
+import {
+  TRAIL,
+  creatureMotion,
+  creaturePose,
+  creatureTrail,
+  sceneryTrail,
+} from '../src/adapter/claude/svg_motion.js';
 import {
   HOURLY,
   backupsOf,
@@ -371,12 +377,46 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(!/class="[swfglo]"|--p:|animation/.test(still), 'nothing moves');
   assert.strictEqual(count(still, '<g'), count(still, '</g>'), 'groups close');
   assert.ok(still.includes('<use') && !/NaN|undefined|Infinity/.test(still));
+  // with fading copies of what moves, where it was a moment before
+  assert.ok(/opacity="0\.\d+" transform="/.test(still), 'trails are drawn');
   assert.notStrictEqual(pictureKey(session), pictureKey(session, true));
   session.visitor = null;
   assert.strictEqual(pictureKey(session), pictureKey(session, true));
 
   const icon = creatureIcon('goby', 40);
   assert.ok(icon.startsWith('<svg') && icon.includes('width="40"'));
+}
+
+// a still picture's fading copies stand where the thing was a moment before
+{
+  assert.ok(TRAIL.every((step, i) => i === 0 || step.ago < TRAIL[i - 1].ago));
+  assert.ok(TRAIL.every(step => step.ago > 0 && step.ago < 0.1));
+  // a fish crossing 400 units in ten seconds, halfway over
+  const crossing = {from: -200, to: 200, period: 10, done: 0.5};
+  assert.strictEqual(
+    creatureTrail({x: crossing}, 50, 80, 0.05),
+    ' transform="translate(-2 0)"',
+    'a twentieth of a second back, two units behind',
+  );
+  // just set out: a moment before, it was coming round from the far end
+  const setOut = {...crossing, from: 0, to: 400, done: 0.001};
+  assert.strictEqual(creatureTrail({x: setOut}, 50, 80, 0.05), null);
+  // too slow to show apart, and nothing said of it at all
+  const creeping = {from: -2, to: 2, period: 10, done: 0.5};
+  assert.strictEqual(creatureTrail({x: creeping}, 50, 80, 0.05), null);
+  assert.strictEqual(creatureTrail(undefined, 50, 80, 0.05), null);
+  // a bob, a quarter of the way round: a moment before it was a little lower
+  const bob = {range: 10, period: 1, angle: Math.PI, at: 0};
+  const then = creatureTrail({y: bob}, 50, 80, 0.05);
+  const dy = Math.round(Math.sin(Math.PI - 2 * Math.PI * 0.05) * 10);
+  assert.strictEqual(then, ` transform="translate(0 ${dy})"`);
+  // a creature's lean is all in its motion, so a still one leans as it is now
+  const lean = {range: 0.3, period: 4, angle: 1, at: Math.sin(1) * 0.3};
+  assert.ok(/rotate\(14\.5 50 80\)/.test(creaturePose({lean}, 50, 80)));
+  assert.strictEqual(creaturePose({x: crossing}, 50, 80), '');
+  // scenery is painted as it leans now, so its copy turns only by the change
+  const weed = {lean: {...lean, period: 0.4}, pivot: [10, 300]};
+  assert.ok(/rotate\(-?[0-9.]+ 10 300\)/.test(sceneryTrail(weed, 0.05)));
 }
 
 // motion is written so that it carries on from where the thing was painted

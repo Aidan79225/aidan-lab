@@ -202,3 +202,129 @@ export function creatureMotion(motion, x, y, facing) {
   );
   return {around, own};
 }
+
+/**
+ * The fading copies a still picture draws of a moving thing where it was a
+ * moment before, farthest first, across the tenth of a second since the
+ * picture before: shown ten times a second, a thing that jumped from place
+ * to place reads as one that moved, as in a photograph.
+ * @const {!Array<{ago: number, opacity: number}>}
+ */
+export const TRAIL = [
+  {ago: 0.075, opacity: 0.18},
+  {ago: 0.05, opacity: 0.3},
+  {ago: 0.025, opacity: 0.45},
+];
+
+/** Below this, in the picture's own units, a copy would not show. */
+const LEAST_SHIFT = 1;
+
+/** About how far a lean moves a thing's top, in units, per radian. */
+const LEAN_REACH = 30;
+
+/**
+ * @param {!Object} swing
+ * @param {number} ago Seconds back.
+ * @return {number} How far from its middle it was then.
+ */
+function swungAgo(swing, ago) {
+  return Math.sin(swing.angle - (TAU / swing.period) * ago) * swing.range;
+}
+
+/**
+ * @param {!Object} motion A swing or a sweep.
+ * @param {number} ago Seconds back.
+ * @return {?number} How far from where it is painted it was then; null for
+ *     a sweep that was then coming round from its far end.
+ */
+function shiftAgo(motion, ago) {
+  if (isSweep(motion)) {
+    const back = ago / motion.period;
+    return back > motion.done ? null : -back * (motion.to - motion.from);
+  }
+  return swungAgo(motion, ago) - motion.at;
+}
+
+/**
+ * @param {number} dx
+ * @param {number} dy
+ * @param {number} turn Radians.
+ * @param {!Array<number>} pivot What it turns about.
+ * @return {string} A transform attribute, or nothing for none.
+ */
+function placing(dx, dy, turn, pivot) {
+  const parts = [];
+  if (Math.round(dx) || Math.round(dy)) {
+    parts.push(`translate(${whole(dx)} ${whole(dy)})`);
+  }
+  const angle = Math.round((turn * 1800) / Math.PI) / 10;
+  if (angle) {
+    parts.push(`rotate(${angle} ${whole(pivot[0])} ${whole(pivot[1])})`);
+  }
+  return parts.length ? ` transform="${parts.join(' ')}"` : '';
+}
+
+/**
+ * Where a creature stands in a still picture: its lean, which a moving one
+ * leaves all to its motion, is written as it is now.
+ * @param {!Object|undefined} motion What the painter said of it.
+ * @param {number} x Its foot.
+ * @param {number} y
+ * @return {string} The attributes of a group to put it in; empty for none.
+ */
+export function creaturePose(motion, x, y) {
+  if (!motion || !motion.lean) {
+    return '';
+  }
+  return placing(0, 0, motion.lean.at, [x, y]);
+}
+
+/**
+ * Where a creature was `ago` seconds before, for a fading copy of it.
+ * @param {!Object|undefined} motion What the painter said of it.
+ * @param {number} x Its foot.
+ * @param {number} y
+ * @param {number} ago Seconds back.
+ * @return {?string} The attributes of a group to put the copy in, or null
+ *     where it was then too near to show apart, or somewhere else entirely.
+ */
+export function creatureTrail(motion, x, y, ago) {
+  return trailOf(motion, ago, [x, y], true);
+}
+
+/**
+ * Where scenery was `ago` seconds before, for a fading copy of it.
+ * @param {!Object} motion What the painter said of it.
+ * @param {number} ago Seconds back.
+ * @return {?string} As `creatureTrail`.
+ */
+export function sceneryTrail(motion, ago) {
+  return trailOf(motion, ago, motion.pivot || [0, 0], false);
+}
+
+/**
+ * @param {!Object|undefined} motion
+ * @param {number} ago
+ * @param {!Array<number>} pivot
+ * @param {boolean} isLeanWhole Whether its lean is all in the motion, the
+ *     drawing upright, rather than painted as it is now.
+ * @return {?string}
+ */
+function trailOf(motion, ago, pivot, isLeanWhole) {
+  if (!motion) {
+    return null;
+  }
+  const dx = motion.x ? shiftAgo(motion.x, ago) : 0;
+  const dy = motion.y ? shiftAgo(motion.y, ago) : 0;
+  if (dx === null || dy === null) {
+    return null;
+  }
+  const lean = motion.lean;
+  const turnThen = lean ? swungAgo(lean, ago) : 0;
+  const turnNow = lean ? lean.at : 0;
+  const reach = Math.hypot(dx, dy) + Math.abs(turnThen - turnNow) * LEAN_REACH;
+  if (reach < LEAST_SHIFT) {
+    return null;
+  }
+  return placing(dx, dy, isLeanWhole ? turnThen : turnThen - turnNow, pivot);
+}

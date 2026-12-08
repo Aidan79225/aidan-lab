@@ -288,18 +288,17 @@ export const register: Register = on => {
     if (e.props.scene !== BACKDROP_SCENE || game === undefined) {
       return next(e);
     }
-    const {Shader, Svg} = $.ui.resolve(e);
+    const {Svg} = $.ui.resolve(e);
     await read($, frame);
 
-    // Ten still pictures a second, which the GPU eases one into the next. An
-    // image, not a frame of its own: the app draws an image for less.
+    // Ten still pictures a second, each with fading copies of what moves
+    // where it was a moment before. An image, not a frame of its own: the
+    // app draws an image for less.
     return (
-      <Shader module="../src/adapter/claude/blend.ts">
-        <Svg
-          source={game.backdropPicture(Date.now())}
-          alt="Your tide pool: sand, rocks, weed, and everyone who lives there"
-        />
-      </Shader>
+      <Svg
+        source={game.backdropPicture(Date.now())}
+        alt="Your tide pool: sand, rocks, weed, and everyone who lives there"
+      />
     );
   });
 };

@@ -29,7 +29,15 @@ import {
   visitorSpot,
 } from '../../presenter/pool_painter.js';
 import {putResident, residentIcon88} from '../../presenter/resident_art.js';
-import {MOTION_STYLE, creatureMotion, sceneryMotion} from './svg_motion.js';
+import {
+  MOTION_STYLE,
+  TRAIL,
+  creatureMotion,
+  creaturePose,
+  creatureTrail,
+  sceneryMotion,
+  sceneryTrail,
+} from './svg_motion.js';
 import {ROOT_ATTRIBUTES, SvgContext} from './svg_context.js';
 
 /** The effects of the moment, none of which a still picture shows. */
@@ -62,8 +70,9 @@ const ICON_SIZE = 88;
  * @param {function(string, boolean): string} keyOf The name of the drawing
  *     of a kind, content or not.
  * @param {number} low The mood one that is not content is drawn in.
- * @param {boolean} moves Whether it moves as the painter says, or stays
- *     where it was at the moment painted.
+ * @param {boolean} moves Whether it moves as the painter says, or stands
+ *     where it is at the moment painted, with fading copies behind it of
+ *     where it was a moment before.
  * @return {function(...*)}
  */
 function makeStamp(draw, keyOf, low, moves) {
@@ -78,17 +87,30 @@ function makeStamp(draw, keyOf, low, moves) {
     const facing = dir < 0 ? -1 : 1;
     // one that turns is drawn facing one way or the other, never mid-turn
     const across = motion && motion.turns ? facing : dir;
-    const {around, own} = creatureMotion(motion, x, y, facing);
-    // each motion has a group of its own: the stamp itself is placed by a
-    // transform, which a turn or a lean about its foot would otherwise move
-    const groups = [around, own].filter(Boolean);
-    groups.forEach(group => c.open(group));
-    c.save();
-    c.translate(x, y);
-    c.scale(scale * across * long, scale / long);
-    c.use(key);
-    c.restore();
-    groups.forEach(() => c.close());
+    const stamp = groups => {
+      // each motion has a group of its own: the stamp itself is placed by a
+      // transform, which a turn or a lean about its foot would otherwise move
+      groups.forEach(group => c.open(group));
+      c.save();
+      c.translate(x, y);
+      c.scale(scale * across * long, scale / long);
+      c.use(key);
+      c.restore();
+      groups.forEach(() => c.close());
+    };
+    if (moves) {
+      const {around, own} = creatureMotion(motion, x, y, facing);
+      stamp([around, own].filter(Boolean));
+      return;
+    }
+    // still: where it was a moment before, fading, and then where it is
+    for (const {ago, opacity} of TRAIL) {
+      const then = creatureTrail(said, x, y, ago);
+      if (then !== null) {
+        stamp([` opacity="${opacity}"${then}`]);
+      }
+    }
+    stamp([creaturePose(said, x, y)].filter(Boolean));
   };
 }
 
@@ -109,6 +131,36 @@ function makeMark(context) {
     }
     for (let left = opened.pop() || 0; left > 0; left--) {
       context.close();
+    }
+  };
+}
+
+/**
+ * Stands in for the painter's `mark` in a still picture: the scenery painted
+ * between a description and the null that ends it stays where it is, and
+ * fading copies of it follow, where it was a moment before.
+ * @param {!SvgContext} context
+ * @return {function(?Object)}
+ */
+function makeStillMark(context) {
+  const opened = [];
+  return motion => {
+    if (motion) {
+      const id = context.doc.nextId('m');
+      context.open(` id="${id}"`);
+      opened.push({id, motion});
+      return;
+    }
+    const last = opened.pop();
+    if (last === undefined) {
+      return;
+    }
+    context.close();
+    for (const {ago, opacity} of TRAIL) {
+      const then = sceneryTrail(last.motion, ago);
+      if (then !== null) {
+        context.copy(last.id, ` opacity="${opacity}"${then}`);
+      }
     }
   };
 }
@@ -185,8 +237,8 @@ function paintPicture(session, options, detail) {
     ),
     // a molt's shell is the web page's alone: a picture is not painted again
     molts: [],
-    // a still picture's scenery is left where it was, unmoving
-    mark: isStill ? undefined : makeMark(context),
+    // a still picture's scenery stays where it is, with fading copies
+    mark: isStill ? makeStillMark(context) : makeMark(context),
   };
   paintPool(context, view, time, sim.rates(state));
   // it fills whatever frame it is put in, and keeps the pool's floor in it
