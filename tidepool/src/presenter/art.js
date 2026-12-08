@@ -2413,6 +2413,51 @@ const DECO = {
 };
 
 /**
+ * What lies on the sand whatever the pool holds: its ripples, each from
+ * (x, y) to (x + w, y), bowed up; its pebbles, each an ellipse reaching q
+ * to either side and 0.68 q up and down; and its scallop shells, each a fan of radius q turned by
+ * `turn` radians about its hinge.
+ * @param {number} W
+ * @param {number} H
+ * @return {{ripples: !Array<{x: number, y: number, w: number}>,
+ *     pebbles: !Array<{x: number, y: number, q: number, fill: string}>,
+ *     scallops: !Array<{x: number, y: number, q: number, turn: number,
+ *     fill: string}>}}
+ */
+function sandMarks(W, H) {
+  const u = unitOf(W, H);
+  const fy = H * FLOOR;
+  const ripples = [];
+  for (let i = 0; i < 9; i++) {
+    ripples.push({
+      x: rnd(i * 4.1) * W,
+      y: fy + (0.2 + rnd(i * 7.7) * 0.75) * (H - fy),
+      w: (22 + rnd(i) * 30) * u,
+    });
+  }
+  const pebbles = [];
+  for (let i = 0; i < 16; i++) {
+    pebbles.push({
+      x: rnd(i * 5.3 + 1) * W,
+      y: fy + (0.15 + rnd(i * 3.9) * 0.8) * (H - fy),
+      q: (3 + rnd(i * 2.1) * 5) * u,
+      fill: ['#8d9aa0', '#b7a58a', '#6f7f87', '#d2c3a4'][i % 4],
+    });
+  }
+  const scallops = [];
+  for (let i = 0; i < 3; i++) {
+    scallops.push({
+      x: W * (0.3 + i * 0.27 + rnd(i * 9.1) * 0.06),
+      y: fy + (0.5 + rnd(i * 2.7) * 0.4) * (H - fy),
+      q: 7 * u,
+      turn: (rnd(i * 6.3) - 0.5) * 1.2,
+      fill: ['#ffd0d8', '#fff0d6', '#d9c9f2'][i],
+    });
+  }
+  return {ripples, pebbles, scallops};
+}
+
+/**
  * @param {number} W A picture's width.
  * @param {number} H Its height.
  * @return {number} The unit its details are sized by: 1 for a picture some
@@ -2556,33 +2601,19 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
   c.strokeStyle = 'rgba(150,118,62,0.28)';
   c.lineWidth = 1.6 * u;
   c.lineCap = 'round';
-  for (let i = 0; i < 9; i++) {
-    const x = rnd(i * 4.1) * W;
-    const y = fy + (0.2 + rnd(i * 7.7) * 0.75) * (H - fy);
-    const w = (22 + rnd(i) * 30) * u;
+  const marks = sandMarks(W, H);
+  for (const {x, y, w} of marks.ripples) {
     c.beginPath();
     c.moveTo(x, y);
     c.quadraticCurveTo(x + w / 2, y - 5 * u, x + w, y);
     c.stroke();
   }
   c.restore();
-  for (let i = 0; i < 16; i++) {
-    const x = rnd(i * 5.3 + 1) * W;
-    const y = fy + (0.15 + rnd(i * 3.9) * 0.8) * (H - fy);
-    const q = (3 + rnd(i * 2.1) * 5) * u;
+  for (const {x, y, q, fill} of marks.pebbles) {
     if (!plain) {
       blob(c, x, y + q * 0.35, q * 1.1, q * 0.35, 'rgba(60,45,15,0.18)');
     }
-    blob(
-      c,
-      x,
-      y,
-      q,
-      q * 0.68,
-      ['#8d9aa0', '#b7a58a', '#6f7f87', '#d2c3a4'][i % 4],
-      'rgba(40,50,56,0.5)',
-      1,
-    );
+    blob(c, x, y, q, q * 0.68, fill, 'rgba(40,50,56,0.5)', 1);
     if (!plain) {
       blob(
         c,
@@ -2624,19 +2655,15 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
       c.stroke();
     }
   }
-  for (let i = 0; i < 3; i++) {
-    // scallop shells
-    const x = W * (0.3 + i * 0.27 + rnd(i * 9.1) * 0.06);
-    const y = fy + (0.5 + rnd(i * 2.7) * 0.4) * (H - fy);
-    const q = 7 * u;
+  for (const {x, y, q, turn, fill} of marks.scallops) {
     c.save();
     c.translate(x, y);
-    c.rotate((rnd(i * 6.3) - 0.5) * 1.2);
+    c.rotate(turn);
     c.beginPath();
     c.moveTo(0, 0);
     c.arc(0, 0, q, Math.PI * 1.12, Math.PI * 1.88);
     c.closePath();
-    paint(c, ['#ffd0d8', '#fff0d6', '#d9c9f2'][i], '#a8808a', 1);
+    paint(c, fill, '#a8808a', 1);
     c.strokeStyle = 'rgba(168,128,138,0.6)';
     c.lineWidth = 0.8;
     for (let k = -2; k <= 2; k++) {
@@ -3001,4 +3028,16 @@ const icon88 = (c, id) => {
   put(c, id, a[0], a[1], a[2], 1, 0.5, ICON, 1, false);
 };
 
-export {ICON, rnd, put, blob, buildScene, icon88, unitOf, ROCKS, FLOOR, DRAW};
+export {
+  ICON,
+  rnd,
+  put,
+  blob,
+  buildScene,
+  icon88,
+  unitOf,
+  sandMarks,
+  ROCKS,
+  FLOOR,
+  DRAW,
+};

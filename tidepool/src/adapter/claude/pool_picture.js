@@ -131,8 +131,12 @@ function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
         lift.kinds.set(key, {
           key,
           box: boxOf(key, draw, id, isContent ? 1 : low),
+          largest: 0,
         });
       }
+      // the atlas keeps each kind in proportion to the largest it is drawn
+      const kind = lift.kinds.get(key);
+      kind.largest = Math.max(kind.largest, Math.abs(scale));
       lift.creatures.push(
         creatureOf(
           {x, y, scale, dir, said},
@@ -338,7 +342,7 @@ function paintDen(context, den) {
     for (const cell of den.cells) {
       context.save();
       context.translate(cell.footX + offset, cell.footY);
-      context.scale(den.scale, den.scale);
+      context.scale(cell.scale, cell.scale);
       context.use(cell.key);
       context.restore();
     }
@@ -500,7 +504,10 @@ function paintPicture(session, options, detail) {
     paintDen(context, den);
     paintStageDots(
       context,
-      stageDots(den, lift.creatures, lightOf(state.tideT)),
+      stageDots(den, lift.creatures, lightOf(state.tideT), {
+        time,
+        isReef: habitat === 'reef',
+      }),
     );
   } else if (lift) {
     paintDots(context, lift.swimmer);

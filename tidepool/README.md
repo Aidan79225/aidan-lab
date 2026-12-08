@@ -222,10 +222,14 @@ takes in a bubble left to fade.
   where no shader plays the fish is missing and the corner shows. On the
   stage, the shader lights each creature as the pool's light falls where it is
   (but the night's glowing specks and the moon's path on the water stay under
-  them); the drawings are kept smaller in the den, so a creature drawn larger
-  is a little soft within, though the shader sharpens its edges back; the sand
-  over the den is plain, its colour read from the sand at either side (what
-  lies on the sand there does not carry over); a window narrower than 1.2 to 1
+  them); each kind's drawing is kept in the den in proportion to the largest
+  it is drawn, as large as the den has room for (in a full pool, about half
+  of it, and less for the reef's tallest), so a creature is a little soft
+  within, though the shader sharpens its edges back;
+  the sand over the den takes its colour from the sand at either side, and the
+  shader draws on it the ripples, pebbles, shells and light lines the painter
+  puts there (an egg, a snail's trail, a want's bubble, or a plant's foot that
+  reaches the den is hidden under it); a window narrower than 1.2 to 1
   crops the den, and then (as wherever no shader plays) the pool is empty,
   with the den at its foot. Once the app stops a shader (it flashed or ran too
   slowly), it plays none again until Claude restarts. The trial lasts until

@@ -37,6 +37,7 @@ import {
 import * as STAGE from '../src/adapter/claude/stage.js';
 import {extentOf} from '../src/adapter/claude/extent.js';
 import {SHOWN} from '../src/presenter/pool_painter.js';
+import {sandMarks, unitOf} from '../src/presenter/art.js';
 import {readFileSync} from 'fs';
 import {
   HOURLY,
@@ -788,8 +789,19 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(STAGE.ALWAYS_SHOWN.right <= STAGE.PICTURE.width);
     assert.ok(den.left >= STAGE.ALWAYS_SHOWN.left, hab + ' left');
     assert.ok(den.right <= STAGE.ALWAYS_SHOWN.right, hab + ' right');
-    // the light the pool lies in, read back
+    // the light the pool lies in, and what its sand shows, read back
     assert.deepStrictEqual(stage.light, {dusk: 0, night: 0});
+    assert.strictEqual(stage.sand.isReef, hab === 'reef');
+    STAGE.GLINT_RATES.forEach((rate, i) => {
+      const turned = (i === 0 ? 1 : -1) * rate * at;
+      const wrapped = turned - 2 * Math.PI * Math.floor(turned / (2 * Math.PI));
+      assert.ok(Math.abs(stage.sand.glints[i] - wrapped) < 1e-5, 'glint');
+    });
+    // each kind kept large enough that none is drawn much larger than kept
+    for (const creature of stage.creatures) {
+      const grown = creature.scale / den.cells[creature.kind].scale;
+      assert.ok(grown < 3.5, `${hab}: drawn ${grown} times as large`);
+    }
     assert.ok(den.right - den.left <= STAGE.DEN_WIDEST);
     // its parts, left to right: atlas on black, foreground, dots, atlas on
     // white, none over another; each cell within its atlas, none over another
@@ -870,6 +882,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       new Array(65).fill({
         key: 'k',
         box: {left: -1, top: -1, right: 1, bottom: 1},
+        largest: 1,
       }),
       1,
     ),
@@ -1007,6 +1020,117 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(shader.includes('const SAND_LAST = HEIGHT - 3;'));
   assert.ok(shader.includes('for (const down of [-3, 0, 3])'));
   assert.ok(STAGE.DEN_TOP + 2 - 3 > STAGE.PICTURE.height * floor + 4);
+
+  // what lies on the sand under the den is drawn by the shader as the
+  // painter draws it: the same marks, in the same places, colours and sizes
+  const rowsOf = name =>
+    new RegExp(`const ${name} = table\\(\\[([^;]*)\\]\\);`)
+      .exec(shader)[1]
+      .match(/\[[^\]]*\]/g)
+      .map(row => JSON.parse(row));
+  const near = (a, b, by) => Math.abs(a - b) < by;
+  const marks = sandMarks(STAGE.PICTURE.width, STAGE.PICTURE.height);
+  const u = unitOf(STAGE.PICTURE.width, STAGE.PICTURE.height);
+  const hex = color => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+  const ripples = rowsOf('RIPPLES');
+  assert.strictEqual(ripples.length, marks.ripples.length);
+  marks.ripples.forEach(({x, y, w}, i) => {
+    const [rx, ry, rw] = ripples[i];
+    assert.ok(near(rx, x, 1e-3) && near(ry, y, 1e-3) && near(rw, w, 1e-3));
+  });
+  const pebbles = rowsOf('PEBBLES');
+  const pebbleColors = rowsOf('PEBBLE_COLORS');
+  assert.strictEqual(pebbles.length, marks.pebbles.length);
+  marks.pebbles.forEach(({x, y, q, fill}, i) => {
+    const [px, py, pq, color] = pebbles[i];
+    assert.ok(near(px, x, 1e-3) && near(py, y, 1e-3) && near(pq, q, 1e-3));
+    assert.deepStrictEqual(pebbleColors[color], hex(fill));
+  });
+  const scallops = rowsOf('SCALLOPS');
+  const scallopColors = rowsOf('SCALLOP_COLORS');
+  assert.strictEqual(scallops.length, marks.scallops.length);
+  marks.scallops.forEach(({x, y, q, turn, fill}, i) => {
+    const [sx, sy, sTurn, color] = scallops[i];
+    assert.ok(near(sx, x, 1e-3) && near(sy, y, 1e-3));
+    assert.ok(near(sTurn, turn, 1e-5));
+    assert.strictEqual(constant('SCALLOP_SIZE'), q);
+    assert.deepStrictEqual(scallopColors[color], hex(fill));
+  });
+  const fy = STAGE.PICTURE.height * floor;
+  const marked = {
+    DEEP_R: 8,
+    DEEP_G: 40,
+    DEEP_B: 60,
+    DEEP_FROM: STAGE.PICTURE.height * 0.72,
+    DEEP_MOST: 0.28,
+    REEF_FROM: STAGE.PICTURE.height * 0.82,
+    REEF_TOP: 0.3,
+    REEF_FOOT: 0.16,
+    REEF_FOOT_G: 240,
+    REEF_FOOT_B: 225,
+    RIPPLE_BOW: 2 * 5 * u,
+    RIPPLE_HALF: (1.6 * u) / 2,
+    RIPPLE_R: 150,
+    RIPPLE_G: 118,
+    RIPPLE_B: 62,
+    RIPPLE_ALPHA: 0.28,
+    PEBBLE_FLAT: 0.68,
+    PEBBLE_EDGE_HALF: (1 + 0.3) / 2,
+    PEBBLE_EDGE_R: 40,
+    PEBBLE_EDGE_G: 50,
+    PEBBLE_EDGE_B: 56,
+    PEBBLE_EDGE_ALPHA: 0.5,
+    SCALLOP_HALF_ANGLE: Math.PI * 0.38,
+    SCALLOP_EDGE_HALF: (1 + 0.3) / 2,
+    SCALLOP_EDGE_R: 168,
+    SCALLOP_EDGE_G: 128,
+    SCALLOP_EDGE_B: 138,
+    RIB_HALF: 0.8 / 2,
+    RIB_ALPHA: 0.6,
+    RIB_TURN: 0.28,
+    GLINT_LINES: 6,
+    GLINT_TOP: fy + 6,
+    GLINT_APART: (STAGE.PICTURE.height - fy) / 6,
+    GLINT_FROM: -10,
+    GLINT_STEP: 14,
+    GLINT_ACROSS_0: 0.021,
+    GLINT_ACROSS_1: 0.047,
+    GLINT_HEIGHT_0: 7 * u,
+    GLINT_HEIGHT_1: 4 * u,
+    GLINT_SHIFT_0: 1.9,
+    GLINT_HALF: (2.4 * u) / 2,
+    GLINT_B: 215,
+    GLINT_ALPHA: 0.11,
+  };
+  for (const [name, value] of Object.entries(marked)) {
+    assert.ok(Math.abs(constant(name) - value) < 1e-9, name);
+  }
+  for (const part of [
+    'g = c.createLinearGradient(0, H * 0.72, 0, H);',
+    "g.addColorStop(1, 'rgba(8,40,60,0.28)');",
+    "g.addColorStop(0.82, 'rgba(255,255,255,0.3)');",
+    "g.addColorStop(1, 'rgba(255,240,225,0.16)');",
+    "c.strokeStyle = 'rgba(150,118,62,0.28)';",
+    'c.quadraticCurveTo(x + w / 2, y - 5 * u, x + w, y);',
+    "'rgba(40,50,56,0.5)',",
+    'c.arc(0, 0, q, Math.PI * 1.12, Math.PI * 1.88);',
+    "paint(c, fill, '#a8808a', 1);",
+    "c.strokeStyle = 'rgba(168,128,138,0.6)';",
+    'c.lineTo(Math.sin(k * 0.28) * q, -Math.cos(k * 0.28) * q);',
+    'c.lineWidth = (lw || 1.4) + 0.3;',
+  ]) {
+    assert.ok(art.includes(part), 'art.js draws the sand so: ' + part);
+  }
+  for (const part of [
+    'c.lineWidth = 2.4 * u;',
+    "c.strokeStyle = 'rgba(255,255,215,0.11)';",
+    'for (let k = 0; k < 6; k++) {',
+    'for (let x = -10; x <= W + 20; x += 14) {',
+    `Math.sin(x * 0.021 + tm * ${STAGE.GLINT_RATES[0]} + k * 1.9) * 7 * u +`,
+    `Math.sin(x * 0.047 - tm * ${STAGE.GLINT_RATES[1]} + k) * 4 * u;`,
+  ]) {
+    assert.ok(painter.includes(part), 'the painter lays light so: ' + part);
+  }
 
   // dusk and night are said in the dots, and an egg stays in the pool, where
   // its cracks are painted over it

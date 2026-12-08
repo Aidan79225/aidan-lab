@@ -11,8 +11,9 @@
  *   drawn small on black and on white, which tells where it stands in front
  *   of the water;
  * - a grid of dots whose colours say where each creature stood when the
- *   picture was painted, which drawing it is, and how it moves, and how far
- *   into dusk and night the pool is.
+ *   picture was painted, which drawing it is, and how it moves; how far
+ *   into dusk and night the pool is; and what the sand under the den shows:
+ *   where the light's lines on it stood, and whether it is the reef's.
  *
  * The den is painted over the pool's light, so that its drawings keep their
  * own colours. The shader (stage_shader.ts) reads them back and draws every
@@ -40,7 +41,7 @@ export const DOT = 3;
 export const ROWS = 26;
 
 /** Where the grid of dots starts, across: the den is laid out about it. */
-export const DOTS_X = 400;
+export const DOTS_X = 375;
 
 /** How much smaller the foreground is drawn in the den. */
 export const FRONT_SCALE = 0.075;
@@ -64,15 +65,20 @@ export const ATLAS_HEIGHT = PICTURE.height - DEN_TOP - 2 * GAP;
 export const ATLAS_PAD = 2;
 
 /**
- * How much smaller the drawings may be kept in the atlas, largest first: the
- * largest at which the den stays within `DEN_WIDEST` is taken.
+ * How large each drawing is kept in the atlas, as a share of the largest it
+ * is drawn in the pool, largest first: the largest at which the den stays
+ * within `DEN_WIDEST` is taken, so that each kind is drawn larger than it is
+ * kept by the same, the least it can be (but for one too tall for the atlas
+ * at that share, kept smaller).
  */
-export const ATLAS_SCALES = [
-  1, 0.9, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4,
-];
+export const ATLAS_SHARES = Array.from({length: 77}, (_, i) => 2 * 0.97 ** i);
+
+/** The largest a drawing is kept in the atlas, against its own size: the
+ * screen shows no more of it. */
+export const MOST_ATLAS_SCALE = 4;
 
 /** The widest the den may be. */
-export const DEN_WIDEST = 560;
+export const DEN_WIDEST = 600;
 
 /**
  * The narrowest window, width to height, the den is laid out for: the
@@ -88,6 +94,13 @@ export const ALWAYS_SHOWN = {
   right: PICTURE.width / 2 + (PICTURE.height / 2) * NARROWEST_WINDOW,
 };
 
+/**
+ * How fast the light's lines on the sand move (pool_painter.js): each is two
+ * waves, the first going one way and the second the other, so many radians
+ * a second.
+ */
+export const GLINT_RATES = [0.9, 1.3];
+
 /** The most creatures the stage carries, and the most kinds of drawing. */
 export const MOST_CREATURES = 240;
 export const MOST_KINDS = 64;
@@ -97,8 +110,8 @@ export const MOST_KINDS = 64;
 export const KNOWN = [37, 200, 113];
 
 /** How many dots the header takes, each kind, and each creature. */
-export const HEADER_DOTS = 9;
-export const KIND_DOTS = 4;
+export const HEADER_DOTS = 11;
+export const KIND_DOTS = 5;
 export const CREATURE_DOTS = 7;
 
 /** The whole numbers a dot can say: 24 bits. */
@@ -110,7 +123,7 @@ const HALF_WHOLE = 4095;
 /** Header numbers are kept to a sixteenth of a unit. */
 export const FINE = 16;
 
-/** The atlas's scale is kept to a millionth. */
+/** Each kind's scale in the atlas is kept to a millionth. */
 export const SCALE_FINE = 1e6;
 
 /**
@@ -433,15 +446,23 @@ export function motionAt(creature, t) {
 }
 
 /**
- * One kind of drawing in the atlas: its foot in the copy on black, and how
- * far the drawing reaches from it there, in the picture's units.
+ * One kind of drawing in the atlas: its foot in the copy on black, how
+ * far the drawing reaches from it there, in the picture's units, and how
+ * much larger than its own size it is kept there.
  * @typedef {{key: string, footX: number, footY: number, left: number,
- *     top: number, right: number, bottom: number}} Cell
+ *     top: number, right: number, bottom: number, scale: number}} Cell
+ */
+
+/**
+ * One kind of drawing: how far it reaches from its foot at its own size,
+ * and the largest it is drawn in the pool.
+ * @typedef {{key: string, box: {left: number, top: number, right: number,
+ *     bottom: number}, largest: number}} Kind
  */
 
 /**
  * The den, laid out.
- * @typedef {{scale: number, cells: !Array<!Cell>, left: number,
+ * @typedef {{share: number, cells: !Array<!Cell>, left: number,
  *     right: number, atlasLeft: number, atlasWidth: number,
  *     whiteOffset: number, dotCount: number}} Den
  */
@@ -482,26 +503,36 @@ function reaching(box) {
 }
 
 /**
- * Packs drawings into columns as tall as the atlas, tallest first.
- * @param {!Array<{key: string, box: {left: number, top: number,
- *     right: number, bottom: number}}>} kinds
- * @param {number} scale How much smaller they are kept.
- * @return {?{cells: !Array<!Cell>, width: number}} Each kind's cell, with its
- *     foot measured from the atlas's top left, in kind order; null where one
- *     is too tall for the atlas.
+ * @param {!Kind} kind
+ * @param {number} share One of `ATLAS_SHARES`.
+ * @return {number} How much larger than its own size the kind is kept in
+ *     the atlas: the share of the largest it is drawn, but no taller than
+ *     the atlas holds.
  */
-function pack(kinds, scale) {
+function scaleOf(kind, share) {
+  const {top, bottom} = reaching(kind.box);
+  const tallest = (ATLAS_HEIGHT - 2 * ATLAS_PAD) / Math.max(bottom - top, 1);
+  return Math.min(kind.largest * share, tallest, MOST_ATLAS_SCALE);
+}
+
+/**
+ * Packs drawings into columns as tall as the atlas, tallest first.
+ * @param {!Array<!Kind>} kinds
+ * @param {number} share One of `ATLAS_SHARES`.
+ * @return {{cells: !Array<!Cell>, width: number}} Each kind's cell, with its
+ *     foot measured from the atlas's top left, in kind order.
+ */
+function pack(kinds, share) {
   const sized = kinds.map((kind, index) => {
+    const scale = scaleOf(kind, share);
     const {left, top, right, bottom} = reaching(kind.box);
     return {
       index,
+      scale,
       width: Math.ceil((right - left) * scale) + 2 * ATLAS_PAD,
       height: Math.ceil((bottom - top) * scale) + 2 * ATLAS_PAD,
     };
   });
-  if (sized.some(cell => cell.height > ATLAS_HEIGHT)) {
-    return null;
-  }
   const order = [...sized].sort(
     (a, b) => b.height - a.height || a.index - b.index,
   );
@@ -517,6 +548,7 @@ function pack(kinds, scale) {
     }
     const {key} = kinds[cell.index];
     const box = reaching(kinds[cell.index].box);
+    const {scale} = cell;
     cells[cell.index] = {
       key,
       footX: columnX + ATLAS_PAD - box.left * scale,
@@ -525,6 +557,7 @@ function pack(kinds, scale) {
       top: box.top * scale,
       right: box.right * scale,
       bottom: box.bottom * scale,
+      scale,
     };
     columnWidth = Math.max(columnWidth, cell.width);
     y += cell.height;
@@ -536,9 +569,7 @@ function pack(kinds, scale) {
  * Lays the den out: from the left, the atlas on black, the foreground's two
  * copies, the dots, and the atlas on white, all within what the narrowest
  * window shows of the picture.
- * @param {!Array<{key: string, box: {left: number, top: number,
- *     right: number, bottom: number}}>} kinds Each kind of drawing, and how
- *     far it reaches from its foot at its own size.
+ * @param {!Array<!Kind>} kinds Each kind of drawing.
  * @param {number} creatures How many creatures there are.
  * @return {?Den} Null where it cannot be laid out within `DEN_WIDEST`.
  */
@@ -548,11 +579,8 @@ export function layDen(kinds, creatures) {
   }
   const dotCount = dotCountOf(kinds.length, creatures);
   const whiteLeft = DOTS_X + Math.ceil(dotCount / ROWS) * DOT + GAP;
-  for (const scale of ATLAS_SCALES) {
-    const packed = pack(kinds, scale);
-    if (packed === null) {
-      continue;
-    }
+  for (const share of ATLAS_SHARES) {
+    const packed = pack(kinds, share);
     const atlasWidth = Math.max(packed.width, 1);
     const atlasLeft = FRONT.onBlack.x - GAP - atlasWidth;
     const left = atlasLeft - GAP;
@@ -566,7 +594,7 @@ export function layDen(kinds, creatures) {
     }
     const top = DEN_TOP + GAP;
     return {
-      scale,
+      share,
       cells: packed.cells.map(cell => ({
         ...cell,
         footX: atlasLeft + cell.footX,
@@ -588,9 +616,12 @@ export function layDen(kinds, creatures) {
  * @param {!Array<!Creature>} creatures
  * @param {{dusk: number, night: number}} light How far into dusk and into
  *     night the pool is, 0 to 1 each (pool_painter.js's `lightOf`).
+ * @param {{time: number, isReef: boolean}} sand What the sand under the den
+ *     shows: the seconds the picture was painted at, where the light's lines
+ *     on it stood then, and whether it is the reef's, whiter.
  * @return {!Array<number>} Every dot's whole number, first to last.
  */
-export function stageDots(den, creatures, light) {
+export function stageDots(den, creatures, light, sand) {
   const fine = value => Math.round(value * FINE);
   const dots = [
     KNOWN_WHOLE,
@@ -599,9 +630,11 @@ export function stageDots(den, creatures, light) {
     fine(den.left),
     fine(den.right),
     fine(den.whiteOffset),
-    Math.round(den.scale * SCALE_FINE),
     wholeOf(light.dusk, [0, 1], WHOLE),
     wholeOf(light.night, [0, 1], WHOLE),
+    wholeOf(wrapped(sand.time * GLINT_RATES[0]), RANGES.angle, WHOLE),
+    wholeOf(wrapped(-sand.time * GLINT_RATES[1]), RANGES.angle, WHOLE),
+    sand.isReef ? 1 : 0,
   ];
   for (const cell of den.cells) {
     dots.push(
@@ -609,6 +642,7 @@ export function stageDots(den, creatures, light) {
       fine(cell.footY),
       pair(fine(-cell.left), fine(cell.right)),
       pair(fine(-cell.top), fine(cell.bottom)),
+      Math.round(cell.scale * SCALE_FINE),
     );
   }
   for (const creature of creatures) {
@@ -622,8 +656,9 @@ export function stageDots(den, creatures, light) {
  * Reads the dots back as the shader does.
  * @param {!Array<number>} dots Every dot's whole number.
  * @return {?{den: {left: number, right: number, whiteOffset: number,
- *     scale: number, cells: !Array<!Cell>},
- *     light: {dusk: number, night: number}, creatures: !Array<!Creature>}}
+ *     cells: !Array<!Cell>}, light: {dusk: number, night: number},
+ *     sand: {glints: !Array<number>, isReef: boolean},
+ *     creatures: !Array<!Creature>}}
  *     What they say; null where the first or last is not `KNOWN`.
  */
 export function readStage(dots) {
@@ -648,6 +683,7 @@ export function readStage(dots) {
       top: -top / FINE,
       right: right / FINE,
       bottom: bottom / FINE,
+      scale: dots[at + 4] / SCALE_FINE,
     });
   }
   const creatures = [];
@@ -660,10 +696,13 @@ export function readStage(dots) {
       left: dots[3] / FINE,
       right: dots[4] / FINE,
       whiteOffset: dots[5] / FINE,
-      scale: dots[6] / SCALE_FINE,
       cells,
     },
-    light: {dusk: dots[7] / WHOLE, night: dots[8] / WHOLE},
+    light: {dusk: dots[6] / WHOLE, night: dots[7] / WHOLE},
+    sand: {
+      glints: [dots[8], dots[9]].map(dot => valueOf(dot, RANGES.angle, WHOLE)),
+      isReef: dots[10] === 1,
+    },
     creatures,
   };
 }

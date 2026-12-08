@@ -38,12 +38,15 @@ import {
   mix,
   mod,
   picture,
+  range,
   scene,
   shader,
   shapes,
   sin,
   size,
   smoothstep,
+  sqrt,
+  table,
   time,
   vec2,
   vec3,
@@ -61,11 +64,11 @@ const DEN_TOP = 416;
 const GAP = 2;
 const DOT = 3;
 const ROWS = 26;
-const DOTS_X = 400;
+const DOTS_X = 375;
 
 /** The foreground's two small copies: their left edge, their tops, and how
  * much smaller they are. */
-const FRONT_X = 338;
+const FRONT_X = 313;
 const FRONT_BLACK_Y = 418;
 const FRONT_WHITE_Y = 457.5;
 const FRONT_SCALE = 0.075;
@@ -76,16 +79,16 @@ const KNOWN_G = 200;
 const KNOWN_B = 113;
 
 /** How many dots the header takes, each kind, and each creature. */
-const HEADER_DOTS = 9;
-const KIND_DOTS = 4;
+const HEADER_DOTS = 11;
+const KIND_DOTS = 5;
 const CREATURE_DOTS = 7;
 
 /** The most creatures, and the most kinds of drawing. */
 const MOST_CREATURES = 240;
 const MOST_KINDS = 64;
 
-/** The header's numbers are kept to a sixteenth, the atlas's scale to a
- * millionth. */
+/** The header's numbers are kept to a sixteenth, each kind's scale in the
+ * atlas to a millionth. */
 const FINE = 16;
 const SCALE_FINE = 1e6;
 
@@ -199,6 +202,120 @@ const EDGE_BLUR = 2;
 const EDGE_FROM = 0.5;
 const EDGE_TO = 0.8;
 
+/** The sand darkens as it goes down (art.js), toward this colour: none
+ * from the first height, the most at the picture's foot. */
+const DEEP_R = 8;
+const DEEP_G = 40;
+const DEEP_B = 60;
+const DEEP_FROM = 360;
+const DEEP_MOST = 0.28;
+
+/** The reef's sand is whitened over that, from the first height, so much,
+ * to the foot, so much and a little warmer. */
+const REEF_FROM = 410;
+const REEF_TOP = 0.3;
+const REEF_FOOT = 0.16;
+const REEF_FOOT_G = 240;
+const REEF_FOOT_B = 225;
+
+/**
+ * What lies on the sand (art.js's `sandMarks`, in this picture): its
+ * ripples, each from x, y to x + w, y, bowed up so far, drawn so thick, in
+ * a colour so strong; its pebbles, each x, y, how far to either side and which of
+ * their colours, as wide as high so much, edged so thick in a colour so
+ * strong; its scallop shells, each x, y, how far turned and which colour,
+ * a fan this wide, its edge so thick, its ribs so thick in a colour so
+ * strong, and how far apart they turn.
+ */
+const RIPPLES = table([
+  [655.449, 481.448, 58.224],
+  [213.15, 441.542, 31.426],
+  [476.397, 487.054, 57.504],
+  [178.897, 426.465, 51.114],
+  [114.21, 435.099, 56.694],
+  [471.527, 469.241, 48.589],
+  [543.347, 452.058, 64.323],
+  [374.396, 422.071, 61.92],
+  [698.94, 443.034, 58.337],
+]);
+const RIPPLE_BOW = 12.5;
+const RIPPLE_HALF = 1;
+const RIPPLE_R = 150;
+const RIPPLE_G = 118;
+const RIPPLE_B = 62;
+const RIPPLE_ALPHA = 0.28;
+const PEBBLES = table([
+  [83.746, 480.545, 8.871, 0],
+  [396.829, 486.434, 8.839, 1],
+  [270.32, 448.755, 7.938, 2],
+  [752.972, 455.602, 6.85, 3],
+  [716.149, 451.693, 6.301, 0],
+  [529.619, 493.132, 4.669, 1],
+  [698.94, 460.374, 6.054, 2],
+  [0.522, 452.054, 4.448, 3],
+  [620.011, 418.889, 4.367, 0],
+  [33.482, 477.855, 5.133, 1],
+  [770.074, 485.831, 4.418, 2],
+  [47.594, 451.108, 4.289, 3],
+  [409.521, 421.521, 9.141, 0],
+  [247.391, 478.652, 6.645, 1],
+  [130.499, 478.874, 6.382, 2],
+  [548.082, 486.995, 5.274, 3],
+]);
+const PEBBLE_COLORS = table([
+  [141, 154, 160],
+  [183, 165, 138],
+  [111, 127, 135],
+  [210, 195, 164],
+]);
+const PEBBLE_FLAT = 0.68;
+const PEBBLE_EDGE_HALF = 0.65;
+const PEBBLE_EDGE_R = 40;
+const PEBBLE_EDGE_G = 50;
+const PEBBLE_EDGE_B = 56;
+const PEBBLE_EDGE_ALPHA = 0.5;
+const SCALLOPS = table([
+  [279.327, 482.772, 0.38317, 0],
+  [480.622, 472.665, -0.00476, 1],
+  [704.622, 484.024, -0.15765, 2],
+]);
+const SCALLOP_COLORS = table([
+  [255, 208, 216],
+  [255, 240, 214],
+  [217, 201, 242],
+]);
+const SCALLOP_SIZE = 8.75;
+const SCALLOP_HALF_ANGLE = 1.1938052083641213;
+const SCALLOP_EDGE_HALF = 0.65;
+const SCALLOP_EDGE_R = 168;
+const SCALLOP_EDGE_G = 128;
+const SCALLOP_EDGE_B = 138;
+const RIB_HALF = 0.4;
+const RIB_ALPHA = 0.6;
+const RIB_TURN = 0.28;
+
+/**
+ * The light's lines on the sand (pool_painter.js), laid over it lighter:
+ * how many, the first's height and how far apart they lie down, the
+ * points each runs through, from the first across and how far apart, its
+ * two waves, each how fast across and how high, and the second shifted a
+ * radian a line, the first so much; how thick, and their colour and
+ * strength.
+ */
+const GLINT_LINES = 6;
+const GLINT_TOP = 406;
+const GLINT_APART = 16.666666666666668;
+const GLINT_FROM = -10;
+const GLINT_STEP = 14;
+const GLINT_ACROSS_0 = 0.021;
+const GLINT_ACROSS_1 = 0.047;
+const GLINT_HEIGHT_0 = 8.75;
+const GLINT_HEIGHT_1 = 5;
+const GLINT_SHIFT_0 = 1.9;
+const GLINT_HALF = 1.5;
+const GLINT_B = 215;
+const GLINT_ALPHA = 0.11;
+
 /** How many windows the creatures may cover between them, at most: the
  * fullest pool, the reef, covers a little more than one. */
 const COVER = 2;
@@ -307,10 +424,11 @@ const kindCount = (): number => wholeAt(2);
  * creature: where it stood when painted, how large, and which drawing (the
  * first texel); its first motion, and its flags (the second); its second
  * motion (the third). The last column is the header: how many creatures,
- * 1 if the dots read right, the atlas's scale, and how far the atlas on
- * white is from the one on black (the first texel); the den's two edges and
- * the seconds a frame takes, smoothed (the second); how far into dusk and
- * into night the pool is (the third).
+ * 1 if the dots read right, and how far the atlas on white is from the one
+ * on black (the first texel); the den's two edges, the seconds a frame
+ * takes, smoothed, and 1 for the reef (the second); how far into dusk and
+ * into night the pool is, and where the light's lines on the sand stood
+ * (the third).
  */
 const told: Buffer = buffer(
   {size: [MOST_CREATURES + 1, 4], float: 32, filter: 'nearest'},
@@ -336,12 +454,7 @@ const told: Buffer = buffer(
           isShown
             ? 1
             : 0;
-        return vec4(
-          creatures,
-          isRead,
-          wholeAt(6) / SCALE_FINE,
-          wholeAt(5) / FINE,
-        );
+        return vec4(creatures, isRead, 0, wholeAt(5) / FINE);
       }
       if (row < 1.5) {
         const last = told.at(vec2(MOST_CREATURES, 1));
@@ -350,10 +463,15 @@ const told: Buffer = buffer(
           wholeAt(3) / FINE,
           wholeAt(4) / FINE,
           first ? took : mix(last.z, took, 0.05),
-          0,
+          wholeAt(10),
         );
       }
-      return vec4(wholeAt(7) / WHOLE, wholeAt(8) / WHOLE, 0, 0);
+      return vec4(
+        wholeAt(6) / WHOLE,
+        wholeAt(7) / WHOLE,
+        valueOf(wholeAt(8), 0, TURN, WHOLE),
+        valueOf(wholeAt(9), 0, TURN, WHOLE),
+      );
     }
     if (row > 2.5) {
       return vec4(0);
@@ -403,7 +521,8 @@ const told: Buffer = buffer(
 /**
  * Each kind of drawing, read once a frame, a column each: its foot in the
  * atlas on black, and how far it reaches left and right of it (the first
- * texel); up and down (the second).
+ * texel); up and down, and how much larger than its own size it is kept
+ * there (the second).
  */
 const kinds: Buffer = buffer(
   {size: [MOST_KINDS, 2], float: 32, filter: 'nearest'},
@@ -418,7 +537,7 @@ const kinds: Buffer = buffer(
     if (p.cell.y < 0.5) {
       return vec4(footX, footY, left, lowOf(across) / FINE);
     }
-    return vec4(top, lowOf(down) / FINE, 0, 0);
+    return vec4(top, lowOf(down) / FINE, wholeAt(from + 4) / SCALE_FINE, 0);
   },
 );
 
@@ -616,10 +735,11 @@ const sands: Buffer = buffer(
  * @param s A point of the den, in the picture's units.
  * @param left The den's left edge.
  * @param right Its right edge.
- * @return The sand there: the sand beside the den, the left blending into
- *     the right and each row into the next, in the pool's light there.
+ * @return The sand there, before the pool's light falls on it: the sand
+ *     beside the den, the left blending into the right and each row into
+ *     the next.
  */
-const sandAt = (s: vec2, left: number, right: number): vec4 => {
+const bareSandAt = (s: vec2, left: number, right: number): vec3 => {
   const share = clamp((s.x - left) / max(right - left, 1), 0, 1);
   const along = clamp(
     ((s.y - SAND_FIRST) / (SAND_LAST - SAND_FIRST)) * (SAND_ROWS - 1),
@@ -642,8 +762,193 @@ const sandAt = (s: vec2, left: number, right: number): vec4 => {
       toRight,
     ),
   );
+  return vec3(mix(upper, lower, down));
+};
+
+/**
+ * @param d How far out of a shape a pixel's middle is, in the picture's
+ *     units: inside, less than 0.
+ * @return How much of the pixel the shape covers.
+ */
+const coverOf = (d: number): number => {
+  const k = max(size.x / WIDTH, size.y / HEIGHT);
+  return clamp(0.5 - d * k, 0, 1);
+};
+
+/**
+ * @param s A point.
+ * @param from One end of a line.
+ * @param to Its other end.
+ * @return How far the point is from the line.
+ */
+const lineDistance = (s: vec2, from: vec2, to: vec2): number => {
+  const along = vec2(to - from);
+  const share = clamp(
+    dot(vec2(s - from), along) / max(dot(along, along), 0.0001),
+    0,
+    1,
+  );
+  return length(vec2(s - from - along * share));
+};
+
+/**
+ * @param color A colour painted on the sand.
+ * @param y How far down.
+ * @return It as the water over the sand shows it there: darker the deeper,
+ *     and on the reef whiter.
+ */
+const sunk = (color: vec3, y: number): vec3 => {
+  const deep = clamp((y - DEEP_FROM) / (HEIGHT - DEEP_FROM), 0, 1) * DEEP_MOST;
+  const dark = vec3(mix(color, vec3(DEEP_R, DEEP_G, DEEP_B) / 255, deep));
+  const isReef = told.at(vec2(MOST_CREATURES, 1)).w > 0.5;
+  const down = clamp((y - REEF_FROM) / (HEIGHT - REEF_FROM), 0, 1);
+  const white = vec3(
+    mix(vec3(1), vec3(1, REEF_FOOT_G / 255, REEF_FOOT_B / 255), down),
+  );
+  return isReef ? vec3(mix(dark, white, mix(REEF_TOP, REEF_FOOT, down))) : dark;
+};
+
+/**
+ * @param x Across.
+ * @param line Which of the light's lines.
+ * @param light Where its two waves stood when painted.
+ * @return How far down the line is there.
+ */
+const glintAt = (x: number, line: number, light: vec4): number =>
+  GLINT_TOP +
+  line * GLINT_APART +
+  sin(x * GLINT_ACROSS_0 + light.z + line * GLINT_SHIFT_0) * GLINT_HEIGHT_0 +
+  sin(x * GLINT_ACROSS_1 + light.w + line) * GLINT_HEIGHT_1;
+
+/**
+ * @param s A point of the den, in the picture's units.
+ * @param bare The sand there, before the pool's light falls on it.
+ * @return The sand with what lies on it there, as the painter draws it
+ *     under the den: ripples, pebbles and shells, and over them the light's
+ *     lines, as the picture was painted.
+ */
+const markedAt = (s: vec2, bare: vec3): vec3 => {
+  let color = vec3(bare);
+  const ripple = sunk(vec3(vec3(RIPPLE_R, RIPPLE_G, RIPPLE_B) / 255), s.y);
+  for (const i of range(RIPPLES.length)) {
+    const r = RIPPLES.at(i);
+    // only one near enough to show is drawn
+    const isNear =
+      s.x > r.x - RIPPLE_HALF - 1 &&
+      s.x < r.x + r.z + RIPPLE_HALF + 1 &&
+      s.y > r.y - RIPPLE_BOW / 4 - RIPPLE_HALF - 1 &&
+      s.y < r.y + RIPPLE_HALF + 1;
+    if (isNear) {
+      const share = clamp((s.x - r.x) / r.z, 0, 1);
+      const bow = RIPPLE_BOW * share * (1 - share);
+      const off = vec2(s - vec2(r.x + r.z * share, r.y - bow));
+      // between its ends, how far across the bow; past them, from the end
+      const slope = (RIPPLE_BOW * (2 * share - 1)) / r.z;
+      const isBetween = share > 0 && share < 1;
+      const d = isBetween ? abs(off.y) / sqrt(1 + slope * slope) : length(off);
+      color = vec3(mix(color, ripple, RIPPLE_ALPHA * coverOf(d - RIPPLE_HALF)));
+    }
+  }
+  const pebbleEdge = sunk(
+    vec3(vec3(PEBBLE_EDGE_R, PEBBLE_EDGE_G, PEBBLE_EDGE_B) / 255),
+    s.y,
+  );
+  for (const i of range(PEBBLES.length)) {
+    const pebble = PEBBLES.at(i);
+    const isNear =
+      abs(s.x - pebble.x) < pebble.z + PEBBLE_EDGE_HALF + 1 &&
+      abs(s.y - pebble.y) < pebble.z * PEBBLE_FLAT + PEBBLE_EDGE_HALF + 1;
+    if (isNear) {
+      const radii = vec2(pebble.z, pebble.z * PEBBLE_FLAT);
+      const off = vec2(s - pebble.xy);
+      const round = length(vec2(off / radii));
+      // how far out of its edge, from how fast `round` grows there
+      const growth = clamp(
+        length(vec2(off / (radii * radii))) / max(round, 0.0001),
+        1 / radii.x,
+        1 / radii.y,
+      );
+      const d = (round - 1) / growth;
+      const fill = vec3(vec3(PEBBLE_COLORS.at(pebble.w)) / 255);
+      color = vec3(mix(color, sunk(fill, s.y), coverOf(d)));
+      color = vec3(
+        mix(
+          color,
+          pebbleEdge,
+          PEBBLE_EDGE_ALPHA * coverOf(abs(d) - PEBBLE_EDGE_HALF),
+        ),
+      );
+    }
+  }
+  const shellEdge = sunk(
+    vec3(vec3(SCALLOP_EDGE_R, SCALLOP_EDGE_G, SCALLOP_EDGE_B) / 255),
+    s.y,
+  );
+  for (const i of range(SCALLOPS.length)) {
+    const shell = SCALLOPS.at(i);
+    const isNear =
+      length(vec2(s - shell.xy)) < SCALLOP_SIZE + SCALLOP_EDGE_HALF + 1;
+    if (isNear) {
+      const off = vec2(s - shell.xy);
+      // into the shell's own frame: its hinge at 0, its fan opening up
+      const c = cos(shell.z);
+      const n = sin(shell.z);
+      const own = vec2(c * off.x + n * off.y, n * off.x - c * off.y);
+      const side = vec2(sin(SCALLOP_HALF_ANGLE), cos(SCALLOP_HALF_ANGLE));
+      const folded = vec2(abs(own.x), own.y);
+      const out = length(folded) - SCALLOP_SIZE;
+      const fromSide = length(
+        vec2(folded - side * clamp(dot(folded, side), 0, SCALLOP_SIZE)),
+      );
+      const isOutside = side.y * folded.x - side.x * folded.y > 0;
+      const d = max(out, isOutside ? fromSide : -fromSide);
+      const fill = vec3(vec3(SCALLOP_COLORS.at(shell.w)) / 255);
+      color = vec3(mix(color, sunk(fill, s.y), coverOf(d)));
+      color = vec3(mix(color, shellEdge, coverOf(abs(d) - SCALLOP_EDGE_HALF)));
+      for (const k of range(5)) {
+        const turn = (k - 2) * RIB_TURN;
+        const tip = vec2(sin(turn) * SCALLOP_SIZE, cos(turn) * SCALLOP_SIZE);
+        const rib = lineDistance(own, vec2(0), tip) - RIB_HALF;
+        color = vec3(mix(color, shellEdge, RIB_ALPHA * coverOf(rib)));
+      }
+    }
+  }
+  // the light's lines, each a line through points across, laid on lighter
+  const light = told.at(vec2(MOST_CREATURES, 2));
+  const glint = vec3(1, 1, GLINT_B / 255);
+  const start = floor((s.x - GLINT_FROM) / GLINT_STEP) - 1;
+  // a line strays no further from its middle than its two waves together:
+  // only two of them reach any one point
+  const reach = GLINT_HEIGHT_0 + GLINT_HEIGHT_1 + GLINT_HALF + 1;
+  const nearest = floor((s.y - GLINT_TOP - reach) / GLINT_APART) + 1;
+  for (const next of range(2)) {
+    const line = nearest + next;
+    let near = 1000;
+    let from = vec2(
+      GLINT_FROM + start * GLINT_STEP,
+      glintAt(GLINT_FROM + start * GLINT_STEP, line, light),
+    );
+    for (const step of range(3)) {
+      const x = GLINT_FROM + (start + step + 1) * GLINT_STEP;
+      const to = vec2(x, glintAt(x, line, light));
+      near = min(near, lineDistance(s, from, to));
+      from = vec2(to);
+    }
+    const isLine = line > -0.5 && line < GLINT_LINES - 0.5;
+    const shown = isLine ? GLINT_ALPHA * coverOf(near - GLINT_HALF) : 0;
+    color = vec3(color + glint * (1 - color) * shown);
+  }
+  return color;
+};
+
+/**
+ * @param s A point of the den, in the picture's units.
+ * @param sand What is there, before the pool's light falls on it.
+ * @return It in the pool's light there.
+ */
+const litAt = (s: vec2, sand: vec3): vec4 => {
   const light = lightAt(s);
-  return vec4(vec3(mix(upper, lower, down) * light.w + light.rgb), 1);
+  return vec4(vec3(sand * light.w + light.rgb), 1);
 };
 
 /**
@@ -655,9 +960,17 @@ const sandAt = (s: vec2, left: number, right: number): vec4 => {
  */
 const overDen = (s: vec2, left: number, right: number): vec4 => {
   const over = vec2(s.x, DEN_TOP - OVER);
-  const off = vec4(scene.sample(uvOf(over)) - sandAt(over, left, right));
   const near = clamp(1 - (s.y - DEN_TOP) / BLEND_DOWN, 0, 1);
-  return vec4(sandAt(s, left, right) + off * near);
+  // what the picture has there that the sand drawn here lacks, marks and
+  // all: read only where it is laid on
+  const off =
+    near > 0
+      ? vec4(
+          scene.sample(uvOf(over)) -
+            litAt(over, markedAt(over, bareSandAt(over, left, right))),
+        )
+      : vec4(0);
+  return vec4(litAt(s, markedAt(s, bareSandAt(s, left, right))) + off * near);
 };
 
 /** The pool with the den hidden, and the dot and bar on it. */
@@ -766,7 +1079,7 @@ const creatures = shapes(
       vertex === 0 || vertex === 2 ? cell.z : cell.w,
       vertex < 2 ? reach.x : reach.y,
     );
-    const grown = at.z / max(head.z, 0.01);
+    const grown = at.z / max(reach.z, 0.01);
     const sideways = corner.x * grown * across * long;
     const upright = (corner.y * grown) / long;
     const point = vec2(
