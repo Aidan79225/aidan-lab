@@ -43,9 +43,13 @@ const frame = atom({plugin: 'little-tide-pool', key: 'frame'} as const, 0, {
 let game: Game | undefined;
 let ticks = 0;
 
-// The trial `/tidepool trial` turns on for this session alone: one swimmer
-// in the backdrop moved by the GPU (src/adapter/claude/gpu_swim.js).
-let isTrying = false;
+// The trial `/tidepool trial` steps through, until Claude restarts: off;
+// one swimmer in the backdrop moved by the GPU over pictures that change ten
+// times a second (src/adapter/claude/gpu_swim.js); and the same over one
+// picture held still, from the moment `heldAt`.
+const TRIAL_STEPS = ['off', 'moving', 'still'] as const;
+let trial: (typeof TRIAL_STEPS)[number] = 'off';
+let heldAt = 0;
 
 // Every session plays the one pool, so each looks at the store before it
 // does anything to the pool. Those turns are taken one at a time: two at
@@ -144,7 +148,7 @@ export const register: Register = on => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" turns the GPU swimmer trial on or off.',
+        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" steps the GPU swimmer trial on, held still, and off.',
     });
     try {
       await $.theme.set(FULL_LOOK);
@@ -168,9 +172,12 @@ export const register: Register = on => {
       return {text: game.exportSave(now)};
     }
     if (verb === 'trial') {
-      isTrying = !isTrying;
+      const next = (TRIAL_STEPS.indexOf(trial) + 1) % TRIAL_STEPS.length;
+      trial = TRIAL_STEPS[next] ?? 'off';
+      heldAt = now;
       await update($, frame, count => count + 1);
-      return {text: game.t(isTrying ? 'trialOn' : 'trialOff')};
+      const said = {off: 'trialOff', moving: 'trialOn', still: 'trialStill'};
+      return {text: game.t(said[trial])};
     }
     if (verb === 'load') {
       const playing = game;
@@ -302,12 +309,14 @@ export const register: Register = on => {
     const alt =
       'Your tide pool: sand, rocks, weed, and everyone who lives there';
 
-    if (isTrying && e.surface === 'desktop') {
+    if (trial !== 'off' && e.surface === 'desktop') {
       // The trial: one swimmer left out of each picture, carried in a corner
-      // of it, and drawn by the GPU where it is at every frame.
+      // of it, and drawn by the GPU where it is at every frame; held still,
+      // the picture is the one of the moment the trial was stepped to.
+      const at = trial === 'still' ? heldAt : Date.now();
       return (
         <Shader module="../src/adapter/claude/gpu_swim_shader.ts">
-          <Svg source={game.backdropPicture(Date.now(), true)} alt={alt} />
+          <Svg source={game.backdropPicture(at, true)} alt={alt} />
         </Shader>
       );
     }

@@ -472,9 +472,9 @@ test('the backdrop is a still picture, painted afresh as the pool moves on', asy
   expect(next).not.toBe(first);
 });
 
-test('the trial hands one swimmer to the GPU, and turns off again', async ($, on) => {
+test('the trial hands one swimmer to the GPU, holds it still, and turns off', async ($, on) => {
   mock.store(on);
-  mock.clock(on);
+  const clock = mock.clock(on);
   on('command.register', () => ({value: {command: 'tidepool'}}));
   on('ui.open', () => ({value: {isPlaced: true}}));
   on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
@@ -501,6 +501,15 @@ test('the trial hands one swimmer to the GPU, and turns off again', async ($, on
   // the corner the shader reads: its first dot says the dots read right
   expect(source.includes('fill="#25c871"')).toBe(true);
   expect(source.includes('<style>')).toBe(false);
+  // held still: the picture under the fish no longer changes
+  const held = await $.command.run({command: 'tidepool', args: 'trial'});
+  expect(String(held.text)).toContain('held still');
+  const still = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  await clock.advance(100);
+  const later = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  expect(later).toBe(still);
+  expect(await ui.find({type: 'Shader'})).toBeDefined();
   const off = await $.command.run({command: 'tidepool', args: 'trial'});
   expect(String(off.text)).toContain('ten pictures');
   expect(await ui.find({type: 'Shader'})).toBeUndefined();

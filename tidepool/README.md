@@ -143,7 +143,7 @@ long it was and what the pool gathered meanwhile.
 | `/tidepool load <save>` | Takes up a save, from here or from the web game. |
 | `/tidepool backups`     | Lists the older saves kept behind this one.      |
 | `/tidepool restore <n>` | Goes back to one of them.                        |
-| `/tidepool trial`       | Turns the GPU swimmer trial on or off.           |
+| `/tidepool trial`       | Steps the GPU swimmer trial: on, still, off.     |
 
 Older saves are kept by themselves: one an hour for the last six hours, the
 last of each of up to seven days before, and the last six taken before a save
@@ -197,8 +197,11 @@ takes in a bubble left to fade.
   and on white, beside dots whose colours say where it is, how fast it goes
   and which way it faces. The shader reads them back and draws the fish on
   from there at every frame, then fills the corner with the sand on either
-  side (`gpu_swim.js`, `gpu_swim_shader.ts`). A small red mark above the
-  corner means the dots read wrong. The squares take the pool's light (dusk,
+  side (`gpu_swim.js`, `gpu_swim_shader.ts`). A dot at the top of the sky
+  says how it goes: green, the shader draws; red, it reads the dots wrong;
+  none, it does not play. Typed again, the trial holds the picture still,
+  the fish standing where it was: if it shows then and not before, each new
+  picture starts the shader over. Typed a third time, it is off. The squares take the pool's light (dusk,
   night) as the fish would, and the shader keeps it on the fish. It is a
   trial: the fish swims over the weed and rocks in front of it, whatever
   stands on the sand at the corner is hidden with it, and where no shader

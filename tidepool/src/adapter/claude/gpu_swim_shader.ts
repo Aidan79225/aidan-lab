@@ -148,6 +148,12 @@ const pool = picture(p => {
   // what of the picture the window shows, across, in its units
   const shownLeft = pictureOf(vec2(0, 0)).x + 1;
   const shownRight = pictureOf(vec2(1, 0)).x - 1;
+  // a dot at the top of the sky says the shader plays: green if it reads
+  // the dots, red if it reads them wrong; none at all, and it does not play
+  const shownTop = pictureOf(vec2(0, 1)).y;
+  const isSignal = length(vec2(s - vec2(WIDTH / 2, shownTop + 14))) < 6;
+  const signal = (color: vec4): vec4 =>
+    isSignal ? vec4(0.2, 0.85, 0.35, 1) : color;
   let under = scene.sample(p.uv);
   if (s.x > LEFT && s.x < RIGHT && s.y > TOP) {
     // the corner: on each row, the sand beside it on the left blending into
@@ -166,23 +172,19 @@ const pool = picture(p => {
   const at = told.at(vec2(0, 0));
   const going = told.at(vec2(1, 0));
   if (going.w < 0.5) {
-    // the dots read wrong: a small red mark says so, above the corner, if
-    // the window shows the dots at all
-    const isShown = DOT_X > shownLeft && DOT_X < shownRight;
-    return isShown && length(vec2(s - vec2(WIDTH / 2, TOP - 16))) < 5
-      ? vec4(0.85, 0.1, 0.1, 1)
-      : under;
+    // the dots read wrong, or the window does not show them
+    return isSignal ? vec4(0.85, 0.1, 0.1, 1) : under;
   }
   if (at.w < 64) {
     // no swimmer this picture
-    return under;
+    return signal(under);
   }
   const since = clamp(time - at.z, 0, LONGEST);
   const where = vec2(at.x + going.x * since, at.y + going.y * since);
   const drawn = vec2((s - where) / max(going.z, 0.01));
   const near = vec2(at.w > 191 ? -drawn.x : drawn.x, drawn.y);
   if (abs(near.x) >= HALF - EDGE || abs(near.y) >= HALF - EDGE) {
-    return under;
+    return signal(under);
   }
   const onBlack = scene.sample(uvOf(vec2(BLACK_X + near.x, SQUARE_Y + near.y)));
   const onWhite = scene.sample(uvOf(vec2(WHITE_X + near.x, SQUARE_Y + near.y)));
@@ -206,7 +208,9 @@ const pool = picture(p => {
   );
   // the swimmer as lit, over the pool beneath it less the light, which the
   // swimmer's own colour already carries
-  return vec4(vec3(onBlack.rgb + (under.rgb - litBlack.rgb) * through), 1);
+  return signal(
+    vec4(vec3(onBlack.rgb + (under.rgb - litBlack.rgb) * through), 1),
+  );
 });
 
 export default shader({fps: 60, passes: [told, pool]});
