@@ -5,15 +5,22 @@
  * foot) and the plain picture, lit and with everyone in it.
  *
  *   node tools/shader_cpu/pictures.js --out _emu/pictures --time 1234.5
- *       --tideT 0 --ahead 0,1.5
+ *       --tideT 0 --ahead 0,1.5 --without moving
  *
  * writes <pool>_stage.svg, painted at --time (seconds, the painter's
  * clock) with the pool's tide clock at --tideT (0 to 360 is one day: day
  * until about 195, dusk about 200, night from 240, dawn about 345; a tide
  * pool's tide is high in the last third of every 90), and for each number
  * in --ahead, <pool>_plain_<ahead>.svg: the plain picture that much later
- * on both clocks, to set beside the shader's frame at that time. The
- * pools: new (empty), owner (a pool some way on), tide and reef (the
+ * on both clocks, to set beside the shader's frame at that time, its water
+ * as high as the stage has it then (the stage eases the tide from one
+ * height to the other; the painter steps it). --without leaves parts of
+ * the painter's scenery out of the plain pictures (pool_painter.js's
+ * `SCENERY`, with commas between), for a shader that does not draw them
+ * yet; 'moving' is all of them but the light. --bloom 1 puts the pool in
+ * bloom. The pools: new (empty), owner (a pool some way on), nest (the
+ * same with residents: one that swims and one that walks, each ready to
+ * molt, one asleep and an egg, and a kind gone hungry), tide and reef (the
  * fullest of each). --pools new,reef writes only those. No save is read.
  */
 
@@ -21,10 +28,11 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 
 import {poolPicture} from '../../src/adapter/claude/pool_picture.js';
-import {PICTURE} from '../../src/adapter/claude/stage.js';
+import {PICTURE, tideLevelAt} from '../../src/adapter/claude/stage.js';
 import {Session} from '../../src/application/session.js';
+import * as R from '../../src/domain/residents.js';
 import * as sim from '../../src/domain/sim.js';
-import {SHOWN} from '../../src/presenter/pool_painter.js';
+import {SCENERY, SHOWN} from '../../src/presenter/pool_painter.js';
 
 import {listOf, optionsOf} from './args.js';
 import {OUT} from './render.js';
@@ -52,15 +60,53 @@ function fullest(hab) {
   return state;
 }
 
+/**
+ * @return {!Object} A pool some way on.
+ */
+function some() {
+  const state = sim.newState(0);
+  state.level = 12;
+  sim.speciesOf(state).forEach((species, i) => {
+    state.counts[species.id] = SOME[i] ?? 1;
+  });
+  return state;
+}
+
+/**
+ * @param {number} uid
+ * @param {function(!Object): boolean} isOne Which form.
+ * @param {boolean} isReady Whether it has grown enough to molt.
+ * @return {!Object} A resident of the first such form.
+ */
+function resident(uid, isOne, isReady) {
+  const form = R.FORMS.find(isOne);
+  const made = {uid, form: form.id, growth: 0, diet: 'algae'};
+  if (isReady) {
+    made.growth = R.need(made);
+  }
+  return made;
+}
+
 /** Each pool by name: a function that makes its state anew. */
 const POOLS = {
   new: () => sim.newState(0),
-  owner: () => {
-    const state = sim.newState(0);
-    state.level = 12;
-    sim.speciesOf(state).forEach((species, i) => {
-      state.counts[species.id] = SOME[i] ?? 1;
-    });
+  owner: some,
+  nest: () => {
+    const state = some();
+    const grown = form => form.stage > 0 && form.stage < 4;
+    state.res = {
+      list: [
+        resident(1, form => grown(form) && form.swim, true),
+        resident(2, form => grown(form) && !form.swim, true),
+        resident(3, form => form.stage === 0, false),
+        resident(4, form => grown(form) && form.swim, false),
+      ],
+    };
+    // the last has nothing it eats here, and sleeps
+    state.res.list[3].diet = 'none';
+    // too many gobies for what they eat: they say so
+    state.counts.goby = 14;
+    state.counts.algae = 2;
     return state;
   },
   tide: () => fullest('tide'),
@@ -72,12 +118,39 @@ const POOLS = {
  * @param {!Object} options As `poolPicture` takes them, without the time.
  * @param {number} time The painter's clock, in seconds.
  * @param {number} tideT The pool's tide clock.
+ * @param {boolean} isBlooming Whether the pool is in bloom.
  * @return {string} The picture, as an Svg document.
  */
-function pictureOf(pool, options, time, tideT) {
+function pictureOf(pool, options, time, tideT, isBlooming) {
   const state = POOLS[pool]();
   state.tideT = tideT;
-  return poolPicture(new Session(state, () => 0.5), {...options, time});
+  state.bloom = isBlooming ? 1 : 0;
+  // a picture to set beside the stage's has its water where the stage does
+  const tideLevel = options.isStaging
+    ? undefined
+    : tideLevelAt(tideT, sim.habOf(state) === 'reef');
+  return poolPicture(new Session(state, () => 0.5), {
+    ...options,
+    time,
+    tideLevel,
+  });
+}
+
+/**
+ * @param {string} given What --without was given.
+ * @return {!Array<string>} The parts of the scenery it names.
+ */
+function withoutOf(given) {
+  if (given === 'moving') {
+    return SCENERY.filter(part => part !== 'light');
+  }
+  const parts = given.split(',').filter(part => part !== '');
+  for (const part of parts) {
+    if (!SCENERY.includes(part)) {
+      throw new Error(`--without ${part}: not one of ${SCENERY}`);
+    }
+  }
+  return parts;
 }
 
 /** Reads the command line and writes the pictures. */
@@ -87,22 +160,28 @@ function main() {
     time: '1234.5',
     tideT: '0',
     ahead: '0',
+    without: '',
+    bloom: '0',
     pools: Object.keys(POOLS).join(','),
   });
   const out = resolve(given.out);
   const time = Number(given.time);
   const tideT = Number(given.tideT);
+  const isBlooming = given.bloom === '1' || given.bloom === 'true';
+  const plain = {...PLAIN, without: withoutOf(given.without)};
   mkdirSync(out, {recursive: true});
   for (const pool of given.pools.split(',')) {
     if (!(pool in POOLS)) {
       throw new Error(`--pools ${pool}: not one of ${Object.keys(POOLS)}`);
     }
-    const files = [[`${pool}_stage.svg`, pictureOf(pool, STAGE, time, tideT)]];
+    const files = [
+      [`${pool}_stage.svg`, pictureOf(pool, STAGE, time, tideT, isBlooming)],
+    ];
     for (const ahead of listOf(given.ahead)) {
       const later = Number(ahead);
       files.push([
         `${pool}_plain_${ahead}.svg`,
-        pictureOf(pool, PLAIN, time + later, tideT + later),
+        pictureOf(pool, plain, time + later, tideT + later, isBlooming),
       ]);
     }
     for (const [name, svg] of files) {

@@ -331,19 +331,23 @@ export const register: Register = on => {
       'Your tide pool: sand, rocks, weed, and everyone who lives there';
 
     if (backdrop === 'smooth' && e.surface === 'desktop') {
-      // The stage: a picture of the pool with nobody in it, every creature
-      // carried in a den at its foot, which the GPU draws where each is at
-      // every frame. The picture stays as long as its creatures look the
-      // same, a few minutes at most; it starts, for a few seconds, on a
-      // plain picture of the pool, which the shader shows as it is: until a
+      // The stage: a picture of the pool with nobody in it and nothing that
+      // moves by the clock, every creature carried in a den at its foot,
+      // which the GPU draws where each is at every frame, with the light
+      // of the day and the tide. The picture stays as long as its
+      // creatures look the same; it starts, for a few seconds, on a plain
+      // picture of the pool, which the shader shows as it is: until a
       // shader first draws, the app shows the picture under it alone. Where
-      // the app plays no shader (Reduce
-      // Motion, a GPU too slow), it shows the pool with nobody in it, which
-      // no hook can tell: `/tidepool backdrop classic` is for that.
+      // the app plays no shader (Reduce Motion, a GPU too slow), it shows
+      // the pool unlit with nobody in it, which no hook can tell:
+      // `/tidepool backdrop classic` is for that. The bloom is no part of
+      // the picture: the shader is told of it.
       // The shader file is the one that declares the least the creatures
       // cover (tools/stage_shaders.js): the app draws the sharper for it.
-      const {source, isWarming, cover} = game.stageScene(Date.now());
-      const values = {warm: isWarming ? 1 : 0};
+      const {source, isWarming, cover, isBlooming} = game.stageScene(
+        Date.now(),
+      );
+      const values = {warm: isWarming ? 1 : 0, bloom: isBlooming ? 1 : 0};
       const svg = <Svg source={source} alt={alt} />;
       if (cover <= 0.5) {
         return (

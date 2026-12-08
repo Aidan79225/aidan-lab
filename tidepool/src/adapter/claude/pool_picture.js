@@ -17,17 +17,21 @@ import {
 } from '../../presenter/art.js';
 import {
   EFFECT_SECONDS,
+  FED_ENOUGH,
+  SCENERY,
   SHOWN,
   driftSpot,
   floatSize,
   greetingHeart,
-  lightOf,
   paintEffects,
   paintPool,
+  readyGlow,
   residentSpot,
   surfaceYOf,
   tideLevelOf,
   visitorSpot,
+  wantsBubble,
+  wantsOf,
 } from '../../presenter/pool_painter.js';
 import {putResident, residentIcon88} from '../../presenter/resident_art.js';
 import {
@@ -43,10 +47,13 @@ import {ROOT_ATTRIBUTES, SvgContext} from './svg_context.js';
 import {extentOf} from './extent.js';
 import {
   ATLAS_HEIGHT,
+  BAND,
   DEN_TOP,
   DOT as STAGE_DOT,
   FRONT as STAGE_FRONT,
   FRONT_SCALE as STAGE_FRONT_SCALE,
+  RANGES as STAGE_RANGES,
+  REEF_LEVEL,
   bytesOf,
   creatureOf,
   dotAt,
@@ -92,11 +99,11 @@ const ICON_SIZE = 88;
  * @param {boolean} moves Whether it moves as the painter says, or stands
  *     where it is at the moment painted, with fading copies behind it of
  *     where it was a moment before.
- * @param {?{creatures: !Array<!Object>, kinds: !Map<string, !Object>,
+ * @param {?{puts: !Array<!Object>, kinds: !Map<string, !Object>,
  *     except: (function(string): boolean|undefined)}=} lift What the GPU
  *     is to draw, if anything: for the stage, every creature, each left out
- *     of the pool and taken down with its kind of drawing, but for those
- *     `except` keeps in it.
+ *     of the pool and taken down as it was put, with its kind of drawing,
+ *     but for those `except` keeps in it.
  * @param {!Array<{ago: number, opacity: number}>=} trail The fading copies a
  *     still one leaves behind it.
  * @return {function(...*)}
@@ -126,12 +133,7 @@ function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
       // the atlas keeps each kind in proportion to the largest it is drawn
       const kind = lift.kinds.get(key);
       kind.largest = Math.max(kind.largest, Math.abs(scale));
-      lift.creatures.push(
-        creatureOf(
-          {x, y, scale, dir, said},
-          [...lift.kinds.keys()].indexOf(key),
-        ),
-      );
+      lift.puts.push({key, x, y, scale, dir, said});
       return;
     }
     const stamp = groups => {
@@ -252,8 +254,46 @@ function write(frame, width, height, context, style) {
 }
 
 /**
- * Paints the stage's den, over the pool's light, so that its drawings keep their
- * own colours: each kind's drawing in its cell (turned there where it is
+ * How far apart the same creature may be put across at low tide and at
+ * high, in the picture's units, and still be taken for the same.
+ */
+const SAME_PLACE = 1e-6;
+
+/**
+ * Pairs what was lifted out of the pool painted at low tide with the same
+ * painted at high: the tide moves a creature up and down and nothing else.
+ * @param {!Array<!Object>} low Each creature as it was put at low tide.
+ * @param {!Array<!Object>} high The same at high tide, in the same order.
+ * @return {?Array<number>} How much higher each stands at high tide; null
+ *     where the two do not pair, or one moves further than the dots can
+ *     say.
+ */
+function risesOf(low, high) {
+  if (low.length !== high.length) {
+    return null;
+  }
+  const [least, most] = STAGE_RANGES.rise;
+  const rises = [];
+  for (const [i, put] of low.entries()) {
+    const other = high[i];
+    const rise = put.y - other.y;
+    if (
+      other.key !== put.key ||
+      Math.abs(other.x - put.x) > SAME_PLACE ||
+      rise < least - SAME_PLACE ||
+      rise > most + SAME_PLACE
+    ) {
+      return null;
+    }
+    rises.push(Math.min(most, Math.max(least, rise)));
+  }
+  return rises;
+}
+
+/**
+ * Paints the stage's den, whose drawings keep their own colours (the
+ * stage's picture is painted without the pool's light): each kind's drawing
+ * in its cell (turned there where it is
  * packed so), on black and then on white, and the pool's foreground, small,
  * on black and on white.
  * @param {!SvgContext} context
@@ -346,86 +386,128 @@ function paintPicture(session, options, detail) {
     isStaging = false,
   } = options;
   const state = session.state;
-  const context = new SvgContext();
+  const habitat = sim.habOf(state);
+  const isReef = habitat === 'reef';
   // every creature, for the stage, which the GPU draws: only out of a still
   // picture
-  const lift = isStill && isStaging ? {creatures: [], kinds: new Map()} : null;
+  const isStage = isStill && isStaging;
   // the stage's picture stays up while the GPU moves its creatures: one
   // moment, with nothing fading behind anything
-  const trail = lift ? [] : TRAIL;
-  const layer = () => {
-    const made = context.layer();
-    return [made, made];
-  };
+  const trail = isStage ? [] : TRAIL;
   const growth = Math.min(state.level, detail.growth);
-  const habitat = sim.habOf(state);
-  const scene = buildScene(width, height, 1, growth, habitat, layer, isCalm);
-  // the painter rebuilds a scene that is not the pool's own; this one is
-  scene.level = state.level;
-  scene.hab = state.hab;
-  const view = {
-    ...NOTHING_PASSING,
-    W: width,
-    H: height,
-    scene,
-    st: state,
-    session: isCalm ? NOBODY_PASSING : session,
-    tideLevel: tideLevelOf(state),
-    things: [],
-    seen: {...state.counts},
-    born: {},
-    hearts: [],
-    sparks: [],
-    ripples: [],
-    floats: [],
-    moved: {},
-    density: detail.density,
-    put: makeStamp(
-      put,
-      (id, isContent) => id + (isContent ? '' : '-sad'),
-      0.3,
-      !isStill,
-      lift,
-      trail,
-    ),
-    // a resident is awake, or asleep
-    putResident: makeStamp(
-      putResident,
-      (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
-      0,
-      !isStill,
-      // an egg stays in the pool: its cracks are painted over it there
-      lift ? {...lift, except: form => R.stageOf(form) === 0} : null,
-      trail,
-    ),
-    // a molt's shell is the web page's alone: a picture is not painted again
-    molts: [],
-    // a still picture's scenery stays where it is, with fading copies
-    mark: isStill ? makeStillMark(context, trail) : makeMark(context),
-    // the stage's foreground, in a group of its own to copy into its den
-    front: lift
-      ? isStart =>
-          isStart ? context.open(` id="${FRONT_ID}"`) : context.close()
-      : undefined,
+  /**
+   * Paints the pool once.
+   * @param {number} tideLevel How high its water stands.
+   * @return {{context: !SvgContext, lift: ?Object}} What was painted, and
+   *     for the stage what was lifted out of it.
+   */
+  const paintAt = tideLevel => {
+    const context = new SvgContext();
+    const lift = isStage ? {puts: [], kinds: new Map()} : null;
+    const layer = () => {
+      const made = context.layer();
+      return [made, made];
+    };
+    const scene = buildScene(width, height, 1, growth, habitat, layer, isCalm);
+    // the painter rebuilds a scene that is not the pool's own; this one is
+    scene.level = state.level;
+    scene.hab = state.hab;
+    const view = {
+      ...NOTHING_PASSING,
+      W: width,
+      H: height,
+      scene,
+      st: state,
+      session: isCalm ? NOBODY_PASSING : session,
+      tideLevel,
+      things: [],
+      seen: {...state.counts},
+      born: {},
+      hearts: [],
+      sparks: [],
+      ripples: [],
+      floats: [],
+      moved: {},
+      density: detail.density,
+      put: makeStamp(
+        put,
+        (id, isContent) => id + (isContent ? '' : '-sad'),
+        0.3,
+        !isStill,
+        lift,
+        trail,
+      ),
+      // a resident is awake, or asleep
+      putResident: makeStamp(
+        putResident,
+        (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
+        0,
+        !isStill,
+        // an egg stays in the pool: its cracks are painted over it there
+        lift ? {...lift, except: form => R.stageOf(form) === 0} : null,
+        trail,
+      ),
+      // a molt's shell is the web page's alone: a picture is not painted again
+      molts: [],
+      // a still picture's scenery stays where it is, with fading copies
+      mark: isStill ? makeStillMark(context, trail) : makeMark(context),
+      wants: options.wants,
+      without: options.without,
+    };
+    if (lift) {
+      // the stage's picture holds nothing that moves by the clock: the GPU
+      // draws all of that, the light and the water's edge with it
+      view.without = SCENERY;
+      view.waterline = isReef ? BAND.foot.reef : BAND.foot.tide;
+      // a want's bubble, and the glow of a resident that is ready and
+      // about, each a creature of its own kind that goes with its host
+      view.putWants = makeStamp(
+        wantsBubble,
+        eats => 'w-' + eats,
+        1,
+        false,
+        lift,
+      );
+      view.putGlow = makeStamp(readyGlow, id => 'g-' + id, 1, false, lift);
+      // the stage's foreground, in a group of its own to copy into its den
+      view.front = isStart =>
+        isStart ? context.open(` id="${FRONT_ID}"`) : context.close();
+    }
+    paintPool(context, view, time, sim.rates(state));
+    return {context, lift};
   };
-  paintPool(context, view, time, sim.rates(state));
+  // the stage's is the pool at low tide (the reef's water stands at one
+  // height); any other, as its tide stands, or as it is told to
+  const lowLevel = isReef ? REEF_LEVEL : 0;
+  const {context, lift} = paintAt(
+    isStage ? lowLevel : (options.tideLevel ?? tideLevelOf(state)),
+  );
   if (lift) {
-    // the stage's den lies over the pool's light: the shader lights each
-    // creature where it is
-    const den = layDen([...lift.kinds.values()], lift.creatures.length);
-    if (den === null) {
-      // too many creatures, or kinds, for the den
+    // the same pool at high tide says how much higher each creature stands
+    // then; on the reef, none does
+    const rises = isReef
+      ? lift.puts.map(() => 0)
+      : risesOf(lift.puts, paintAt(1).lift.puts);
+    const den = layDen([...lift.kinds.values()], lift.puts.length);
+    if (rises === null || den === null) {
+      // creatures the tide does not pair, or too many of them, or of their
+      // kinds, for the den
       return null;
     }
+    const keys = [...lift.kinds.keys()];
+    const creatures = lift.puts.map((put, i) =>
+      creatureOf(put, keys.indexOf(put.key), rises[i]),
+    );
     if (options.staged) {
-      options.staged.cover = coverOf(den, lift.creatures);
+      options.staged.cover = coverOf(den, creatures);
     }
     paintDen(context, den);
     paintStageDots(
       context,
-      stageDots(den, lift.creatures, lightOf(state.tideT), {
+      stageDots(den, creatures, {
+        clock: options.clock ?? state.tideT,
         time,
-        isReef: habitat === 'reef',
+        isReef,
       }),
     );
   }
@@ -450,17 +532,26 @@ const DETAILS = [
  * @param {{width: number, height: number, time: number, limit: number,
  *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
  *     isStaging: (boolean|undefined),
- *     staged: ({cover: number}|undefined)}} options
+ *     staged: ({cover: number}|undefined), clock: (number|undefined),
+ *     wants: (?string|undefined), tideLevel: (number|undefined),
+ *     without: (!Array<string>|undefined)}} options
  *     The picture's size in its own units, the moment it shows and moves on
  *     from (in seconds, on any clock that keeps running), the most characters
  *     it may run to, whether it is the calm picture: plainly drawn, with
  *     nobody passing through; whether it is still: the pool as it is at
  *     that moment, with nothing moving; and, for a still one, whether it is
- *     the stage's: with no fading copies, and every creature left out of
- *     the pool and carried in a den for the GPU to draw (stage.js), and
- *     then `staged`, if given, is told the cover its shader is to declare
- *     for them (`coverOf`). A moving picture is drawn afresh at every frame
- *     it is shown in, all of it however little moves.
+ *     the stage's: with no fading copies, without the pool's light or any
+ *     of its scenery that moves by the clock (the painter's `SCENERY`), its
+ *     water cut off straight, and every creature left out of the pool and
+ *     carried in a den for the GPU to draw (stage.js); then `staged`, if
+ *     given, is told the cover its shader is to declare for them
+ *     (`coverOf`), and `clock` is the pool's clock its dots say (the
+ *     pool's own, if not given). `wants` is the kind whose want is shown
+ *     (null for none; the hungriest, if not given). For a picture to set
+ *     beside the stage's: `tideLevel` is how high the water stands (as the
+ *     tide is, if not given), and `without` lists parts of the painter's
+ *     `SCENERY` to leave out. A moving picture is drawn afresh at every
+ *     frame it is shown in, all of it however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */
@@ -671,10 +762,45 @@ export function pictureKey(session, isCalm = false) {
 }
 
 /**
+ * How much hungrier another kind must be than the one whose want is shown
+ * before its own is shown instead: two kinds about as hungry would else
+ * take the bubble from each other at every meal.
+ */
+const WANTS_MARGIN = 0.05;
+
+/**
+ * @param {!Session} session
+ * @param {string=} shown The kind whose want was shown last, if any.
+ * @return {string} The kind whose want a picture is to show now: the one
+ *     shown last while it is still hungry and none is hungrier by
+ *     `WANTS_MARGIN`, else the hungriest (the painter's `wantsOf`); '' where
+ *     none is hungry.
+ */
+export function wantsIn(session, shown = '') {
+  const state = session.state;
+  const rates = sim.rates(state);
+  const hungriest = wantsOf(state, rates);
+  if (hungriest === null) {
+    return '';
+  }
+  const fed = id => rates.per[id].fed;
+  const isStillHungry =
+    shown !== '' &&
+    state.counts[shown] > 0 &&
+    rates.per[shown] !== undefined &&
+    fed(shown) < FED_ENOUGH;
+  if (isStillHungry && fed(hungriest.id) > fed(shown) - WANTS_MARGIN) {
+    return shown;
+  }
+  return hungriest.id;
+}
+
+/**
  * @param {!Session} session
  * @return {string} Changes when one of the pool's creatures comes, goes or
- *     looks different, and not for the tide, the pearls, the bloom or the
- *     night about them.
+ *     looks different, or its oyster does, and not for the tide, the bloom
+ *     or the night about them: with the kind whose want is shown, all that
+ *     the stage's picture depends on.
  */
 export function castKey(session) {
   const {crowd, decor, residents} = lookOf(session);
@@ -683,6 +809,7 @@ export function castKey(session) {
     session.state.level,
     crowd,
     decor,
+    session.state.pearls > 0,
     residents,
   ].join('|');
 }

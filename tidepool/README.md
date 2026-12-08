@@ -188,27 +188,34 @@ takes in a bubble left to fade.
   under it, and reads a picture that moves by itself afresh as it moves, so a
   shader can draw only what a still picture leaves out. Every creature but an
   egg (which keeps its cracks there) is left out of the picture and carried
-  in a den along its foot instead: the pool's foreground (the rock walls and
-  the nearest weed) small, on black and on white; dots that say where each
-  creature stood and how it moves; and each kind's one drawing in an atlas
-  on black and on white (`stage.js`). The shader draws each creature where it
-  is, thirty times a second, behind the foreground (`stage_shader.ts`). The
-  den is hidden under sand drawn as the painter lays it, and the picture is
-  painted again only when a creature comes, goes or changes (and for the
-  tide, the bloom and the light, every five minutes): each new picture stands
-  the creatures still for a moment. Until a shader first draws, the app shows
+  in a den along its foot instead: the pool's foreground (the rock walls)
+  small, on black and on white; dots that say where each creature stood and
+  how it moves, the pool's clock and the painter's; and each kind's one
+  drawing in an atlas on black and on white (`stage.js`). The shader draws
+  each creature where it is, thirty times a second, behind the foreground
+  (`stage_shader.ts`). The picture holds no light, no tide and none of the
+  scenery that moves by the clock: it is the pool at midday, and the shader
+  works the hour and the tide out from the clock's dot and the time it has
+  played, darkens and tints the picture as the painter's light would, and
+  draws the band of water the tide rises through under a moving edge, the
+  walls over it. (The sun, the moon, the clouds' drift, the rays, the far
+  school, the motes, the lines on the water and the swaying weed are not
+  drawn on the stage yet: work in progress.) The den is hidden under sand
+  drawn as the painter lays it, and the picture is painted again only when
+  a creature comes, goes or changes, when the pool's clock has come eight
+  seconds apart from the shader's count, and otherwise once an hour: each
+  new picture stands the creatures still for a moment. Until a shader first draws, the app shows
   the picture under it alone, which for the stage's own would be the pool
   with nobody in it and the den at its foot; so the stage starts (and starts
   again when it is switched to, or come back to) on a plain still picture of
   the pool, its creatures in it, which the shader shows as it is for five
   seconds while it warms up. The shader lights each creature as the
-  pool's light falls where it is (but the night's glowing specks and the
-  moon's path on the water stay under them). Each kind's drawing is kept in
+  pool's light falls where it is. Each kind's drawing is kept in
   the den in proportion to the largest it is drawn, as large as the den has
   room for (packed close, some turned a quarter round: in a full pool about
   half of it, on the reef about three eighths), so a creature is a little
   soft within, though the shader sharpens its edges back. The shader draws
-  on the sand over the den the ripples, pebbles, shells and light lines the
+  on the sand over the den the ripples, pebbles and shells the
   painter puts there (an egg, a snail's trail, a want's bubble, or a plant's
   foot that reaches the den is hidden under it).
 - The app makes the stage's picture less sharp the more of the window its

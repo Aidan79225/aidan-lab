@@ -527,13 +527,14 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   const svg = async () =>
     String((await ui.find({type: 'Svg'}))?.props.source ?? '');
   // the stage starts on a plain picture, which its shader shows as it is
-  // while it warms up: the app shows the picture under it alone till then
+  // while it warms up: the app shows the picture under it alone till then.
+  // The shader is told whether the pool is in bloom from the first
   const warming = await ui.find({type: 'Shader'});
   // a pool this small plays the file that declares least
   expect(warming?.props.module).toBe(
     'src/adapter/claude/stage_shader_cover_0_5.ts',
   );
-  expect(warming?.props.values).toEqual({warm: 1});
+  expect(warming?.props.values).toEqual({warm: 1, bloom: 0});
   const plainFirst = await svg();
   expect(plainFirst.startsWith('<svg')).toBe(true);
   expect(plainFirst.includes('#25c871')).toBe(false);
@@ -543,7 +544,10 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   await new Promise(resolve => setTimeout(resolve, 120));
   await clock.advance(100);
   expect(await svg()).toBe(plainFirst);
-  expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({warm: 1});
+  expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({
+    warm: 1,
+    bloom: 0,
+  });
   // classic: ten still pictures a second, with no shader
   const classic = await $.command.run({
     command: 'tidepool',
@@ -568,7 +572,7 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   // it starts afresh, on a plain picture again
   const again = await ui.find({type: 'Shader'});
   expect(String(again?.props.module)).toContain('stage_shader');
-  expect(again?.props.values).toEqual({warm: 1});
+  expect(again?.props.values).toEqual({warm: 1, bloom: 0});
   expect((await svg()).startsWith('<svg')).toBe(true);
   expect(kept).toEqual(['classic', 'smooth']);
 });

@@ -1,30 +1,35 @@
 /**
  * @fileoverview The stage: a backdrop the GPU moves, over one still picture
- * of the pool that leaves every creature out of it. The picture carries the
- * creatures instead in a den along its foot, from the left of what the
- * narrowest window shows of it and within that, where the prompt box mostly
- * covers it. From the left:
+ * of the pool that leaves out of it every creature and all that moves by the
+ * clock: the light of the day, the tide, and the scenery that drifts. The
+ * picture does not depend on the clock, so it stays up until a creature
+ * comes, goes or looks different. It carries the creatures in a den along
+ * its foot, from the left of what the narrowest window shows of it and
+ * within that, where the prompt box mostly covers it. From the left:
  *
- * - the pool's foreground (the rock walls and the weed nearest of all),
- *   drawn small on black over on white, which tells where it stands in front
- *   of the water;
+ * - the pool's foreground (the rock walls), drawn small on black over on
+ *   white, which tells where it stands in front of the water;
  * - a grid of dots whose colours say where each creature stood when the
- *   picture was painted, which drawing it is, and how it moves; how far
- *   into dusk and night the pool is; and what the sand under the den shows:
- *   where the light's lines on it stood, and whether it is the reef's;
+ *   picture was painted, how much higher it stands at high tide, which
+ *   drawing it is, and how it moves; the pool's clock and the painter's at
+ *   that moment; and whether the pool is the reef;
  * - an atlas, each kind's one drawing in a cell of its own (some turned a
  *   quarter round, to pack the closer), on black, and beside it the same
  *   on white, which together tell how see-through each of its points is.
  *
- * The den is painted over the pool's light, so that its drawings keep their
- * own colours. The shader (stage_shader.ts) reads them back and draws every
- * creature where it is at each frame, in the order the painter put them
- * down, behind the foreground, and lights it as the painter lights the pool
- * where it is. This file lays the den out, writes the dots, reads them back as
- * the shader does, and moves a creature as the shader does (`motionAt`), so
- * that a test can hold the shader's arithmetic to the painter's. The two
- * files share the numbers below; a test holds them to it.
+ * The picture is painted without the pool's light. The shader
+ * (stage_shader.ts) reads the dots back, runs the two clocks on from them,
+ * and from those lights the pool, draws the water up to where the tide
+ * stands, and draws every creature where it is at each frame, in the order
+ * the painter put them down, behind the foreground, lit as the pool is
+ * where it is. This file lays the den out, writes the dots, reads them back
+ * as the shader does, and moves a creature and the tide as the shader does
+ * (`motionAt`, `tideLevelAt`), so that a test can hold the shader's
+ * arithmetic to the painter's. The two files share the numbers below; a
+ * test holds them to it.
  */
+
+import {TIDE_HIGH_FROM, TIDE_PERIOD} from '../../domain/sim.js';
 
 /** The picture's own size, in its units. */
 export const PICTURE = {width: 800, height: 500};
@@ -100,11 +105,60 @@ export const ATLAS_SHARES = {most: 2, least: 0.05, halvings: 20};
 export const MOST_ATLAS_SCALE = 4;
 
 /**
- * How fast the light's lines on the sand move (pool_painter.js): each is two
- * waves, the first going one way and the second the other, so many radians
- * a second.
+ * The pool's clock (sim.js's `tideT`), in seconds: a day is this long, a
+ * whole number of tides, and the clock's dot says where in it the pool was
+ * when the picture was painted.
  */
-export const GLINT_RATES = [0.9, 1.3];
+export const DAY = 360;
+
+/**
+ * The tide, in seconds of the pool's clock: how long one lasts and from
+ * when in it the water is high (sim.js), and how long the water takes to
+ * rise or fall on the stage. The painter's water steps from one height to
+ * the other; the shader eases it over this long from that moment.
+ */
+export const TIDE = {period: TIDE_PERIOD, highFrom: TIDE_HIGH_FROM, ease: 4};
+
+/** How high the reef's water stands, always (pool_painter.js). */
+export const REEF_LEVEL = 0.5;
+
+/**
+ * The painter's clock (a picture's `time`), which its scenery and its
+ * creatures move by, is handed to the stage's pictures wrapped to this many
+ * seconds (game.ts): its dot says where in them the picture was painted.
+ */
+export const TM_SPAN = 4096;
+
+/**
+ * The band of the picture the water's edge moves in: from above the highest
+ * the wave stands at high tide down to below the lowest it stands at low
+ * tide, in the tide pool and on the reef (whose water stands at one height,
+ * and on whose wall a polyp grows a little below it). The picture shows the
+ * sky down to the band's foot, with the still water layer cut off straight
+ * there, and the shader draws the water in the band up to the wave; it
+ * draws it a little past the foot too, so that the cut, blurred, never
+ * shows.
+ */
+export const BAND = {top: 84, foot: {tide: 156, reef: 130}, past: 2.5};
+
+/**
+ * @param {number} clock The pool's clock, in seconds.
+ * @param {boolean} isReef
+ * @return {number} How high the water stands on the stage then, 0 at low
+ *     tide to 1 at high: the painter's own height, eased from the moment it
+ *     steps.
+ */
+export function tideLevelAt(clock, isReef) {
+  if (isReef) {
+    return REEF_LEVEL;
+  }
+  const into = ((clock % TIDE.period) + TIDE.period) % TIDE.period;
+  const eased = from => {
+    const k = Math.min(1, Math.max(0, (into - from) / TIDE.ease));
+    return k * k * (3 - 2 * k);
+  };
+  return into >= TIDE.highFrom ? eased(TIDE.highFrom) : 1 - eased(0);
+}
 
 /** The most creatures the stage carries, and the most kinds of drawing. */
 export const MOST_CREATURES = 240;
@@ -115,7 +169,7 @@ export const MOST_KINDS = 64;
 export const KNOWN = [37, 200, 113];
 
 /** How many dots the header takes, each kind, and each creature. */
-export const HEADER_DOTS = 11;
+export const HEADER_DOTS = 9;
 export const KIND_DOTS = 5;
 export const CREATURE_DOTS = 7;
 
@@ -124,6 +178,10 @@ const WHOLE = 16777215;
 
 /** Half of a dot: 12 bits. */
 const HALF_WHOLE = 4095;
+
+/** The two parts a creature's first dot is split in: 16 bits and 8. */
+const TWO_THIRDS_WHOLE = 65535;
+const THIRD_WHOLE = 255;
 
 /** Header numbers are kept to a sixteenth of a unit. */
 export const FINE = 16;
@@ -184,7 +242,9 @@ export function coverOf(den, creatures) {
 
 /**
  * What each creature's dots say, and the ranges they span:
- * - where it stood when painted, x and y (24 bits each);
+ * - where it stood when painted at low tide, x (16 bits) and y (24 bits),
+ *   and how much higher it stands at high tide (8 bits): between the two
+ *   the shader mixes by how high the water stands;
  * - its kind (6 bits), what it does (6 bits) and its size (12 bits);
  * - its first motion: a swing across, or a lean about its foot: how far
  *   either way (12 bits), where in its swing it was (12 bits), and how many
@@ -197,6 +257,7 @@ export function coverOf(den, creatures) {
 export const RANGES = {
   x: [-400, 1200],
   y: [-400, 900],
+  rise: [0, 63.75],
   scale: [0, 8],
   across: [0, 1000],
   lean: [0, 0.5],
@@ -309,9 +370,10 @@ export function hex(bytes) {
 const KNOWN_WHOLE = wholeOfBytes(KNOWN);
 
 /**
- * A creature as the stage keeps it: where it stood, which drawing, and how
- * it moves, in numbers the dots can say.
- * @typedef {{x: number, y: number, kind: number, flags: number,
+ * A creature as the stage keeps it: where it stood at low tide, how much
+ * higher it stands at high tide, which drawing, and how it moves, in numbers
+ * the dots can say.
+ * @typedef {{x: number, y: number, rise: number, kind: number, flags: number,
  *     scale: number, aRange: number, aAngle: number, aRate: number,
  *     bRange: number, bAngle: number, bRate: number}} Creature
  */
@@ -321,15 +383,17 @@ const KNOWN_WHOLE = wholeOfBytes(KNOWN);
  *     said: (!Object|undefined)}} put What the painter put down: where,
  *     how large, which way it faces, and what it said of how it moves.
  * @param {number} kind Which drawing it is, in the atlas.
+ * @param {number=} rise How much higher it stands at high tide.
  * @return {!Creature}
  */
-export function creatureOf(put, kind) {
+export function creatureOf(put, kind, rise = 0) {
   const said = put.said || {};
   let flags = 0;
   const facing = (put.dir < 0 ? -1 : 1) * (put.scale < 0 ? -1 : 1);
   const creature = {
     x: put.x,
     y: put.y,
+    rise,
     kind,
     flags: 0,
     scale: Math.abs(put.scale),
@@ -383,7 +447,8 @@ export function creatureDots(creature) {
   const a = creature.flags & FLAGS.leans ? RANGES.lean : RANGES.across;
   const b = creature.flags & FLAGS.floats ? RANGES.angle : RANGES.upDown;
   return [
-    wholeOf(creature.x, RANGES.x, WHOLE),
+    wholeOf(creature.rise, RANGES.rise, THIRD_WHOLE) * (TWO_THIRDS_WHOLE + 1) +
+      wholeOf(creature.x, RANGES.x, TWO_THIRDS_WHOLE),
     wholeOf(creature.y, RANGES.y, WHOLE),
     creature.kind * 262144 +
       creature.flags * 4096 +
@@ -412,9 +477,12 @@ export function readCreature(dots) {
   const b = flags & FLAGS.floats ? RANGES.angle : RANGES.upDown;
   const [aRange, aAngle] = split(dots[3]);
   const [bRange, bAngle] = split(dots[5]);
+  const rise = Math.floor(dots[0] / (TWO_THIRDS_WHOLE + 1));
+  const x = dots[0] - rise * (TWO_THIRDS_WHOLE + 1);
   return {
-    x: valueOf(dots[0], RANGES.x, WHOLE),
+    x: valueOf(x, RANGES.x, TWO_THIRDS_WHOLE),
     y: valueOf(dots[1], RANGES.y, WHOLE),
+    rise: valueOf(rise, RANGES.rise, THIRD_WHOLE),
     kind,
     flags,
     scale: valueOf(dots[2] % 4096, RANGES.scale, HALF_WHOLE),
@@ -460,17 +528,19 @@ export function waveAt(x, first, second, t) {
  * shader puts it.
  * @param {!Creature} creature
  * @param {number} t
+ * @param {number=} level How high the water stands then, 0 at low tide to
+ *     1 at high.
  * @return {{x: number, y: number, across: number, long: number,
  *     lean: number}} Its foot; how wide it is drawn, -1 to 1 (facing back
  *     to facing on); how much longer than tall (a stretch); and its lean
  *     about its foot, in radians.
  */
-export function motionAt(creature, t) {
+export function motionAt(creature, t, level = 0) {
   const {flags} = creature;
   const aNow = creature.aAngle + creature.aRate * t;
   const bNow = creature.bAngle + creature.bRate * t;
   let x = creature.x;
-  let y = creature.y;
+  let y = creature.y - creature.rise * level;
   let across = flags & FLAGS.flipped ? -1 : 1;
   let lean = 0;
   let long = 1;
@@ -733,14 +803,14 @@ export function layDen(kinds, creatures) {
 /**
  * @param {!Den} den
  * @param {!Array<!Creature>} creatures
- * @param {{dusk: number, night: number}} light How far into dusk and into
- *     night the pool is, 0 to 1 each (pool_painter.js's `lightOf`).
- * @param {{time: number, isReef: boolean}} sand What the sand under the den
- *     shows: the seconds the picture was painted at, where the light's lines
- *     on it stood then, and whether it is the reef's, whiter.
+ * @param {{clock: number, time: number, isReef: boolean}} pool The pool's
+ *     clock and the painter's at the moment the picture is painted for, in
+ *     seconds, and whether the pool is the reef: its water stands at one
+ *     height, and its sand is whiter.
  * @return {!Array<number>} Every dot's whole number, first to last.
  */
-export function stageDots(den, creatures, light, sand) {
+export function stageDots(den, creatures, pool) {
+  const within = (value, span) => ((value % span) + span) % span;
   const fine = value => Math.round(value * FINE);
   const dots = [
     KNOWN_WHOLE,
@@ -749,11 +819,9 @@ export function stageDots(den, creatures, light, sand) {
     fine(den.left),
     fine(den.right),
     fine(den.whiteOffset),
-    wholeOf(light.dusk, [0, 1], WHOLE),
-    wholeOf(light.night, [0, 1], WHOLE),
-    wholeOf(wrapped(sand.time * GLINT_RATES[0]), RANGES.angle, WHOLE),
-    wholeOf(wrapped(-sand.time * GLINT_RATES[1]), RANGES.angle, WHOLE),
-    sand.isReef ? 1 : 0,
+    wholeOf(within(pool.clock, DAY), [0, DAY], WHOLE),
+    wholeOf(within(pool.time, TM_SPAN), [0, TM_SPAN], WHOLE),
+    pool.isReef ? 1 : 0,
   ];
   for (const cell of den.cells) {
     dots.push(
@@ -775,8 +843,7 @@ export function stageDots(den, creatures, light, sand) {
  * Reads the dots back as the shader does.
  * @param {!Array<number>} dots Every dot's whole number.
  * @return {?{den: {left: number, right: number, whiteOffset: number,
- *     cells: !Array<!Cell>}, light: {dusk: number, night: number},
- *     sand: {glints: !Array<number>, isReef: boolean},
+ *     cells: !Array<!Cell>}, clock: number, time: number, isReef: boolean,
  *     creatures: !Array<!Creature>}}
  *     What they say; null where the first or last is not `KNOWN`.
  */
@@ -819,11 +886,9 @@ export function readStage(dots) {
       whiteOffset: dots[5] / FINE,
       cells,
     },
-    light: {dusk: dots[6] / WHOLE, night: dots[7] / WHOLE},
-    sand: {
-      glints: [dots[8], dots[9]].map(dot => valueOf(dot, RANGES.angle, WHOLE)),
-      isReef: dots[10] === 1,
-    },
+    clock: valueOf(dots[6], [0, DAY], WHOLE),
+    time: valueOf(dots[7], [0, TM_SPAN], WHOLE),
+    isReef: dots[8] === 1,
     creatures,
   };
 }

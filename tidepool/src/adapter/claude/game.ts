@@ -37,10 +37,11 @@ import {
   pictureKey,
   poolPicture,
   castKey,
+  wantsIn,
   residentIcon,
   spotsIn,
 } from './pool_picture.js';
-import {COVERS, PICTURE} from './stage.js';
+import {COVERS, PICTURE, TM_SPAN} from './stage.js';
 
 /**
  * What the store keeps: the pool, the language, which sitting at the pool
@@ -172,24 +173,56 @@ const BACKDROP_PICTURE = {
 export const BACKDROP_FRAME_MS = 100;
 
 /**
- * The stage's picture (stage.js): the backdrop's, with every creature left
- * out of the pool for the GPU to draw. It is long, and holds the GPU's place
- * for as long as it shows: a new one starts the GPU over.
+ * The stage's picture (stage.js): the backdrop's, with every creature and
+ * all that moves by the clock left out of the pool for the GPU to draw. It
+ * is long, and holds the GPU's place for as long as it shows: a new one
+ * starts the GPU over.
  */
 const STAGE_PICTURE = {...BACKDROP_PICTURE, limit: 120000, isStaging: true};
 
 /**
  * When the stage paints a new picture, which starts the GPU over, with a
  * pause the creatures stand still for: once its creatures have looked
- * different for a moment (so that a run of changes makes one picture), no
- * sooner than a while after the last one; and for the scenery alone (the
- * tide, the bloom, the light of the day), only every few minutes. Each is
- * painted as the pool will be a moment on, when it shows.
+ * different for a moment (so that a run of changes makes one picture; for
+ * the bubble of what a kind wants alone, a longer moment), no sooner than a
+ * while after the last one. The tide, the bloom and the light of the day
+ * make none: the GPU draws them from the clock. Each picture is painted as
+ * the pool will be a moment on, when it shows.
  */
 const STAGE_SETTLE_MS = 1500;
+const STAGE_WANTS_MS = 10000;
 const STAGE_FEWEST_MS = 5000;
-const STAGE_SCENERY_MS = 5 * 60 * 1000;
 const STAGE_AHEAD_MS = 1000;
+
+/**
+ * The GPU runs the pool's clock on by itself from the moment its picture
+ * was painted for. Where the pool's own clock has come this many seconds
+ * apart from that (time away, a save taken up, a spring tide), the picture
+ * is painted anew, for that alone no sooner than so long after the last
+ * time: a tide a little out of step does no harm, and a pool starting over
+ * every few seconds would.
+ */
+const STAGE_DRIFT_S = 8;
+const STAGE_DRIFT_FEWEST_MS = 60 * 1000;
+
+/**
+ * The longest one picture of the stage stays up: the GPU counts its seconds
+ * in numbers that grow coarse after hours, so its picture is painted anew
+ * before they do.
+ */
+const STAGE_LONGEST_MS = 60 * 60 * 1000;
+
+/**
+ * @param ms A moment, in milliseconds.
+ * @return The painter's clock then, in seconds, as the backdrop's pictures
+ *     are handed it: wrapped to `TM_SPAN`, which the stage's dots can say and
+ *     its shader count on from. Once in that long the scenery skips; the
+ *     pane's pictures, whose marks are born by the clock, keep it whole.
+ */
+function pictureTime(ms: number): number {
+  const span = TM_SPAN * 1000;
+  return (((ms % span) + span) % span) / 1000;
+}
 
 /**
  * How long the stage goes unasked before it is taken to have been away: a
@@ -316,16 +349,25 @@ export class Game {
   private backKept: Notice[] = [];
   /** The backdrop last painted, and its moment. */
   private backdrop: {at: number; source: string} | null = null;
-  /** The stage's picture, what it shows, when it was painted, and the
-   * cover its shader is to declare for its creatures. */
+  /** The stage's picture, what it shows (its creatures, and the kind whose
+   * want), when it was painted, the cover its shader is to declare for its
+   * creatures, the pool's clock then, and how long it has played since, in
+   * milliseconds: what its shader has added to that clock. */
   private stage: {
     cast: string;
+    wants: string;
     source: string;
     since: number;
     cover: number;
+    clock: number;
+    played: number;
   } | null = null;
-  /** A look of the creatures the stage has not painted yet, and since when. */
-  private stageWaiting: {cast: string; since: number} | null = null;
+  /** A look of the creatures the stage has not painted yet, since when, and
+   * how long it is to hold before it is painted. */
+  private stageWaiting: {look: string; since: number; settle: number} | null =
+    null;
+  /** When the stage last painted a picture for its clock alone. */
+  private stageDriftAt = -Infinity;
   /** When the stage was last asked for its picture. */
   private stageAskedAt = -Infinity;
   /** The plain picture the stage starts on, since when, the cover the
@@ -1094,57 +1136,99 @@ export class Game {
     }
     const source: string = poolPicture(this.session, {
       ...BACKDROP_PICTURE,
-      time: at / 1000,
+      time: pictureTime(at),
     });
     this.backdrop = {at, source};
     return source;
   }
 
   /**
+   * The pool's clock at `now`, in seconds: its tide clock, which moves at
+   * each pass of time, and what has gone by since the last.
+   */
+  private poolClock(now: number): number {
+    return this.session.state.tideT + Math.max(0, now - this.lastTick) / 1000;
+  }
+
+  /**
    * The stage's picture at `now`: the pool with every creature left out,
    * carried in a den at its foot for the GPU to draw where it is at each
-   * frame (stage.js). The same picture as long as its creatures look
-   * the same, for a few minutes at most: the tide, the bloom and the light
-   * about them are only painted anew with them, or when those are up.
+   * frame (stage.js), and without its light, its tide or its drifting
+   * scenery, which the GPU draws from the clock. The same picture as long as
+   * its creatures look the same: it is painted anew for them, for a clock
+   * that has come apart from the GPU's, and once in a long while.
    */
   stagePicture(now: number): string {
-    const cast = castKey(this.session);
-    const isBack = now - this.stageAskedAt > STAGE_AWAY_MS;
+    const sinceAsked = now - this.stageAskedAt;
+    const isBack = sinceAsked > STAGE_AWAY_MS;
     this.stageAskedAt = now;
     const kept = this.stage;
-    // a clock set back counts from where it now is
-    if (kept !== null && now < kept.since) {
-      kept.since = now;
+    const cast = castKey(this.session);
+    const wants: string = wantsIn(this.session, kept?.wants ?? '');
+    const clock = this.poolClock(now);
+    let isAdrift = false;
+    if (kept !== null) {
+      // its shader has played on for as long as it has been asked for
+      kept.played += Math.min(Math.max(sinceAsked, 0), STAGE_AWAY_MS);
+      // a clock set back counts from where it now is
+      kept.since = Math.min(kept.since, now);
+      this.stageDriftAt = Math.min(this.stageDriftAt, now);
+      const drift = Math.abs(clock - kept.clock - kept.played / 1000);
+      isAdrift =
+        drift > STAGE_DRIFT_S &&
+        now - this.stageDriftAt >= STAGE_DRIFT_FEWEST_MS;
     }
     if (this.stageWaiting !== null && now < this.stageWaiting.since) {
       this.stageWaiting.since = now;
     }
-    if (kept !== null && !(isBack && kept.cast !== cast)) {
-      if (kept.cast === cast && now - kept.since < STAGE_SCENERY_MS) {
+    const isChanged =
+      kept !== null && (kept.cast !== cast || kept.wants !== wants);
+    if (kept !== null && !(isBack && isChanged)) {
+      const isDue = now - kept.since >= STAGE_LONGEST_MS;
+      if (!isChanged) {
         this.stageWaiting = null;
-        return kept.source;
-      }
-      if (
-        kept.cast !== cast &&
-        (this.stageWaiting === null || this.stageWaiting.cast !== cast)
-      ) {
-        this.stageWaiting = {cast, since: now};
+        if (!isDue && !isAdrift) {
+          return kept.source;
+        }
+      } else {
+        const look = cast + '|' + wants;
+        if (this.stageWaiting === null || this.stageWaiting.look !== look) {
+          this.stageWaiting = {
+            look,
+            since: now,
+            // a want's bubble alone is not worth a pause so soon
+            settle: kept.cast === cast ? STAGE_WANTS_MS : STAGE_SETTLE_MS,
+          };
+        }
       }
       if (
         (this.stageWaiting !== null &&
-          now - this.stageWaiting.since < STAGE_SETTLE_MS) ||
+          now - this.stageWaiting.since < this.stageWaiting.settle) ||
         now - kept.since < STAGE_FEWEST_MS
       ) {
         return kept.source;
       }
     }
+    if (kept !== null && !isChanged && isAdrift) {
+      this.stageDriftAt = now;
+    }
     const staged = {cover: COVERS[0] ?? 2};
     const source: string = poolPicture(this.session, {
       ...STAGE_PICTURE,
-      time: (now + STAGE_AHEAD_MS) / 1000,
+      time: pictureTime(now + STAGE_AHEAD_MS),
+      clock: clock + STAGE_AHEAD_MS / 1000,
+      wants: wants === '' ? null : wants,
       staged,
     });
-    this.stage = {cast, source, since: now, cover: staged.cover};
+    this.stage = {
+      cast,
+      wants,
+      source,
+      since: now,
+      cover: staged.cover,
+      clock,
+      played: 0,
+    };
     this.stageWaiting = null;
     return source;
   }
@@ -1156,13 +1240,17 @@ export class Game {
    * then its own picture (`stagePicture`). And the cover the shader is to
    * declare for its creatures, which says which file plays it: one shader
    * plays from the warm-up on, so it is the one its first picture needs, and
-   * a picture that needs more starts another, warming up again.
+   * a picture that needs more starts another, warming up again. And whether
+   * the pool is in bloom, which no picture of the stage's shows: its shader
+   * is told.
    */
   stageScene(now: number): {
     source: string;
     isWarming: boolean;
     cover: number;
+    isBlooming: boolean;
   } {
+    const isBlooming = this.session.state.bloom >= 1;
     const isBack = now - this.stageAskedAt > STAGE_AWAY_MS;
     let warm = this.stageWarm;
     // a clock set back moves the warm-up back with it: what of it has
@@ -1178,7 +1266,12 @@ export class Game {
     }
     if (now - warm.since < STAGE_WARM_MS) {
       this.stageAskedAt = now;
-      return {source: warm.source, isWarming: true, cover: warm.cover};
+      return {
+        source: warm.source,
+        isWarming: true,
+        cover: warm.cover,
+        isBlooming,
+      };
     }
     if (!warm.isOver) {
       // the picture painted as it began may be out of date: the shader
@@ -1192,9 +1285,14 @@ export class Game {
     if (needed > warm.cover) {
       // its creatures have come to cover more than this shader declares
       warm = this.warmUp(now, needed);
-      return {source: warm.source, isWarming: true, cover: warm.cover};
+      return {
+        source: warm.source,
+        isWarming: true,
+        cover: warm.cover,
+        isBlooming,
+      };
     }
-    return {source, isWarming: false, cover: warm.cover};
+    return {source, isWarming: false, cover: warm.cover, isBlooming};
   }
 
   /**
@@ -1209,7 +1307,7 @@ export class Game {
       isOver: false,
       source: poolPicture(this.session, {
         ...BACKDROP_PICTURE,
-        time: now / 1000,
+        time: pictureTime(now),
       }),
       since: now,
       cover,
