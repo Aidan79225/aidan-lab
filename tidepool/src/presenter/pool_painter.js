@@ -123,23 +123,25 @@ function wantsOf(st, r) {
  * @param {number} x The bubble's middle.
  * @param {number} y
  * @param {number} scale The picture's unit.
+ * @param {number=} enlarged How many times larger the surface shows what is
+ *     drawn here, where it stamps it: the outline is drawn that much
+ *     thinner, to come out as thick as it does anywhere.
  */
-function wantsBubble(c, eats, x, y, scale) {
-  const q = 15;
-  c.save();
-  c.translate(x, y);
-  c.scale(scale, scale);
+function wantsBubble(c, eats, x, y, scale, enlarged = 1) {
+  const q = 15 * scale;
   c.fillStyle = 'rgba(255,255,255,0.95)';
   c.strokeStyle = '#1d566d';
-  c.lineWidth = 1.6 / scale;
+  // the outline is as thick at every size
+  c.lineWidth = 1.6 / enlarged;
   c.beginPath();
-  c.arc(0, 0, q, 0.62 * Math.PI, 0.38 * Math.PI);
-  c.lineTo(0, q * 1.45);
+  c.arc(x, y, q, 0.62 * Math.PI, 0.38 * Math.PI);
+  c.lineTo(x, y + q * 1.45);
   c.closePath();
   c.fill();
   c.stroke();
-  c.translate(-11, -11.5);
-  c.scale(0.25, 0.25);
+  c.save();
+  c.translate(x - 11 * scale, y - 11.5 * scale);
+  c.scale(0.25 * scale, 0.25 * scale);
   A.icon88(c, eats);
   c.restore();
 }

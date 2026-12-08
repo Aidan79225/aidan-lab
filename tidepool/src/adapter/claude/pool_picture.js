@@ -461,8 +461,11 @@ function paintPicture(session, options, detail) {
       view.waterline = isReef ? BAND.foot.reef : BAND.foot.tide;
       // a want's bubble, and the glow of a resident that is ready and
       // about, each a creature of its own kind that goes with its host
+      // (stamped at the picture's unit, so drawn with an outline as much
+      // thinner)
+      const unit = unitOf(width, height);
       view.putWants = makeStamp(
-        wantsBubble,
+        (c, eats, x, y, scale) => wantsBubble(c, eats, x, y, scale, unit),
         eats => 'w-' + eats,
         1,
         false,

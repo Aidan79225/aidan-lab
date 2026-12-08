@@ -1184,6 +1184,36 @@ const fresh = () => new Session(sim.newState(0), seeded());
         Math.max(...row) + band.WALL_EDGE_HALF + 1 < constant('WALL_REACH'),
       );
     }
+    // and nothing grows on the walls there, which the shader would paint
+    // the plain wall over: the moss and the reef's polyps start below it
+    for (const part of [
+      'const y = H * (0.3 + rnd(i * 2.7 + side * 9) * 0.65);',
+      "blob(f, mirror(base * 0.9), y, 6 * u, 3.4 * u, 'rgba(86,170,104,0.9)');",
+      'for (let i = 0; i < 6; i++) {\n      const y = H * (0.3 + rnd(i * 2.7',
+      'const y = H * (0.3 + rnd(i * 3.7 + side * 5) * 0.65);',
+      'for (let i = 0; i < 7; i++) {\n        const y = H * (0.3 + rnd(i * 3.7',
+      'y,\n          5.5 * u,\n          4 * u,',
+    ]) {
+      assert.ok(
+        art.replace(/\r\n/g, '\n').includes(part),
+        'art.js grows the walls over so: ' + part,
+      );
+    }
+    const unit = Math.min(width, height) / 400;
+    assert.ok(art.includes('Math.min(1.7, Math.min(W, H) / 400)'));
+    [0, 1].forEach(side => {
+      for (let i = 0; i < 6; i++) {
+        const y = height * (0.3 + rnd(i * 2.7 + side * 9) * 0.65);
+        assert.ok(y - 3.4 * unit - 1 > foot, `moss ${side} ${i}`);
+      }
+      for (let i = 0; i < 7; i++) {
+        const y = height * (0.3 + rnd(i * 3.7 + side * 5) * 0.65);
+        assert.ok(
+          y - 4 * unit - 1 > STAGE.BAND.foot.reef + STAGE.BAND.past,
+          `polyp ${side} ${i}`,
+        );
+      }
+    });
     // the light's small picture has a point on each of the picture's
     // edges and on each of the dusk's stops
     assert.strictEqual(
@@ -1454,7 +1484,10 @@ const fresh = () => new Session(sim.newState(0), seeded());
         assert.notStrictEqual(other, first, 'its clock is said');
       }
       // (a snail's trail stays in the picture, where the snail was when it
-      // was painted: the one thing in it that the moment moves)
+      // was painted, and the moment moves it; so it does an egg nearly out,
+      // which rocks, an egg's cracks, and the glow of an egg or of a
+      // sleeper that is ready, which pulses: this pool's egg is cold and
+      // its ready ones are about)
       const snailless = (tideT, bloom, time) => {
         const session = pool(tideT, bloom);
         session.state.counts.snail = 0;

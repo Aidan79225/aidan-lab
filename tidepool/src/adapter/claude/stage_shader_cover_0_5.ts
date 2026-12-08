@@ -269,8 +269,8 @@ const LIGHT_STEP_X = 20;
 const LIGHT_STEP_Y = 10;
 
 /** Where in a drawing, read back, it is this faint or fainter, it is taken
- * for clear water: the light over the den is never quite even. Fully there
- * from the second. */
+ * for clear water: the den's black and white, as the app draws them at the
+ * pane's size, are never quite even. Fully there from the second. */
 const FAINT = 0.03;
 const SOLID = 0.12;
 
@@ -705,8 +705,8 @@ const kinds: Buffer = buffer(
  * @param onBlack Something as drawn on black.
  * @param onWhite The same, drawn on white.
  * @return How much of what lies behind it shows through, 0 to 1: what of the
- *     white shows through it. The den lies over the pool's light, so its
- *     black and white are black and white.
+ *     white shows through it. The picture is painted without the pool's
+ *     light, so the den's black and white are black and white.
  */
 const throughOf = (onBlack: vec4, onWhite: vec4): number => {
   const shown = vec3(onWhite.rgb - onBlack.rgb);
