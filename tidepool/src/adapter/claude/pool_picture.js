@@ -33,12 +33,22 @@ import {
   MOTION_STYLE,
   TRAIL,
   creatureMotion,
+  creatureVelocity,
   creaturePose,
   creatureTrail,
   sceneryMotion,
   sceneryTrail,
 } from './svg_motion.js';
 import {ROOT_ATTRIBUTES, SvgContext} from './svg_context.js';
+import {
+  CORNER,
+  DOT,
+  DOT_STEP,
+  HALF,
+  LARGEST,
+  dotColors,
+  isSwimmer,
+} from './gpu_swim.js';
 
 /** The effects of the moment, none of which a still picture shows. */
 const NOTHING_PASSING = {
@@ -73,9 +83,11 @@ const ICON_SIZE = 88;
  * @param {boolean} moves Whether it moves as the painter says, or stands
  *     where it is at the moment painted, with fading copies behind it of
  *     where it was a moment before.
+ * @param {?{swimmer: ?Object}=} lift Where to keep the first swimmer, left
+ *     out of the picture for the GPU to move, if one is to be.
  * @return {function(...*)}
  */
-function makeStamp(draw, keyOf, low, moves) {
+function makeStamp(draw, keyOf, low, moves, lift = null) {
   return (c, id, x, y, scale, dir, tm, seed, mood, shadow, stretch, said) => {
     const motion = moves ? said : undefined;
     const isContent = mood === undefined || mood >= CONTENT_FROM;
@@ -85,6 +97,10 @@ function makeStamp(draw, keyOf, low, moves) {
     });
     const long = stretch || 1;
     const facing = dir < 0 ? -1 : 1;
+    if (lift && !lift.swimmer && isSwimmer(said)) {
+      lift.swimmer = {key, x, y, scale, facing, said};
+      return;
+    }
     // one that turns is drawn facing one way or the other, never mid-turn
     const across = motion && motion.turns ? facing : dir;
     const stamp = groups => {
@@ -184,6 +200,60 @@ function write(frame, width, height, context, style) {
 }
 
 /**
+ * Paints the two squares the trial's swimmer is carried in, on black and on
+ * white, facing on. They are painted before the pool's light (dusk, night,
+ * the darker edges), which then lies over them as over the swimmer's
+ * neighbours; the shader takes the light back out where it reads the
+ * swimmer, and puts it on again where it draws it.
+ * @param {!SvgContext} context
+ * @param {?Object} lifted The swimmer `makeStamp` kept, or null for none.
+ */
+function paintSquares(context, lifted) {
+  const side = 2 * HALF;
+  const drawn = lifted ? Math.min(Math.abs(lifted.scale), LARGEST) : 0;
+  for (const {at, color} of [
+    {at: CORNER.black, color: '#000000'},
+    {at: CORNER.white, color: '#ffffff'},
+  ]) {
+    context.fillStyle = color;
+    context.fillRect(at.x - side / 2, at.y - side / 2, side, side);
+    if (lifted) {
+      context.save();
+      context.translate(at.x, at.y);
+      context.scale(drawn, drawn);
+      context.use(lifted.key);
+      context.restore();
+    }
+  }
+}
+
+/**
+ * Paints the dots that say where the trial's swimmer is and how it goes,
+ * over everything, so that each keeps the very colour it says.
+ * @param {!SvgContext} context
+ * @param {?Object} lifted The swimmer `makeStamp` kept, or null for none.
+ */
+function paintDots(context, lifted) {
+  let swimmer = null;
+  if (lifted) {
+    const drawn = Math.min(Math.abs(lifted.scale), LARGEST);
+    const {vx, vy} = creatureVelocity(lifted.said);
+    swimmer = {
+      x: lifted.x,
+      y: lifted.y,
+      vx,
+      vy,
+      size: Math.abs(lifted.scale) / drawn,
+      isBack: lifted.facing < 0,
+    };
+  }
+  dotColors(swimmer).forEach((color, index) => {
+    context.fillStyle = color;
+    context.fillRect(CORNER.dots.x, CORNER.dots.y + index * DOT_STEP, DOT, DOT);
+  });
+}
+
+/**
  * Paints the pool once, at one level of detail.
  * @param {!Session} session
  * @param {!Object} options As `poolPicture` takes them.
@@ -192,9 +262,18 @@ function write(frame, width, height, context, style) {
  * @return {string} An SVG document.
  */
 function paintPicture(session, options, detail) {
-  const {width, height, time, isCalm = false, isStill = false} = options;
+  const {
+    width,
+    height,
+    time,
+    isCalm = false,
+    isStill = false,
+    isLifting = false,
+  } = options;
   const state = session.state;
   const context = new SvgContext();
+  // the trial's swimmer, which the GPU moves: only out of a still picture
+  const lift = isStill && isLifting ? {swimmer: null} : null;
   const layer = () => {
     const made = context.layer();
     return [made, made];
@@ -227,6 +306,7 @@ function paintPicture(session, options, detail) {
       (id, isContent) => id + (isContent ? '' : '-sad'),
       0.3,
       !isStill,
+      lift,
     ),
     // a resident is awake, or asleep
     putResident: makeStamp(
@@ -239,8 +319,13 @@ function paintPicture(session, options, detail) {
     molts: [],
     // a still picture's scenery stays where it is, with fading copies
     mark: isStill ? makeStillMark(context) : makeMark(context),
+    // the trial's squares take the pool's light, as its swimmer would
+    beforeLight: lift ? () => paintSquares(context, lift.swimmer) : undefined,
   };
   paintPool(context, view, time, sim.rates(state));
+  if (lift) {
+    paintDots(context, lift.swimmer);
+  }
   // it fills whatever frame it is put in, and keeps the pool's floor in it
   const frame = 'preserveAspectRatio="xMidYMax slice"';
   return write(frame, width, height, context, isStill ? '' : MOTION_STYLE);
@@ -260,12 +345,14 @@ const DETAILS = [
 /**
  * @param {!Session} session
  * @param {{width: number, height: number, time: number, limit: number,
- *     isCalm: (boolean|undefined), isStill: (boolean|undefined)}} options
+ *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
+ *     isLifting: (boolean|undefined)}} options
  *     The picture's size in its own units, the moment it shows and moves on
  *     from (in seconds, on any clock that keeps running), the most characters
  *     it may run to, whether it is the calm picture: plainly drawn, with
- *     nobody passing through; and whether it is still: the pool as it is at
- *     that moment, with nothing moving. A moving picture is drawn afresh at
+ *     nobody passing through; whether it is still: the pool as it is at
+ *     that moment, with nothing moving; and, for a still one, whether the
+ *     trial's swimmer is left for the GPU to move (gpu_swim.js). A moving picture is drawn afresh at
  *     every frame it is shown in, all of it however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.

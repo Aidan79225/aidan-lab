@@ -17,8 +17,23 @@ import {
   creatureMotion,
   creaturePose,
   creatureTrail,
+  creatureVelocity,
   sceneryTrail,
 } from '../src/adapter/claude/svg_motion.js';
+import {
+  CORNER,
+  DOT,
+  DOT_STEP,
+  FACING,
+  HALF,
+  KNOWN,
+  PICTURE,
+  RANGES,
+  dotColors,
+  isSwimmer,
+  valueOf,
+} from '../src/adapter/claude/gpu_swim.js';
+import {readFileSync} from 'fs';
 import {
   HOURLY,
   backupsOf,
@@ -385,6 +400,115 @@ const fresh = () => new Session(sim.newState(0), seeded());
 
   const icon = creatureIcon('goby', 40);
   assert.ok(icon.startsWith('<svg') && icon.includes('width="40"'));
+}
+
+// the trial: one swimmer left out of a still picture for the GPU to move,
+// carried in a corner of it beside dots that say where it is and how it goes
+{
+  const swing = {range: 10, period: 2 * Math.PI, angle: 0, at: 0};
+  const bob = {range: 5, period: Math.PI, angle: Math.PI / 2, at: 5};
+  assert.ok(isSwimmer({x: swing, y: bob, turns: true}), 'a fish');
+  assert.ok(!isSwimmer({x: swing, turns: true}), 'one on the sand is slow');
+  assert.ok(!isSwimmer({x: swing, y: bob}), 'nor one that never turns');
+  assert.ok(!isSwimmer({x: swing, y: bob, turns: true, lean: swing}));
+  assert.ok(!isSwimmer(undefined));
+  const {vx, vy} = creatureVelocity({x: swing, y: bob});
+  assert.ok(Math.abs(vx - 10) < 1e-9, 'a swing is fastest in its middle');
+  assert.ok(Math.abs(vy) < 1e-9, 'and still at its end');
+  const across = {from: -200, to: 200, period: 10, done: 0.5};
+  assert.strictEqual(creatureVelocity({x: across}).vx, 40);
+  assert.deepStrictEqual(creatureVelocity(undefined), {vx: 0, vy: 0});
+
+  // each dot says its number to within a hair of it
+  const swimmer = {x: 204.5, y: 350, vx: 37.7, vy: -3.1, size: 1.68};
+  const bytes = color =>
+    [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
+  const back = dotColors({...swimmer, isBack: true});
+  assert.deepStrictEqual(bytes(back[0]), KNOWN);
+  ['x', 'y', 'vx', 'vy', 'size'].forEach((key, index) => {
+    const [low, high] = RANGES[key];
+    const read = valueOf(bytes(back[index + 1]), RANGES[key]);
+    assert.ok(Math.abs(read - swimmer[key]) <= (high - low) / 65535, key);
+  });
+  assert.strictEqual(bytes(back[5])[2], FACING.back);
+  assert.strictEqual(
+    bytes(dotColors({...swimmer, isBack: false})[5])[2],
+    FACING.on,
+  );
+  assert.deepStrictEqual(bytes(dotColors(null)[5]), [0, 0, FACING.none]);
+  assert.strictEqual(dotColors(null).length, back.length);
+
+  // the corner lies at the foot of the picture, in the middle, within it
+  assert.ok(CORNER.left > 0 && CORNER.right < PICTURE.width);
+  assert.strictEqual(CORNER.top, PICTURE.height - 2 * HALF - 4);
+  assert.ok(CORNER.dots.y + 5 * DOT_STEP + DOT <= PICTURE.height);
+  assert.ok(CORNER.white.x + HALF < CORNER.dots.x);
+
+  // the shader reads the very corner this lays out
+  const shader = readFileSync(
+    new URL('../src/adapter/claude/gpu_swim_shader.ts', import.meta.url),
+    'utf8',
+  );
+  const constant = name =>
+    Number(new RegExp(`const ${name} = (-?[0-9.]+);`).exec(shader)[1]);
+  const expected = {
+    WIDTH: PICTURE.width,
+    HEIGHT: PICTURE.height,
+    HALF,
+    LEFT: CORNER.left,
+    RIGHT: CORNER.right,
+    TOP: CORNER.top,
+    BLACK_X: CORNER.black.x,
+    WHITE_X: CORNER.white.x,
+    SQUARE_Y: CORNER.black.y,
+    DOT_X: CORNER.dots.x + DOT / 2,
+    DOT_Y: CORNER.dots.y + DOT / 2,
+    DOT_STEP,
+    KNOWN_R: KNOWN[0],
+    KNOWN_G: KNOWN[1],
+    KNOWN_B: KNOWN[2],
+  };
+  for (const [name, value] of Object.entries(expected)) {
+    assert.strictEqual(constant(name), value, name);
+  }
+  ['x', 'y', 'vx', 'vy', 'size'].forEach((key, index) => {
+    const [low, high] = RANGES[key];
+    assert.ok(
+      shader.includes(`wide(dot(${index + 1}), ${low}, ${high})`),
+      'the shader reads ' + key + ' over its range',
+    );
+  });
+
+  // a still picture lifts the first fish, and carries it in the corner
+  const session = fresh();
+  Object.assign(session.state.counts, {algae: 9, crab: 4, goby: 5});
+  const still = {...PICTURE, isCalm: true, isStill: true, time: 9};
+  const lifted = poolPicture(session, {...still, isLifting: true, limit: 1e5});
+  const plain = poolPicture(session, {...still, limit: 1e5});
+  assert.ok(lifted.includes('fill="#25c871"'), 'the first dot is there');
+  assert.ok(!plain.includes('#25c871'), 'and only when lifting');
+  assert.ok(lifted.includes('fill="#000"') && lifted.includes('fill="#fff"'));
+  // a fish was lifted: two stamps of it went into the corner, and it and
+  // its fading copies left the pool
+  const fishes = text => text.split('href="#goby').length - 1;
+  assert.ok(fishes(lifted) <= fishes(plain), 'it left the pool');
+  assert.ok(fishes(lifted) > 2, 'the others swim on');
+  assert.ok(!/NaN|undefined|Infinity/.test(lifted));
+  const count = (text, part) => text.split(part).length - 1;
+  assert.strictEqual(count(lifted, '<g'), count(lifted, '</g>'));
+  // without a fish there is nothing to lift: the dots are still there
+  const empty = fresh();
+  Object.assign(empty.state.counts, {algae: 9, crab: 4});
+  const bare = poolPicture(empty, {...still, isLifting: true, limit: 1e5});
+  assert.ok(bare.includes('fill="#25c871"'));
+  // moving pictures never lift
+  const moving = poolPicture(session, {
+    ...still,
+    isStill: false,
+    isLifting: true,
+    limit: 1e5,
+  });
+  assert.ok(!moving.includes('#25c871'));
 }
 
 // a still picture's fading copies stand where the thing was a moment before

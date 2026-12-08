@@ -471,3 +471,37 @@ test('the backdrop is a still picture, painted afresh as the pool moves on', asy
   expect(next.startsWith('<svg')).toBe(true);
   expect(next).not.toBe(first);
 });
+
+test('the trial hands one swimmer to the GPU, and turns off again', async ($, on) => {
+  mock.store(on);
+  mock.clock(on);
+  on('command.register', () => ({value: {command: 'tidepool'}}));
+  on('ui.open', () => ({value: {isPlaced: true}}));
+  on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
+  on('ui.toast', () => ({value: undefined}));
+  on('ui.log', () => ({value: undefined}));
+  on('session.start', (_, e) => ({cwd: e.cwd}));
+  await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
+  const ui = await $.ui.mount({
+    plugin: 'little-tide-pool',
+    surface: 'desktop',
+    component: 'Backdrop',
+    props: {
+      scene: 'tide-pool',
+      plugin: 'little-tide-pool',
+      glass: {blur: 8, opacity: 0.74},
+    },
+  });
+  expect(await ui.find({type: 'Shader'})).toBeUndefined();
+  const on1 = await $.command.run({command: 'tidepool', args: 'trial'});
+  expect(String(on1.text)).toContain('GPU');
+  const shader = await ui.find({type: 'Shader'});
+  expect(shader?.props.module).toBe('src/adapter/claude/gpu_swim_shader.ts');
+  const source = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  // the corner the shader reads: its first dot says the dots read right
+  expect(source.includes('fill="#25c871"')).toBe(true);
+  expect(source.includes('<style>')).toBe(false);
+  const off = await $.command.run({command: 'tidepool', args: 'trial'});
+  expect(String(off.text)).toContain('ten pictures');
+  expect(await ui.find({type: 'Shader'})).toBeUndefined();
+});

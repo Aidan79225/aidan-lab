@@ -124,6 +124,9 @@ const TEXT = {
     backup_spring: 'before a spring tide',
     backup_restore: 'before going back',
     backupHint: 'Older saves are kept too: /tidepool backups',
+    trialOn:
+      'Trial on: one swimmer in the backdrop is moved by the GPU, sixty times a second. "/tidepool trial" again turns it off.',
+    trialOff: 'Trial off: the backdrop is back to ten pictures a second.',
     stirHint:
       'Every message you send is a tap, and the work Claude does stirs the water: bubbles and visitors come sooner.',
     f_algae: 'Makes its food from sunlight. Everything here starts with it.',
@@ -564,6 +567,9 @@ const TEXT = {
     backup_spring: '大潮之前',
     backup_restore: '還原之前',
     backupHint: '較早的存檔也有留著：/tidepool backups',
+    trialOn:
+      '試驗開啟：背景裡有一隻魚改由 GPU 每秒畫 60 次。再打一次「/tidepool trial」就會關掉。',
+    trialOff: '試驗關閉：背景回到每秒 10 張畫面。',
     stirHint:
       '你送出的每則訊息都算點一下水面；Claude 做的工作會攪動池水，泡泡和訪客來得更快。',
     f_algae: '靠陽光自己製造養分，這裡的一切都從它開始。',

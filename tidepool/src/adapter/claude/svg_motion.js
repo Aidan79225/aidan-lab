@@ -328,3 +328,29 @@ function trailOf(motion, ago, pivot, isLeanWhole) {
   }
   return placing(dx, dy, isLeanWhole ? turnThen : turnThen - turnNow, pivot);
 }
+
+/**
+ * @param {!Object|undefined} motion A swing or a sweep, or none.
+ * @return {number} How fast it goes now, in units a second.
+ */
+function speedOf(motion) {
+  if (!motion) {
+    return 0;
+  }
+  if (isSweep(motion)) {
+    return (motion.to - motion.from) / motion.period;
+  }
+  return motion.range * (TAU / motion.period) * Math.cos(motion.angle);
+}
+
+/**
+ * @param {!Object|undefined} motion What the painter said of a creature.
+ * @return {{vx: number, vy: number}} How fast it is going now, in units a
+ *     second, across and down.
+ */
+export function creatureVelocity(motion) {
+  return {
+    vx: motion ? speedOf(motion.x) : 0,
+    vy: motion ? speedOf(motion.y) : 0,
+  };
+}

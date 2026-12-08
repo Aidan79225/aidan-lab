@@ -30,6 +30,7 @@ import {
   makeTranslator,
   spanText,
 } from '../../presenter/translator.js';
+import {PICTURE} from './gpu_swim.js';
 import {
   creatureIcon,
   effectSeconds,
@@ -156,8 +157,8 @@ const PANE_PICTURE = {width: 640, height: 400, limit: 120000};
  * the engine redraws a backdrop.
  */
 const BACKDROP_PICTURE = {
-  width: 800,
-  height: 500,
+  // the size the trial's shader reads it at (gpu_swim.js)
+  ...PICTURE,
   isCalm: true,
   isStill: true,
   limit: 100000,
@@ -276,8 +277,8 @@ export class Game {
   private backUnkept: Notice[] = [];
   /** The same, once a save has kept what was paid: still to be told. */
   private backKept: Notice[] = [];
-  /** The backdrop last painted, and the moment it shows. */
-  private backdrop: {at: number; source: string} | null = null;
+  /** The backdrops last painted, plain and the trial's, each with its moment. */
+  private backdrops = new Map<boolean, {at: number; source: string}>();
   // the pane's pool: the picture in each of its two places, and which of
   // them holds the pool as it looks now
   private shown: [Shown | null, Shown | null] = [null, null];
@@ -1026,18 +1027,24 @@ export class Game {
   /**
    * The pool as it lies behind the conversation at `now`: one still picture
    * for each moment a backdrop is drawn, so that drawn ten times a second it
-   * moves as the pane's picture does.
+   * moves as the pane's picture does. Lifting, it leaves out one swimmer
+   * for the GPU to move, as the trial does (gpu_swim.js).
    */
-  backdropPicture(now: number): string {
+  backdropPicture(now: number, isLifting = false): string {
     const at = Math.floor(now / BACKDROP_FRAME_MS) * BACKDROP_FRAME_MS;
-    if (this.backdrop === null || this.backdrop.at !== at) {
-      const source: string = poolPicture(this.session, {
-        ...BACKDROP_PICTURE,
-        time: at / 1000,
-      });
-      this.backdrop = {at, source};
+    // the plain picture and the trial's are kept apart: two surfaces may
+    // each ask for one at the same moment
+    const kept = this.backdrops.get(isLifting);
+    if (kept !== undefined && kept.at === at) {
+      return kept.source;
     }
-    return this.backdrop.source;
+    const source: string = poolPicture(this.session, {
+      ...BACKDROP_PICTURE,
+      time: at / 1000,
+      isLifting,
+    });
+    this.backdrops.set(isLifting, {at, source});
+    return source;
   }
 
   /** A creature's small portrait, as the web page's shop shows it. */

@@ -43,6 +43,10 @@ const frame = atom({plugin: 'little-tide-pool', key: 'frame'} as const, 0, {
 let game: Game | undefined;
 let ticks = 0;
 
+// The trial `/tidepool trial` turns on for this session alone: one swimmer
+// in the backdrop moved by the GPU (src/adapter/claude/gpu_swim.js).
+let isTrying = false;
+
 // Every session plays the one pool, so each looks at the store before it
 // does anything to the pool. Those turns are taken one at a time: two at
 // once could take up a pool over a change just made to it.
@@ -140,7 +144,7 @@ export const register: Register = on => {
     await $.command.register({
       name: COMMAND,
       description:
-        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one.',
+        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" turns the GPU swimmer trial on or off.',
     });
     try {
       await $.theme.set(FULL_LOOK);
@@ -162,6 +166,11 @@ export const register: Register = on => {
     const now = Date.now();
     if (verb === 'save') {
       return {text: game.exportSave(now)};
+    }
+    if (verb === 'trial') {
+      isTrying = !isTrying;
+      await update($, frame, count => count + 1);
+      return {text: game.t(isTrying ? 'trialOn' : 'trialOff')};
     }
     if (verb === 'load') {
       const playing = game;
@@ -288,17 +297,24 @@ export const register: Register = on => {
     if (e.props.scene !== BACKDROP_SCENE || game === undefined) {
       return next(e);
     }
-    const {Svg} = $.ui.resolve(e);
+    const {Shader, Svg} = $.ui.resolve(e);
     await read($, frame);
+    const alt =
+      'Your tide pool: sand, rocks, weed, and everyone who lives there';
+
+    if (isTrying && e.surface === 'desktop') {
+      // The trial: one swimmer left out of each picture, carried in a corner
+      // of it, and drawn by the GPU where it is at every frame.
+      return (
+        <Shader module="../src/adapter/claude/gpu_swim_shader.ts">
+          <Svg source={game.backdropPicture(Date.now(), true)} alt={alt} />
+        </Shader>
+      );
+    }
 
     // Ten still pictures a second, each with fading copies of what moves
     // where it was a moment before. An image, not a frame of its own: the
     // app draws an image for less.
-    return (
-      <Svg
-        source={game.backdropPicture(Date.now())}
-        alt="Your tide pool: sand, rocks, weed, and everyone who lives there"
-      />
-    );
+    return <Svg source={game.backdropPicture(Date.now())} alt={alt} />;
   });
 };
