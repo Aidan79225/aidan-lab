@@ -461,6 +461,9 @@ test('the backdrop is a still picture, painted afresh as the pool moves on', asy
     String((await ui.find({type: 'Svg'}))?.props.source ?? '');
   const first = await source();
   expect(first.startsWith('<svg')).toBe(true);
+  // the GPU eases one picture into the next
+  const blend = await ui.find({type: 'Shader'});
+  expect(blend?.props.module).toBe('src/adapter/claude/blend.ts');
   // nothing in it moves by itself: the app would draw it afresh every frame
   expect(first.includes('<style>')).toBe(false);
   expect(first.includes('animation')).toBe(false);
