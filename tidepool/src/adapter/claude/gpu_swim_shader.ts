@@ -57,6 +57,11 @@ const KNOWN_R = 37;
 const KNOWN_G = 200;
 const KNOWN_B = 113;
 
+/** Where the signal dot sits in from the window's left edge, and its size,
+ * in points. */
+const SIGNAL_IN = 24;
+const SIGNAL_SIZE = 9;
+
 /**
  * The longest a picture's swimmer is drawn on for, in seconds: past it, the
  * pictures have stopped coming, and it waits for the next where it is.
@@ -148,10 +153,12 @@ const pool = picture(p => {
   // what of the picture the window shows, across, in its units
   const shownLeft = pictureOf(vec2(0, 0)).x + 1;
   const shownRight = pictureOf(vec2(1, 0)).x - 1;
-  // a dot at the top of the sky says the shader plays: green if it reads
-  // the dots, red if it reads them wrong; none at all, and it does not play
-  const shownTop = pictureOf(vec2(0, 1)).y;
-  const isSignal = length(vec2(s - vec2(WIDTH / 2, shownTop + 14))) < 6;
+  // a dot by the left edge of the window, halfway up, where no panel lies
+  // over the pool, says the shader plays: green if it reads the dots, red if
+  // it reads them wrong; none at all, and it does not play
+  const isSignal =
+    length(vec2(vec2(p.uv * size) - vec2(SIGNAL_IN, size.y * 0.5))) <
+    SIGNAL_SIZE;
   const signal = (color: vec4): vec4 =>
     isSignal ? vec4(0.2, 0.85, 0.35, 1) : color;
   let under = scene.sample(p.uv);

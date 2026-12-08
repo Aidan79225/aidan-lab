@@ -125,7 +125,7 @@ const TEXT = {
     backup_restore: 'before going back',
     backupHint: 'Older saves are kept too: /tidepool backups',
     trialOn:
-      'Trial on: one fish in the backdrop is moved by the GPU, sixty times a second. A dot at the top of the sky says how it goes: green, the GPU draws; red, it misreads the picture; none, it does not play. "/tidepool trial" again holds the picture still.',
+      'Trial on: one fish in the backdrop is moved by the GPU, sixty times a second. A dot by the left edge of the window, halfway up, says how it goes: green, the GPU draws; red, it misreads the picture; none, it does not play. "/tidepool trial" again holds the picture still.',
     trialStill:
       'Trial, held still: the picture under the fish no longer changes, and the fish stands where it was. If it shows now and did not before, each new picture starts the GPU over. "/tidepool trial" again turns the trial off.',
     trialOff: 'Trial off: the backdrop is back to ten pictures a second.',
@@ -570,7 +570,7 @@ const TEXT = {
     backup_restore: '還原之前',
     backupHint: '較早的存檔也有留著：/tidepool backups',
     trialOn:
-      '試驗開啟：背景裡有一隻魚改由 GPU 每秒畫 60 次。天空頂端中間的小點會說明狀況：綠色是 GPU 在畫；紅色是它讀錯畫面；沒有點就是它沒在跑。再打一次「/tidepool trial」會把畫面固定住。',
+      '試驗開啟：背景裡有一隻魚改由 GPU 每秒畫 60 次。視窗左側邊緣、半高處的小點會說明狀況：綠色是 GPU 在畫；紅色是它讀錯畫面；沒有點就是它沒在跑。再打一次「/tidepool trial」會把畫面固定住。',
     trialStill:
       '試驗（畫面固定）：魚底下的畫面不再更換，魚會停在原地。如果現在看得到魚、剛才看不到，就是每換一張畫面都會讓 GPU 重來。再打一次「/tidepool trial」就會關掉試驗。',
     trialOff: '試驗關閉：背景回到每秒 10 張畫面。',

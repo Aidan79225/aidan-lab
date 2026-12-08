@@ -197,8 +197,8 @@ takes in a bubble left to fade.
   and on white, beside dots whose colours say where it is, how fast it goes
   and which way it faces. The shader reads them back and draws the fish on
   from there at every frame, then fills the corner with the sand on either
-  side (`gpu_swim.js`, `gpu_swim_shader.ts`). A dot at the top of the sky
-  says how it goes: green, the shader draws; red, it reads the dots wrong;
+  side (`gpu_swim.js`, `gpu_swim_shader.ts`). A dot by the left edge of the
+  window, halfway up, says how it goes: green, the shader draws; red, it reads the dots wrong;
   none, it does not play. Typed again, the trial holds the picture still,
   the fish standing where it was: if it shows then and not before, each new
   picture starts the shader over. Typed a third time, it is off. The squares take the pool's light (dusk,
