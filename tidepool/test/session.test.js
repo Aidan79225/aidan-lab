@@ -2322,6 +2322,84 @@ const fresh = () => new Session(sim.newState(0), seeded());
     });
     assert.strictEqual(bowRows.length, 6);
 
+    // each thing on the sky says in the shader what the painter's order
+    // makes of it. What the painter draws after the rain's veil is not
+    // mixed with the veil's colour, what it draws before is; and only
+    // what the bounds below keep clear of the wave is never asked about
+    // the wave, only what they keep between the walls, never about them
+    const skyFrom = shader.indexOf('const sky = shapes(');
+    const veilAt = painter.indexOf('c.fillRect(0, 0, W, sy + 6);');
+    const skyParts = [
+      // where its part of the pass starts, where the painter draws it,
+      // and whether it is asked about the wave and about the walls
+      ['if (bands < -1.5) {', 'c.fillRect(sunX - sr * 5', false, true],
+      [
+        'own = vec2(corner * (sr + PAD));',
+        'c.arc(sunX, sunY, sr, 0, 7);',
+        true,
+        false,
+      ],
+      ['} else if (puffs < -0.5) {', 'if (bow > 0.01) {', true, false],
+      ['} else if (streak < -0.5) {', '// clouds that drift', false, true],
+      [
+        '} else if (boatPart < -0.5) {',
+        'for (let i = 0; i < 70; i++) {',
+        true,
+        true,
+      ],
+      ['} else if (wings < -0.5) {', '// far off: a little boat', false, true],
+      ["// a part of a gull's wing", "c.lineCap = 'round';", false, true],
+      ['const mixed = vec3(', '', false, false],
+    ];
+    assert.ok(skyFrom > 0 && veilAt > 0);
+    let partFrom = skyFrom;
+    skyParts.forEach(([start, drawn, isCut, isWalled], i) => {
+      const at = shader.indexOf(start, partFrom);
+      assert.ok(at > partFrom, 'the sky pass has its parts so: ' + start);
+      partFrom = at;
+      if (i === skyParts.length - 1) {
+        return;
+      }
+      const part = shader.slice(at, shader.indexOf(skyParts[i + 1][0], at));
+      const drawnAt = painter.indexOf(drawn);
+      assert.ok(drawnAt > 0, drawn);
+      assert.strictEqual(
+        part.includes('veiled = 0;'),
+        drawnAt > veilAt,
+        'under the veil or over it: ' + start,
+      );
+      assert.strictEqual(!part.includes('isCut = false;'), isCut, start);
+      assert.strictEqual(!part.includes('isWalled = false;'), isWalled, start);
+    });
+    for (const part of [
+      'let isCut = true;',
+      'let isWalled = true;',
+      // a wall's edge runs on over the walls' top, for a shape that
+      // reaches over it (a cloud's puff)
+      'const row = min((s.y - WALL_TOP) / WALL_STEP, WALLS.length - 1);',
+      'const upper = clamp(floor(row), 0, WALLS.length - 2);',
+      // a puff is an oval: counted round by its height
+      'own = vec2((off.x * PUFF_HIGH) / PUFF_WIDE, off.y);',
+      // a streak's width lies across its fall
+      'normalize(vec2(STREAK_LONG, STREAK_LEFT)) * own.x,',
+      // a wing's width lies across the way its curve goes, which is from
+      // its tip toward where it bends, then on to the gull's middle; it
+      // starts before its tip and ends cut straight down
+      'const going = normalize(vec2((bend - tip) * (1 - t) - bend * t));',
+      'const across = vec2(-going.y, going.x);',
+      '(t > 1 - 0.5 / GULL_PARTS',
+      '? vec2(0, own.x / across.y)',
+      ': across * own.x) -',
+      'going * (t < 0.5 / GULL_PARTS ? GULL_HALF * GULL_CAP : 0),',
+    ]) {
+      assert.ok(shader.includes(part), 'the shader draws so: ' + part);
+    }
+    assert.ok(near(k('GULL_CAP'), Math.PI / 4, 1e-3));
+    // the highest cloud's puffs do reach over the walls' top
+    assert.ok(
+      H * k('CLOUD_DOWN') - k('CLOUD_SIZE') * k('PUFF_HIGH') < k('WALL_TOP'),
+    );
+
     // where the tide stands highest the wave still lies under the band's
     // top, and whatever is drawn on the sky and never asked whether the
     // wave hides it stays over that: the clouds, the boat, the gulls
@@ -2436,14 +2514,15 @@ const fresh = () => new Session(sim.newState(0), seeded());
     for (let i = 0; i < k('GULLS'); i++) {
       const g = k('GULL_SIZE') + i * k('GULL_LARGER');
       // a wing is no longer than from its tip to where it bends toward,
-      // and on to the gull's middle
+      // and on to the gull's middle, and its start before the tip
       gullsArea +=
         2 *
         (Math.hypot(
           g * (1 - k('GULL_BEND')),
           g * k('GULL_ARCH') + k('GULL_FLAP'),
         ) +
-          Math.hypot(g * k('GULL_BEND'), g * k('GULL_ARCH'))) *
+          Math.hypot(g * k('GULL_BEND'), g * k('GULL_ARCH')) +
+          k('GULL_HALF') * k('GULL_CAP')) *
         2 *
         (k('GULL_HALF') + pad);
     }

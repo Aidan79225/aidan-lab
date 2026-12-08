@@ -21,10 +21,11 @@
  * bloom. --limit is how many characters a plain picture may take, the
  * backdrop's own 100000 unless given: the fullest reef's does not fit in
  * that and is painted thinner, so to see every creature the stage draws
- * beside the painter's, give it more. The pools: new (empty), owner (a pool some way on), nest (the
- * same with residents: one that swims and one that walks, each ready to
- * molt, one asleep and an egg, and a kind gone hungry), tide and reef (the
- * fullest of each). --pools new,reef writes only those. No save is read.
+ * beside the painter's, give it more. The pools: new (empty), owner (a
+ * pool some way on), nest (the same with residents: one that swims and one
+ * that walks, each ready to molt, one asleep and an egg, and a kind gone
+ * hungry), tide and reef (the fullest of each). --pools new,reef writes
+ * only those. No save is read.
  */
 
 import {mkdirSync, writeFileSync} from 'node:fs';

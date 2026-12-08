@@ -799,8 +799,10 @@ const JIB_B = 160;
  * flapping, they are; how far up and down a wing's tip flaps, and how
  * fast; the first one's size, and each next one how much larger; where a
  * wing bends toward, out and up, in its sizes; half its line's thickness,
- * its colour, and how strong by day; and in how many parts each wing is
- * drawn here.
+ * its colour, and how strong by day; in how many parts each wing is drawn
+ * here; and how far before its tip a wing starts, in halves of its
+ * thickness: the painter's line ends round, and a square end that long
+ * covers as much (a quarter of pi).
  */
 const GULLS = 3;
 const GULL_PACE = 0.022;
@@ -823,6 +825,7 @@ const GULL_G = 70;
 const GULL_B = 90;
 const GULL_ALPHA = 0.8;
 const GULL_PARTS = 3;
+const GULL_CAP = 0.785;
 
 /**
  * The stars (pool_painter.js), which art.js's `rnd` places: each how far
@@ -1089,13 +1092,13 @@ const REEF_FOOT_B = 225;
 /**
  * What lies on the sand (art.js's `sandMarks`, in this picture): its
  * ripples, each from x, y to x + w, y, bowed up so far, drawn so thick, in
- * a colour so strong; its pebbles, each x, y, how far to either side and which of
- * their colours, as wide as high so much, edged so thick in a colour so
- * strong; its scallop shells, each x, y, how far turned and which colour,
- * a fan this wide, its edge so thick, its ribs so thick in a colour so
- * strong, and how far apart they turn. The light's lines on the sand are
- * not among them: they move by the clock, and the `caustics` pass draws
- * them.
+ * a colour so strong; its pebbles, each x, y, how far to either side and
+ * which of their colours, as wide as high so much, edged so thick in a
+ * colour so strong; its scallop shells, each x, y, how far turned and
+ * which colour, a fan this wide, its edge so thick, its ribs so thick in
+ * a colour so strong, and how far apart they turn. The light's lines on
+ * the sand are not among them: they move by the clock, and the
+ * `caustics` pass draws them.
  */
 const RIPPLES = table([
   [655.449, 481.448, 58.224],
@@ -1375,8 +1378,9 @@ const fishAt = (one: number, vertex: number, tm: number, top: number): vec4 => {
  * column is the header: how many creatures, 1 if the dots read right, why
  * not if they do not (`FIRST_WRONG`), and how far the atlas on white is
  * from the one on black (the first texel); the den's two edges, how
- * strong the rain's veil is now, and 1 for the reef (the second); the pool's clock and the painter's when the
- * picture was painted (the third); as the pool's clock has it now: how
+ * strong the rain's veil is now, and 1 for the reef (the second); the
+ * pool's clock and the painter's when the picture was painted (the
+ * third); as the pool's clock has it now: how
  * high the tide stands, 0 to 1, how far into dusk and into night the pool
  * is, and where in its day (the fourth); and of the shafts of light now:
  * how far down their top is, 1 over how far below that their foot, how far
@@ -1784,15 +1788,18 @@ const coverOf = (d: number): number => {
 };
 
 /**
- * @param s A point in the picture below the walls' top, in its units.
+ * @param s A point in the picture, in its units.
  * @return How far out of the nearer rock wall it is, across the wall's
- *     edge, its outline not counted: within the wall, less than 0.
+ *     edge, its outline not counted: within the wall, less than 0. Over
+ *     the walls' top, how far out of the wall's edge run on upward.
  */
 const outOfWalls = (s: vec2): number => {
   // the wall's edge there: between the two points it runs through, above
-  // and below
-  const row = clamp((s.y - WALL_TOP) / WALL_STEP, 0, WALLS.length - 1);
-  const upper = min(floor(row), WALLS.length - 2);
+  // and below. Over the walls' top it runs on as its first stretch does:
+  // no wall stands there, but a shape that reaches over the top says the
+  // distance at its corners, and the stretch must be one line between them
+  const row = min((s.y - WALL_TOP) / WALL_STEP, WALLS.length - 1);
+  const upper = clamp(floor(row), 0, WALLS.length - 2);
   const above = WALLS.at(upper);
   const below = WALLS.at(upper + 1);
   const isLeft = s.x < WIDTH * 0.5;
@@ -2229,7 +2236,7 @@ const curveAt = (from: vec2, bend: vec2, to: vec2, t: number): vec2 =>
 /**
  * What the painter draws on the sky, in its order, each lit as the pool
  * is: the sun's glow, in parts round it, each a corner at the sun and two
- * on the glow's rim, no farther than the picture's top or the wave; the
+ * on the glow's rim, or on the wave where that is nearer; the
  * sun; the rainbow's bands, each in parts along it; the clouds, three
  * puffs each; in rain the streaks; the boat's hull and its two sails; and
  * the gulls' wings, in parts along each. The rain's veil is in the pool's
@@ -2485,7 +2492,11 @@ const sky = shapes(
       isCut = false;
     } else {
       // a part of a gull's wing, which curves from its tip in to the
-      // gull's middle
+      // gull's middle. The painter strokes both wings as one line, round
+      // at its two ends and pointed where the wings meet: so a wing
+      // starts a little before its tip, and ends cut straight down
+      // through the gull's middle, where the other wing's end lies
+      // against it
       const gull = floor(wings / (2 * GULL_PARTS));
       const part = wings - gull * 2 * GULL_PARTS;
       const isRight = part > GULL_PARTS - 0.5;
@@ -2501,7 +2512,8 @@ const sky = shapes(
         -sin(tm * GULL_FLAP_RATE + gull * GULL_TURN) * GULL_FLAP,
       );
       const bend = vec2((isRight ? g : -g) * GULL_BEND, -g * GULL_ARCH);
-      const going = vec2((bend - tip) * (1 - t) - bend * t);
+      const going = normalize(vec2((bend - tip) * (1 - t) - bend * t));
+      const across = vec2(-going.y, going.x);
       own = vec2(corner.x * (GULL_HALF + PAD), 0);
       point = vec2(
         vec2(
@@ -2510,7 +2522,10 @@ const sky = shapes(
             sin(tm * GULL_SOAR_RATE + gull * GULL_TURN) * GULL_SOAR,
         ) +
           curveAt(tip, bend, vec2(0), t) +
-          normalize(vec2(-going.y, going.x)) * own.x,
+          (t > 1 - 0.5 / GULL_PARTS
+            ? vec2(0, own.x / across.y)
+            : across * own.x) -
+          going * (t < 0.5 / GULL_PARTS ? GULL_HALF * GULL_CAP : 0),
       );
       color = vec3(GULL_R, GULL_G, GULL_B);
       alpha = GULL_ALPHA * (1 - now.z);

@@ -183,7 +183,8 @@ Cost rules:
 - The den's sand stays in the pool pass. Never move it to a shapes pass.
 - Mixed passes are instanced quads (count 4, strip), told apart by instance
   index; no 'points', no 'lines' (their sizes are in target pixels or
-  unstated). Only the weeds have their own vertex count.
+  unstated). Only the weeds were to have their own vertex count; as built
+  they too are quads of 4, six to a weed (section 8).
 - Never `clear: true` on a pass onto the picture.
 - Light added (the painter's 'lighter') was to go in passes with
   `blend: 'add'`. As built (step 2) no pass adds: svg_context.js writes
@@ -308,7 +309,7 @@ and fails if the shader says less, or over 0.006 more):
 | `weeds`     | ten weeds, each a strip of 6 parts between the painter's two curves                                                | 0.054        |
 | `afterDark` | 40 stars, the moon's glow, the moon and its dark, 7 bars of its path, 30 specks' glimmer and spark                 | 0.093        |
 
-With nine tables that is 21 of the 24 passes a shader may have, and 14765 of
+With nine tables that is 21 of the 24 passes a shader may have, and 14838 of
 its 16384 bits.
 
 Sharpness, as `claude plugin validate` reports it (weak GPU / fast GPU):
@@ -339,6 +340,18 @@ What differs from the plan above:
   run straight between its corners). The rainbow's bands and the gulls'
   wings are short straight parts; the rainbow's ends, which lie under the
   wave at every tide, are not drawn.
+- The weeds are quads like everything else, six along each weed, not one
+  strip with its own count of corners.
+- A gull's two wings are drawn apart. Each starts a little before its tip
+  (the painter's line ends round; a square end 0.785 of half the line's
+  thickness covers as much) and ends cut straight down through the gull's
+  middle, so the two meet in a point as the painter's one line does, and
+  neither lies on the other.
+- A rock wall's edge is taken to run on over the wall's top as its first
+  stretch does. A cloud's puff reaches over the top, and says how far from
+  the wall it is only at its corners: with the edge stopped at the top the
+  cloud was cut along a wrong line there (up to 2.2 units by the right
+  wall).
 - Rain is scattered by the shader's own numbers, not the painter's `rnd`:
   the streaks one to a column 12.6 units wide and moved within the middle 0.6
   of it, so no two fall within 4 units of one another. The stars keep the
@@ -357,7 +370,7 @@ What remains imperfect:
 - A light over a creature is screened over the water behind, not over the
   creature.
 - The rainbow's edge is 20 straight parts a band: under half a unit from
-  round.
+  round. A gull's wing tips are square, not round.
 - As in 0.4.x: eggs, snail trails, sleepers' z's and walkers' ready glows
   stay in the picture; a want's bubble slips a few units against a bobbing
   host.
