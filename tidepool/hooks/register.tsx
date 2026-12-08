@@ -176,6 +176,8 @@ export const register: Register = on => {
     if (verb === 'trial') {
       const next = (TRIAL_STEPS.indexOf(trial) + 1) % TRIAL_STEPS.length;
       trial = TRIAL_STEPS[next] ?? 'off';
+      // the stage starts afresh each time it is come to
+      game.leaveStage();
       if (trial === 'swim') {
         // the swimmer and the crowd keep one picture: a new one would start
         // the GPU over
@@ -323,7 +325,8 @@ export const register: Register = on => {
     if (trial === 'stage' && e.surface === 'desktop') {
       // The stage: a picture of the pool with nobody in it, every creature
       // carried in a den at its foot, which the GPU draws where each is at
-      // every frame. The picture stays as long as the pool looks the same.
+      // every frame. The picture stays as long as its creatures look the
+      // same, a few minutes at most.
       return (
         <Shader module="../src/adapter/claude/stage_shader.ts">
           <Svg source={game.stagePicture(Date.now())} alt={alt} />

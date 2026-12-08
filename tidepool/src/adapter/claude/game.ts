@@ -37,6 +37,7 @@ import {
   effectsPicture,
   pictureKey,
   poolPicture,
+  castKey,
   residentIcon,
   spotsIn,
 } from './pool_picture.js';
@@ -178,17 +179,23 @@ export const BACKDROP_FRAME_MS = 100;
 const STAGE_PICTURE = {...BACKDROP_PICTURE, limit: 120000, isStaging: true};
 
 /**
- * When the stage paints a new picture: once the pool has looked different
- * for a moment (so that a run of changes makes one picture), no sooner than
- * a while after the last one, and with the light of each part of the day.
- * Each is painted as the pool will be a moment on, when it shows.
+ * When the stage paints a new picture, which starts the GPU over, with a
+ * pause the creatures stand still for: once its creatures have looked
+ * different for a moment (so that a run of changes makes one picture), no
+ * sooner than a while after the last one; and for the scenery alone (the
+ * tide, the bloom, the light of the day), only every few minutes. Each is
+ * painted as the pool will be a moment on, when it shows.
  */
 const STAGE_SETTLE_MS = 1500;
 const STAGE_FEWEST_MS = 5000;
-const STAGE_LIGHT_MS = 5 * 60 * 1000;
+const STAGE_SCENERY_MS = 5 * 60 * 1000;
 const STAGE_AHEAD_MS = 1000;
 
-/** How long the stage goes unasked before it is taken to have been left. */
+/**
+ * How long the stage goes unasked before it is taken to have been away: a
+ * stage come back to, its GPU started over anyway, shows its creatures as
+ * they are now at once.
+ */
 const STAGE_AWAY_MS = 3000;
 
 /** A mark of something just done, where it is in the pane's picture. */
@@ -301,11 +308,11 @@ export class Game {
   /** The backdrops last painted, plain and the trial's, each with its moment. */
   private backdrops = new Map<boolean, {at: number; source: string}>();
   /** The stage's picture, what it shows, and when it was painted. */
-  private stage: {key: string; source: string; since: number} | null = null;
-  /** A look of the pool the stage has not painted yet, and since when. */
-  private stageWaiting: {key: string; since: number} | null = null;
+  private stage: {cast: string; source: string; since: number} | null = null;
+  /** A look of the creatures the stage has not painted yet, and since when. */
+  private stageWaiting: {cast: string; since: number} | null = null;
   /** When the stage was last asked for its picture. */
-  private stageAskedAt = 0;
+  private stageAskedAt = -Infinity;
   // the pane's pool: the picture in each of its two places, and which of
   // them holds the pool as it looks now
   private shown: [Shown | null, Shown | null] = [null, null];
@@ -1077,39 +1084,57 @@ export class Game {
   /**
    * The stage's picture at `now`: the pool with every creature left out,
    * carried in a den at its foot for the GPU to draw where it is at each
-   * frame (stage.js). The same picture as long as the pool looks the same.
+   * frame (stage.js). The same picture as long as its creatures look
+   * the same, for a few minutes at most: the tide, the bloom and the light
+   * about them are only painted anew with them, or when those are up.
    */
   stagePicture(now: number): string {
-    const key =
-      pictureKey(this.session, true) + '@' + Math.floor(now / STAGE_LIGHT_MS);
-    // a stage that has not been shown for a while starts from a picture of
-    // the pool as it is now: the GPU starts over anyway
-    if (now - this.stageAskedAt > STAGE_AWAY_MS) {
-      this.stage = null;
-    }
+    const cast = castKey(this.session);
+    const isBack = now - this.stageAskedAt > STAGE_AWAY_MS;
     this.stageAskedAt = now;
     const kept = this.stage;
-    if (kept !== null && kept.key === key) {
-      this.stageWaiting = null;
-      return kept.source;
+    // a clock set back counts from where it now is
+    if (kept !== null && now < kept.since) {
+      kept.since = now;
     }
-    if (this.stageWaiting === null || this.stageWaiting.key !== key) {
-      this.stageWaiting = {key, since: now};
+    if (this.stageWaiting !== null && now < this.stageWaiting.since) {
+      this.stageWaiting.since = now;
     }
-    if (
-      kept !== null &&
-      (now - this.stageWaiting.since < STAGE_SETTLE_MS ||
-        now - kept.since < STAGE_FEWEST_MS)
-    ) {
-      return kept.source;
+    if (kept !== null && !(isBack && kept.cast !== cast)) {
+      if (kept.cast === cast && now - kept.since < STAGE_SCENERY_MS) {
+        this.stageWaiting = null;
+        return kept.source;
+      }
+      if (
+        kept.cast !== cast &&
+        (this.stageWaiting === null || this.stageWaiting.cast !== cast)
+      ) {
+        this.stageWaiting = {cast, since: now};
+      }
+      if (
+        (this.stageWaiting !== null &&
+          now - this.stageWaiting.since < STAGE_SETTLE_MS) ||
+        now - kept.since < STAGE_FEWEST_MS
+      ) {
+        return kept.source;
+      }
     }
     const source: string = poolPicture(this.session, {
       ...STAGE_PICTURE,
       time: (now + STAGE_AHEAD_MS) / 1000,
     });
-    this.stage = {key, source, since: now};
+    this.stage = {cast, source, since: now};
     this.stageWaiting = null;
     return source;
+  }
+
+  /**
+   * Forgets the stage's picture: the next time the stage shows, it starts
+   * from the pool as it is then.
+   */
+  leaveStage(): void {
+    this.stage = null;
+    this.stageWaiting = null;
   }
 
   /** A creature's small portrait, as the web page's shop shows it. */

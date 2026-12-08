@@ -209,15 +209,17 @@ takes in a bubble left to fade.
   and how it moves, `stage.js`), and the shader draws each where it is at
   every frame, behind the foreground (`stage_shader.ts`); the den is hidden
   under the sand on either side of it, and the picture is painted again only
-  when the pool looks different. Typed a fourth time, it is off. By the left
-  edge of the window, halfway up, a dot says how it goes (green, the shader
-  draws; red, it reads the dots wrong; none, it does not play) and a white bar
-  under it how many frames a second it gets, with marks at 30 and 60. It is a
-  trial: the fish swims in front of every other creature, takes the light of
-  the corner wherever it swims (a little off at dusk), where it passes behind
-  the foreground the edge only roughly follows the rock (it is read off a
-  small copy), whatever stands on the sand at the corner is hidden with it,
-  and where no shader plays the fish is missing and the corner shows. On the
+  when a creature comes, goes or changes (and for the tide, the bloom and the
+  light, every five minutes): each new picture stands the creatures still for
+  a moment. Typed a fourth time, it is off. By the left edge of the window,
+  halfway up, a dot says how it goes (green, the shader draws; red, it reads
+  the dots wrong; none, it does not play) and a white bar under it how many
+  frames a second it gets, with marks at 30 and 60. It is a trial: the fish
+  swims in front of every other creature, takes the light of the corner
+  wherever it swims (a little off at dusk), where it passes behind the
+  foreground the edge only roughly follows the rock (it is read off a small
+  copy), whatever stands on the sand at the corner is hidden with it, and
+  where no shader plays the fish is missing and the corner shows. On the
   stage, the shader lights each creature as the pool's light falls where it is
   (but the night's glowing specks and the moon's path on the water stay under
   them); the drawings are kept smaller in the den, so on a screen of ordinary

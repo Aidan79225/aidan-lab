@@ -3,6 +3,7 @@
 import assert from 'assert';
 
 import {
+  castKey,
   creatureIcon,
   effectSeconds,
   effectsPicture,
@@ -1933,6 +1934,21 @@ const pass = (session, seconds) => {
   for (const stage of R.STAGES) {
     assert.ok(TEXT.en['stage_' + stage] && TEXT.zh['stage_' + stage]);
   }
+}
+
+// the stage's cast key holds still for the scenery and moves for a creature
+{
+  const session = nesting();
+  session.state.counts.algae = 10;
+  pass(session, 1);
+  const cast = castKey(session);
+  const picture = pictureKey(session, true);
+  session.state.bloom = 1;
+  session.state.pearls = 3;
+  assert.notStrictEqual(pictureKey(session, true), picture);
+  assert.strictEqual(castKey(session), cast, 'the bloom and the pearls');
+  session.state.counts.barnacle = 3;
+  assert.notStrictEqual(castKey(session), cast, 'a barnacle more');
 }
 
 // the picture of the pool changes as a resident molts, sleeps or is ready; its portrait is an SVG

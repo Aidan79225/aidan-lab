@@ -1,0 +1,96 @@
+import {expect, test} from 'claude-code/testing';
+
+import {Game, type SaveStore} from '../src/adapter/claude/game.js';
+import * as sim from '../src/domain/sim.js';
+
+const NOW = 1e12;
+
+/** A game over a pool of ten algae, with nutrients to buy more. */
+async function gameAt(now: number): Promise<Game> {
+  const st = sim.newState(now);
+  st.counts.algae = 10;
+  st.n = 1e9;
+  st.last = now;
+  let save: unknown = {st, lang: 'en', by: 'closed', passing: null};
+  let version = 1;
+  const store: SaveStore = {
+    async read() {
+      return {save: JSON.parse(JSON.stringify(save)), version};
+    },
+    async write(next) {
+      save = JSON.parse(JSON.stringify(next));
+      version++;
+      return {isKept: true, version};
+    },
+  };
+  const game = new Game(store, store);
+  await game.load(now);
+  return game;
+}
+
+/** The stage asked ten times a second, as the backdrop's clock does. */
+function askedFrom(game: Game, from: number, to: number): Set<string> {
+  const pictures = new Set<string>();
+  for (let at = from; at <= to; at += 100) {
+    pictures.add(game.stagePicture(at));
+  }
+  return pictures;
+}
+
+test('the stage keeps its picture while its creatures look the same', async () => {
+  const game = await gameAt(NOW);
+  const first = game.stagePicture(NOW);
+  // asked for four minutes, the picture holds
+  expect(askedFrom(game, NOW, NOW + 4 * 60 * 1000)).toEqual(new Set([first]));
+  // after a few minutes it is painted anew, once
+  const later = askedFrom(
+    game,
+    NOW + 5 * 60 * 1000,
+    NOW + 5 * 60 * 1000 + 3000,
+  );
+  expect(later.size).toBe(1);
+  expect(later.has(first)).toBe(false);
+});
+
+test('a new creature is painted once it has held a moment, once', async () => {
+  const game = await gameAt(NOW);
+  const first = game.stagePicture(NOW);
+  askedFrom(game, NOW, NOW + 10000);
+  game.buy('algae');
+  // the picture holds a moment, so that a run of purchases makes one picture
+  expect(askedFrom(game, NOW + 10100, NOW + 11500)).toEqual(new Set([first]));
+  const after = askedFrom(game, NOW + 11600, NOW + 20000);
+  expect(after.size).toBe(1);
+  expect(after.has(first)).toBe(false);
+});
+
+test('a stage come back to shows its creatures as they are at once', async () => {
+  const game = await gameAt(NOW);
+  const first = game.stagePicture(NOW);
+  game.buy('algae');
+  // unasked for a while, then asked again: a new picture straight away
+  const back = game.stagePicture(NOW + 10000);
+  expect(back).not.toBe(first);
+  expect(askedFrom(game, NOW + 10000, NOW + 20000)).toEqual(new Set([back]));
+});
+
+test('leaving the stage forgets its picture', async () => {
+  const game = await gameAt(NOW);
+  const first = game.stagePicture(NOW);
+  expect(game.stagePicture(NOW + 100)).toBe(first);
+  game.leaveStage();
+  expect(game.stagePicture(NOW + 200)).not.toBe(first);
+});
+
+test('a clock set back does not hold the stage still', async () => {
+  const game = await gameAt(NOW);
+  const first = game.stagePicture(NOW);
+  askedFrom(game, NOW, NOW + 10000);
+  // a creature comes, and while it waits to be painted the clock goes back
+  game.buy('algae');
+  askedFrom(game, NOW + 10100, NOW + 10500);
+  const back = NOW - 60 * 60 * 1000;
+  const after = askedFrom(game, back, back + 9000);
+  expect(after.size).toBe(2);
+  expect([...after][0]).toBe(first);
+});

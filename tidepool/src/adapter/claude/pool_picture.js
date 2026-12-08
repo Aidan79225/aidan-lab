@@ -682,11 +682,10 @@ export function residentIcon(form, size, isAsleep = false) {
 
 /**
  * @param {!Session} session
- * @param {boolean=} isCalm Whether it is the calm picture that is meant.
- * @return {string} Changes exactly when the picture would: a still picture
- *     is only painted again for a pool that looks different.
+ * @return {{crowd: string, decor: string, residents: string}} How the pool's
+ *     creatures, its decor and its residents look.
  */
-export function pictureKey(session, isCalm = false) {
+function lookOf(session) {
   const state = session.state;
   const rates = sim.rates(state);
   const crowd = sim
@@ -700,7 +699,6 @@ export function pictureKey(session, isCalm = false) {
   const decor = (state.decor || [])
     .map(piece => piece.id + piece.x + piece.y)
     .join(',');
-  const passing = isCalm ? NOBODY_PASSING : session;
   // an egg is shown warmer by quarters, and a resident asleep or ready so
   const residents = ((state.res && state.res.list) || [])
     .map(resident => {
@@ -717,6 +715,19 @@ export function pictureKey(session, isCalm = false) {
       );
     })
     .join(',');
+  return {crowd, decor, residents};
+}
+
+/**
+ * @param {!Session} session
+ * @param {boolean=} isCalm Whether it is the calm picture that is meant.
+ * @return {string} Changes exactly when the picture would: a still picture
+ *     is only painted again for a pool that looks different.
+ */
+export function pictureKey(session, isCalm = false) {
+  const state = session.state;
+  const {crowd, decor, residents} = lookOf(session);
+  const passing = isCalm ? NOBODY_PASSING : session;
   return [
     sim.habOf(state),
     state.level,
@@ -731,6 +742,23 @@ export function pictureKey(session, isCalm = false) {
     passing.drifts.map(drift => drift.x).join('/'),
     state.bloom >= 1,
     session.isNight(),
+    residents,
+  ].join('|');
+}
+
+/**
+ * @param {!Session} session
+ * @return {string} Changes when one of the pool's creatures comes, goes or
+ *     looks different, and not for the tide, the pearls, the bloom or the
+ *     night about them.
+ */
+export function castKey(session) {
+  const {crowd, decor, residents} = lookOf(session);
+  return [
+    sim.habOf(session.state),
+    session.state.level,
+    crowd,
+    decor,
     residents,
   ].join('|');
 }
