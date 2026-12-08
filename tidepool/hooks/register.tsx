@@ -339,7 +339,8 @@ export const register: Register = on => {
       // picture of the pool, which the shader shows as it is: until a
       // shader first draws, the app shows the picture under it alone. Where
       // the app plays no shader (Reduce Motion, a GPU too slow), it shows
-      // the pool unlit with nobody in it, which no hook can tell:
+      // the pool with nobody in it, as at midday with the tide out whatever
+      // the hour, which no hook can tell:
       // `/tidepool backdrop classic` is for that. The bloom is no part of
       // the picture: the shader is told of it.
       // The shader file is the one that declares the least the creatures

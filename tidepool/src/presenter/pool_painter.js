@@ -176,7 +176,8 @@ function readyGlow(c, id, x, y, scale) {
  */
 /**
  * How far into dusk and into night the pool is, 0 to 1 each: one day lasts
- * four tides, light, a warm dusk, a blue night, dawn.
+ * four tides, light, a warm dusk, a blue night, dawn. Dawn's warmth is gone
+ * by the day's end, so that nothing jumps where the next begins.
  * @param {number} tideT The pool's tide clock.
  * @return {{dayP: number, dusk: number, night: number}} Where in the day,
  *     and the two.
@@ -187,7 +188,7 @@ function lightOf(tideT) {
   const night = ramp(0.55, 0.66, dayP) - ramp(0.9, 1, dayP);
   const dusk =
     Math.max(0, 1 - Math.abs(dayP - 0.56) / 0.09) +
-    Math.max(0, 1 - Math.abs(dayP - 0.96) / 0.06);
+    Math.max(0, 1 - Math.max((0.96 - dayP) / 0.06, (dayP - 0.96) / (1 - 0.96)));
   return {dayP, dusk, night};
 }
 
@@ -657,11 +658,12 @@ function paintPool(c, view, tm, r) {
   }
   c.drawImage(scene.sky, 0, 0, W, H);
   if (shows('sky')) {
-    // the sun crosses the sky by day and sinks, large and orange, at dusk
-    const sunK = Math.min(1, dayP / 0.6);
+    // the sun crosses the sky by day and sinks, large and orange, at dusk;
+    // unseen, it goes back as the night lifts, and rises as the day ends
+    const sunK = Math.min(1, dayP / 0.6) - ramp(0.9, 0.97, dayP);
     const sunX = W * (0.14 + 0.72 * sunK);
     const sunY = H * (0.135 - Math.sin(sunK * Math.PI) * 0.085);
-    const sunUp = 1 - ramp(0.56, 0.64, dayP) + ramp(0.93, 1, dayP) * 0;
+    const sunUp = 1 - ramp(0.56, 0.64, dayP) + ramp(0.97, 1, dayP);
     if (sunUp > 0.01) {
       const low = 1 - Math.sin(sunK * Math.PI);
       const sr = (11 + low * 6) * u;
@@ -812,7 +814,9 @@ function paintPool(c, view, tm, r) {
 
   if (shows('rays')) {
     // light: shafts from the surface, a moving net of caustics on the sand
-    const lean = (0.5 - (0.14 + 0.72 * Math.min(1, dayP / 0.6))) * 260 * u; // shafts lean away from the sun
+    // shafts lean away from the sun, and swing back with it before dawn
+    const sunK = Math.min(1, dayP / 0.6) - ramp(0.9, 0.97, dayP);
+    const lean = (0.5 - (0.14 + 0.72 * sunK)) * 260 * u;
     c.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 5; i++) {
       const drift = swing(tm, 0.25, i * 1.7, 26);

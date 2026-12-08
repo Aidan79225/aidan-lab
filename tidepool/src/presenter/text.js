@@ -125,7 +125,7 @@ const TEXT = {
     backup_restore: 'before going back',
     backupHint: 'Older saves are kept too: /tidepool backups',
     backdropSmooth:
-      'Desktop backdrop: smooth. Every creature in the pool but an egg is drawn by the GPU, thirty times a second, each moving as it would, behind the rock walls; so are the light of the hour, the tide, the sky and its weather, the weed, and whatever else moves in the water (a phone keeps ten pictures a second). If the pool shows nobody in it, with a band of small pictures and coloured dots along its foot, and there is no dot by the left edge halfway up, the app plays no shader here (Reduce Motion is on, or the GPU is too slow): "/tidepool backdrop classic" goes back to ten pictures a second. If there is a dot by the left edge, the shader plays but draws no creature, and its colour says why: red or purple, the picture misread; orange, more creatures than can be; blue, the window is too narrow (under 1.2 to 1), so widen it.',
+      'Desktop backdrop: smooth. Every creature in the pool but an egg is drawn by the GPU, thirty times a second, each moving as it would, behind the rock walls; so are the light of the hour, the tide, the sky and its weather, the weed, and whatever else moves in the water (a phone keeps ten pictures a second). If the pool shows nobody in it, lit as at midday with the tide out whatever the hour, with a band of small pictures and coloured dots along its foot, and there is no dot by the left edge halfway up, the app plays no shader here (Reduce Motion is on, or the GPU is too slow): "/tidepool backdrop classic" goes back to ten pictures a second. If there is a dot by the left edge, the shader plays but draws no creature, and its colour says why: red or purple, the picture misread; orange, more creatures than can be; blue, the window is too narrow (under 1.2 to 1), so widen it.',
     backdropClassic:
       'Desktop backdrop: classic, ten still pictures a second. "/tidepool backdrop smooth" lets the GPU move every creature again.',
     backdropWhich:
@@ -573,7 +573,7 @@ const TEXT = {
     backup_restore: '還原之前',
     backupHint: '較早的存檔也有留著：/tidepool backups',
     backdropSmooth:
-      '桌面版背景：流暢。池裡除了蛋以外的所有生物都由 GPU 每秒畫 30 次，各自照原本的方式動，經過岩壁時會躲到後面；一天的光線、潮水、天空和天氣、海草，還有水裡其他會動的東西，也都由 GPU 畫（手機上仍是每秒 10 張畫面）。如果池子裡一隻生物都沒有，底部多了一排小圖和彩色小點，而且視窗左側邊緣半高處沒有小點，代表 App 在這裡不播放著色器（開了「減少動態效果」，或 GPU 太慢）：輸入「/tidepool backdrop classic」可以換回每秒 10 張畫面。如果左側邊緣有小點，代表著色器有在跑但畫不出生物，顏色代表原因：紅色或紫色是畫面讀錯，橘色是生物數量超過上限，藍色是視窗太窄（寬高比小於 1.2），把視窗拉寬就好。',
+      '桌面版背景：流暢。池裡除了蛋以外的所有生物都由 GPU 每秒畫 30 次，各自照原本的方式動，經過岩壁時會躲到後面；一天的光線、潮水、天空和天氣、海草，還有水裡其他會動的東西，也都由 GPU 畫（手機上仍是每秒 10 張畫面）。如果池子裡一隻生物都沒有，不管幾點看起來都像正午退潮時的樣子，底部多了一排小圖和彩色小點，而且視窗左側邊緣半高處沒有小點，代表 App 在這裡不播放著色器（開了「減少動態效果」，或 GPU 太慢）：輸入「/tidepool backdrop classic」可以換回每秒 10 張畫面。如果左側邊緣有小點，代表著色器有在跑但畫不出生物，顏色代表原因：紅色或紫色是畫面讀錯，橘色是生物數量超過上限，藍色是視窗太窄（寬高比小於 1.2），把視窗拉寬就好。',
     backdropClassic:
       '桌面版背景：經典，每秒 10 張靜態畫面。輸入「/tidepool backdrop smooth」可以再讓 GPU 畫所有生物。',
     backdropWhich:

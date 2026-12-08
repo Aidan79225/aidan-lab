@@ -4,6 +4,7 @@ import assert from 'assert';
 
 import {
   castKey,
+  isThinned,
   creatureIcon,
   effectSeconds,
   effectsPicture,
@@ -650,6 +651,48 @@ const fresh = () => new Session(sim.newState(0), seeded());
     isStaging: true,
     limit: 120000,
   };
+  // nothing jumps where one day ends and the next begins: the dawn's
+  // warmth is gone, the sun is up where it rises, and the shafts lean so.
+  // The painter's picture a moment before and a moment after is the same
+  // but for the last figure of a colour (the shader's formulas are held to
+  // the painter's below)
+  {
+    const moment = 1e-6;
+    const before = lightOf(3 * STAGE.DAY - moment);
+    const after = lightOf(3 * STAGE.DAY + moment);
+    assert.ok(before.dusk < 1e-4 && after.dusk === 0, 'the dawn is over');
+    assert.ok(lightOf(0.96 * STAGE.DAY).dusk > 0.99, 'which was warm');
+    assert.ok(before.night < 1e-4 && after.night === 0, 'and the night');
+    const across = tideT => {
+      const session = new Session(sim.newState(0), () => 0.5);
+      session.state.tideT = tideT;
+      return poolPicture(session, {
+        ...STAGE.PICTURE,
+        isStill: true,
+        time: 700,
+        tideLevel: 0,
+        limit: 400000,
+      });
+    };
+    const parts = /-?\d+(?:\.\d+)?/g;
+    const read = picture => {
+      const plain = picture.replace(/#[0-9a-f]{3,8}\b/g, '#');
+      return {
+        drawn: plain.replace(parts, '0'),
+        numbers: plain.match(parts).map(Number),
+      };
+    };
+    const early = read(across(3 * STAGE.DAY - moment));
+    const late = read(across(3 * STAGE.DAY + moment));
+    assert.strictEqual(late.drawn, early.drawn, 'across the end of a day');
+    early.numbers.forEach((number, i) => {
+      assert.ok(Math.abs(number - late.numbers[i]) <= 1.01, 'by a figure');
+    });
+    // (the sun is in both: a night's picture is another)
+    const night = read(across(3 * STAGE.DAY - 0.2 * STAGE.DAY));
+    assert.notStrictEqual(night.drawn, late.drawn, 'the sun is up');
+    assert.ok(late.drawn.includes('<radialGradient'), 'with its glow');
+  }
   for (const hab of ['tide', 'reef']) {
     const state = sim.newState(0);
     state.hab = hab;
@@ -701,6 +744,37 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(whole <= SPANS.rise[1], 'the dots can say a whole tide');
     if (hab === 'reef') {
       assert.ok(stage.creatures.every(creature => creature.rise === 0));
+      // and each stands where the painter puts it with the reef's water at
+      // its one height, which is not where it would at low tide
+      const placedAt = tideLevel => {
+        const plain = poolPicture(session, {
+          ...STAGE.PICTURE,
+          isCalm: true,
+          time: at,
+          tideLevel,
+          limit: 4000000,
+        });
+        const use = /<use href="#[a-z]+(?:-sad)?" transform="([^"]*)"\/>/g;
+        return [...plain.matchAll(use)].map(([, transform]) => {
+          const [, x, y] =
+            /^matrix\(\S+ 0 0 \S+ (\S+) (\S+)\)$/.exec(transform) ||
+            /^translate\(([-\d.]+) ([-\d.]+)\)/.exec(transform);
+          return {x: Number(x), y: Number(y)};
+        });
+      };
+      const astray = tideLevel => {
+        const placed = placedAt(tideLevel);
+        assert.ok(placed.length >= crowd, 'the plain picture has everyone');
+        return stage.creatures.filter(creature =>
+          placed.every(
+            spot => Math.hypot(spot.x - creature.x, spot.y - creature.y) > 0.5,
+          ),
+        ).length;
+      };
+      // (all but the bubble of what a kind wants, which the plain picture
+      // draws by itself)
+      assert.ok(astray(STAGE.REEF_LEVEL) <= 1, 'as the reef stands');
+      assert.ok(astray(0) >= 20, 'and not as at low tide');
     } else {
       const floating = stage.creatures.filter(c => c.flags & FLAGS.floats);
       assert.strictEqual(floating.length, SHOWN.otter);
@@ -1040,7 +1114,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
     'const ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));',
     `const night = ramp(${constant('NIGHT_FROM')}, ${constant('NIGHT_FULL')}, dayP) - ramp(${constant('NIGHT_UNTIL')}, 1, dayP);`,
     `Math.max(0, 1 - Math.abs(dayP - ${constant('DUSK_AT')}) / ${constant('DUSK_REACH')}) +`,
-    `Math.max(0, 1 - Math.abs(dayP - ${constant('DAWN_AT')}) / ${constant('DAWN_REACH')});`,
+    `Math.max(0, 1 - Math.max((${constant('DAWN_AT')} - dayP) / ${constant('DAWN_REACH')}, (dayP - ${constant('DAWN_AT')}) / (1 - ${constant('DAWN_AT')})));`,
     `const surfaceYOf = (H, tideLevel) => H * (${constant('SURFACE_LOW')} - ${constant('SURFACE_TIDE')} * tideLevel);`,
     `return ${STAGE.REEF_LEVEL};`,
   ]) {
@@ -1052,7 +1126,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
     'clamp((x - a) / (b - a), 0, 1);',
     'ramp(NIGHT_FROM, NIGHT_FULL, dayP) - ramp(NIGHT_UNTIL, 1, dayP);',
     'max(0, 1 - abs(dayP - DUSK_AT) / DUSK_REACH) +',
-    'max(0, 1 - abs(dayP - DAWN_AT) / DAWN_REACH);',
+    '(DAWN_AT - dayP) / DAWN_REACH,',
+    '(dayP - DAWN_AT) / (1 - DAWN_AT),',
+    'min(1, dayP / SUN_UNTIL) - ramp(NIGHT_UNTIL, SUN_BACK, dayP);',
     'const into = mod(clock, TIDE_PERIOD);',
     '? smoothstep(TIDE_HIGH_FROM, TIDE_HIGH_FROM + TIDE_EASE, into)',
     ': 1 - smoothstep(0, TIDE_EASE, into);',
@@ -1417,7 +1493,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
     );
     for (const part of [
       // the shafts of light
-      `const lean = (0.5 - (${k('SUN_FROM')} + ${k('SUN_ACROSS')} * Math.min(1, dayP / ${k('SUN_UNTIL')}))) * ${per(k('SHAFT_LEAN'))} * u;`,
+      `const lean = (0.5 - (${k('SUN_FROM')} + ${k('SUN_ACROSS')} * sunK)) * ${per(k('SHAFT_LEAN'))} * u;`,
       `for (let i = 0; i < ${k('SHAFTS')}; i++) {`,
       `const drift = swing(tm, ${k('SHAFT_RATE')}, i * ${k('SHAFT_TURN')}, ${k('SHAFT_DRIFT')});`,
       'const angle = tm * speed + phase;',
@@ -1545,7 +1621,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       // the shafts
       'const top = HEIGHT * (SURFACE_LOW - SURFACE_TIDE * level);',
       'mix(HEIGHT * SURFACE_LOW, HEIGHT * (SURFACE_LOW - SURFACE_TIDE), level);',
-      '(0.5 - (SUN_FROM + SUN_ACROSS * min(1, dayP / SUN_UNTIL))) * SHAFT_LEAN,',
+      '(0.5 - (SUN_FROM + SUN_ACROSS * sunAcross(dayP))) * SHAFT_LEAN,',
       '1 / (SAND_TOP + SHAFT_BELOW - top + SHAFT_ABOVE),',
       'const wide = SHAFT_WIDTH + (isOdd ? SHAFT_WIDER : 0);',
       'WIDTH * (SHAFT_FIRST + i * SHAFT_APART) +',
@@ -1980,10 +2056,10 @@ const fresh = () => new Session(sim.newState(0), seeded());
     const bowRows = rowsOf('BOW');
     for (const part of [
       // the sun
-      `const sunK = Math.min(1, dayP / ${k('SUN_UNTIL')});`,
+      `const sunK = Math.min(1, dayP / ${k('SUN_UNTIL')}) - ramp(${k('NIGHT_UNTIL')}, ${k('SUN_BACK')}, dayP);`,
       `const sunX = W * (${k('SUN_FROM')} + ${k('SUN_ACROSS')} * sunK);`,
       `const sunY = H * (${k('SUN_DOWN')} - Math.sin(sunK * Math.PI) * ${k('SUN_CLIMB')});`,
-      `const sunUp = 1 - ramp(${k('SUN_FADES')}, ${k('SUN_GONE')}, dayP) + ramp(0.93, 1, dayP) * 0;`,
+      `const sunUp = 1 - ramp(${k('SUN_FADES')}, ${k('SUN_GONE')}, dayP) + ramp(${k('SUN_BACK')}, 1, dayP);`,
       'if (sunUp > 0.01) {',
       'const low = 1 - Math.sin(sunK * Math.PI);',
       `const sr = (${per(k('SUN_SIZE'))} + low * ${per(k('SUN_LARGER'))}) * u;`,
@@ -2158,9 +2234,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
     }
     for (const part of [
       // the sun, its glow in parts, cut at the wave
-      'const sunUp = 1 - ramp(SUN_FADES, SUN_GONE, dayP);',
+      '1 - ramp(SUN_FADES, SUN_GONE, dayP) + ramp(SUN_BACK, 1, dayP);',
       'if (sunUp <= 0.01) {',
-      'const sunK = min(1, dayP / SUN_UNTIL);',
+      'const sunK = sunAcross(dayP);',
       'const low = 1 - sin(sunK * PI);',
       'WIDTH * (SUN_FROM + SUN_ACROSS * sunK),',
       'HEIGHT * (SUN_DOWN - sin(sunK * PI) * SUN_CLIMB),',
@@ -2533,8 +2609,14 @@ const fresh = () => new Session(sim.newState(0), seeded());
         const level = STAGE.tideLevelAt(clock, isReef);
         const top = H * (k('SURFACE_LOW') - k('SURFACE_TIDE') * level);
         let area = cloudsArea + boatArea + gullsArea;
-        if (1 - rampOf(k('SUN_FADES'), k('SUN_GONE'), dayP) > 0.01) {
-          const sunK = Math.min(1, dayP / k('SUN_UNTIL'));
+        const sunUp =
+          1 -
+          rampOf(k('SUN_FADES'), k('SUN_GONE'), dayP) +
+          rampOf(k('SUN_BACK'), 1, dayP);
+        if (sunUp > 0.01) {
+          const sunK =
+            Math.min(1, dayP / k('SUN_UNTIL')) -
+            rampOf(k('NIGHT_UNTIL'), k('SUN_BACK'), dayP);
           const low = 1 - Math.sin(sunK * Math.PI);
           const sr = k('SUN_SIZE') + low * k('SUN_LARGER');
           const sun = [
@@ -2732,6 +2814,21 @@ const fresh = () => new Session(sim.newState(0), seeded());
       };
       const first = poolPicture(pool(10, 0), {...staging, time: 700});
       assert.ok(STAGE.readStage(dotsOf(first)) !== null, hab);
+      // its still water is cut straight at the foot of the band the GPU
+      // draws the wave in, once
+      {
+        const {width: W, height: H} = STAGE.PICTURE;
+        const foot = STAGE.BAND.foot[hab];
+        assert.ok(
+          first.includes(`d="M0 ${H}V${foot}h${W}v${H - foot}z"`),
+          hab + ': the still water is cut at the foot of the band',
+        );
+        assert.strictEqual(
+          first.match(/d="M0 \d+V[\d.]+h\d+v[\d.]+z"/g).length,
+          1,
+          hab,
+        );
+      }
       // low tide by day; high tide; rain; the rainbow; dusk; night, in bloom
       for (const [tideT, bloom] of [
         [75, 0],
@@ -3750,6 +3847,53 @@ const pass = (session, seconds) => {
   assert.strictEqual(castKey(session), withOyster, 'more pearls');
   session.state.counts.barnacle = 3;
   assert.notStrictEqual(castKey(session), withOyster, 'a barnacle more');
+  // an egg's warmth is in the pane's picture, and not in the stage's cast:
+  // its cracks wait for the next picture, or for the egg to hatch
+  const egg = session.residents()[0];
+  assert.ok(R.isEgg(egg), 'an egg');
+  const cold = [castKey(session), pictureKey(session, true)];
+  egg.growth = R.need(egg) * 0.6;
+  assert.strictEqual(castKey(session), cold[0], 'a warmer egg');
+  assert.notStrictEqual(pictureKey(session, true), cold[1]);
+  egg.growth = R.need(egg);
+  assert.notStrictEqual(castKey(session), cold[0], 'an egg ready to hatch');
+}
+
+// a cast is thinned where kinds are shown fewer and nothing else has changed
+{
+  const session = fresh();
+  Object.assign(session.state.counts, {algae: 12, barnacle: 6, snail: 3});
+  const keyOf = counts => {
+    Object.assign(session.state.counts, counts);
+    return castKey(session);
+  };
+  const full = keyOf({});
+  assert.strictEqual(isThinned(full, full), false, 'the same');
+  const fewer = keyOf({barnacle: 5, snail: 2});
+  assert.strictEqual(isThinned(full, fewer), true, 'two kinds fewer');
+  assert.strictEqual(isThinned(fewer, full), false, 'more');
+  assert.strictEqual(
+    isThinned(full, keyOf({barnacle: 5, snail: 4})),
+    false,
+    'one fewer, one more',
+  );
+  assert.strictEqual(
+    isThinned(full, keyOf({barnacle: 6, snail: 0})),
+    false,
+    'a kind gone',
+  );
+  session.state.pearls = 1;
+  assert.strictEqual(
+    isThinned(full, keyOf({barnacle: 5, snail: 3})),
+    false,
+    'fewer, and the oyster come',
+  );
+  session.state.pearls = 0;
+  // fewer, and a kind gone hungry with it
+  session.state.counts.algae = 12;
+  const hungry = keyOf({algae: 1, barnacle: 6, snail: 3});
+  assert.ok(hungry.includes('-'), 'a kind looks hungry');
+  assert.strictEqual(isThinned(full, hungry), false, 'a kind looks different');
 }
 
 // the kind whose want is shown holds while it is still hungry, until another

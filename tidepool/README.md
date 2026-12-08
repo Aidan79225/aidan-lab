@@ -217,7 +217,10 @@ takes in a bubble left to fade.
   drawn as the painter lays it, and the picture is painted again only when
   a creature comes, goes or changes, when the pool's clock has come eight
   seconds apart from the shader's count, and otherwise once an hour: each
-  new picture stands the creatures still for a moment. Until a shader first draws, the app shows
+  new picture stands the creatures still for a moment. A kind shown fewer
+  and nothing else, as after a resident's meal, waits five minutes for its
+  picture, so that the meals of a while make one; an egg's cracks wait for
+  the next picture, or for the egg to hatch. Until a shader first draws, the app shows
   the picture under it alone, which for the stage's own would be the pool
   with nobody in it and the den at its foot; so the stage starts (and starts
   again when it is switched to, or come back to) on a plain still picture of
@@ -246,7 +249,9 @@ takes in a bubble left to fade.
   which crops the den. Where no shader plays at all (under Reduce Motion, on a
   GPU the app finds too slow, or once the app has stopped the shader for
   flashing or running slowly, until Claude restarts), the picture shows as
-  it is: the pool with nobody in it, and the den at its foot. No hook can
+  it is: the pool with nobody in it, lit as at midday with the tide out
+  whatever the hour, without its sun, its wave or its weed, and the den at
+  its foot. No hook can
   tell which the person got, so `/tidepool backdrop classic` goes back to the
   classic backdrop, and `/tidepool backdrop smooth` to the stage; the choice
   is kept for the sessions to come.
@@ -254,7 +259,8 @@ takes in a bubble left to fade.
   pool, painted afresh ten times a second, as often as the engine redraws a
   backdrop. Each picture carries fading copies of what moves, where it was
   over the tenth of a second before, so a creature reads as moving rather
-  than jumping. A picture that moves by itself is drawn again at every frame
+  than jumping. Its painter is handed the time wrapped to 4096 seconds, as
+  the stage's is, so once in 68 minutes its scenery skips. A picture that moves by itself is drawn again at every frame
   the screen shows, the whole window of it, on the thread the app answers
   typing on; ten still pictures a second cost it about half as much.
 

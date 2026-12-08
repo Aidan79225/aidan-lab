@@ -202,7 +202,8 @@ const TM_SPAN = 4096;
 /** Where in the day (pool_painter.js's `lightOf`), 0 to 1, the night
  * comes on, from the first to the second, and lifts, from the third to the
  * day's end; and where the dusk and the dawn are deepest, and how far
- * either side of that each reaches. */
+ * before that each reaches (the dusk after it too; the dawn is gone by the
+ * day's end, so that nothing jumps where the next begins). */
 const NIGHT_FROM = 0.55;
 const NIGHT_FULL = 0.66;
 const NIGHT_UNTIL = 0.9;
@@ -210,6 +211,10 @@ const DUSK_AT = 0.56;
 const DUSK_REACH = 0.09;
 const DAWN_AT = 0.96;
 const DAWN_REACH = 0.06;
+
+/** By when in the day the sun is back where it rises, and from when it
+ * does: it is whole as the day ends. */
+const SUN_BACK = 0.97;
 
 /** Where the water's surface stands (pool_painter.js's `surfaceYOf`), as
  * a share of the picture's height: at low tide, and how much higher at
@@ -1297,6 +1302,15 @@ const ramp = (a: number, b: number, x: number): number =>
 
 /**
  * @param dayP Where in its day the pool is, 0 to 1.
+ * @return How far across the sky the sun is, 0 to 1 (pool_painter.js's
+ *     `sunK`): it goes back, unseen, as the night lifts, so that the shafts
+ *     that lean away from it do not jump where one day ends.
+ */
+const sunAcross = (dayP: number): number =>
+  min(1, dayP / SUN_UNTIL) - ramp(NIGHT_UNTIL, SUN_BACK, dayP);
+
+/**
+ * @param dayP Where in its day the pool is, 0 to 1.
  * @return How hard it rains, 0 to 1 (pool_painter.js).
  */
 const rainOf = (dayP: number): number =>
@@ -1454,7 +1468,14 @@ const told: Buffer = buffer(
         ramp(NIGHT_FROM, NIGHT_FULL, dayP) - ramp(NIGHT_UNTIL, 1, dayP);
       const dusk =
         max(0, 1 - abs(dayP - DUSK_AT) / DUSK_REACH) +
-        max(0, 1 - abs(dayP - DAWN_AT) / DAWN_REACH);
+        max(
+          0,
+          1 -
+            max(
+              (DAWN_AT - dayP) / DAWN_REACH,
+              (dayP - DAWN_AT) / (1 - DAWN_AT),
+            ),
+        );
       if (row < 3.5) {
         return vec4(level, dusk, night, dayP);
       }
@@ -1463,7 +1484,7 @@ const told: Buffer = buffer(
       return vec4(
         top - SHAFT_ABOVE,
         1 / (SAND_TOP + SHAFT_BELOW - top + SHAFT_ABOVE),
-        (0.5 - (SUN_FROM + SUN_ACROSS * min(1, dayP / SUN_UNTIL))) * SHAFT_LEAN,
+        (0.5 - (SUN_FROM + SUN_ACROSS * sunAcross(dayP))) * SHAFT_LEAN,
         top,
       );
     }
@@ -2296,11 +2317,12 @@ const sky = shapes(
     const boatPart = streak - STREAKS;
     const wings = boatPart - 3;
     if (bands < -0.5) {
-      const sunUp = 1 - ramp(SUN_FADES, SUN_GONE, dayP);
+      const sunUp =
+        1 - ramp(SUN_FADES, SUN_GONE, dayP) + ramp(SUN_BACK, 1, dayP);
       if (sunUp <= 0.01) {
         return {hide: true};
       }
-      const sunK = min(1, dayP / SUN_UNTIL);
+      const sunK = sunAcross(dayP);
       const low = 1 - sin(sunK * PI);
       const sun = vec2(
         WIDTH * (SUN_FROM + SUN_ACROSS * sunK),

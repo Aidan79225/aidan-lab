@@ -700,10 +700,12 @@ export function residentIcon(form, size, isAsleep = false) {
 
 /**
  * @param {!Session} session
+ * @param {boolean=} isWarmthTold Whether an egg's warmth is part of how it
+ *     looks.
  * @return {{crowd: string, decor: string, residents: string}} How the pool's
  *     creatures, its decor and its residents look.
  */
-function lookOf(session) {
+function lookOf(session, isWarmthTold = true) {
   const state = session.state;
   const rates = sim.rates(state);
   const crowd = sim
@@ -721,9 +723,10 @@ function lookOf(session) {
   const residents = ((state.res && state.res.list) || [])
     .map(resident => {
       const isEgg = R.isEgg(resident);
-      const warmth = isEgg
-        ? Math.floor((resident.growth / R.need(resident)) * 4)
-        : '';
+      const warmth =
+        isEgg && isWarmthTold
+          ? Math.floor((resident.growth / R.need(resident)) * 4)
+          : '';
       return (
         resident.uid +
         resident.form +
@@ -803,10 +806,12 @@ export function wantsIn(session, shown = '') {
  * @return {string} Changes when one of the pool's creatures comes, goes or
  *     looks different, or its oyster does, and not for the tide, the bloom
  *     or the night about them: with the kind whose want is shown, all that
- *     the stage's picture depends on.
+ *     the stage's picture is painted anew for. An egg's warmth is not in it:
+ *     a new picture stops the stage for a moment, and an egg's cracks can
+ *     wait for the next one, or for the egg to hatch.
  */
 export function castKey(session) {
-  const {crowd, decor, residents} = lookOf(session);
+  const {crowd, decor, residents} = lookOf(session, false);
   return [
     sim.habOf(session.state),
     session.state.level,
@@ -815,4 +820,38 @@ export function castKey(session) {
     session.state.pearls > 0,
     residents,
   ].join('|');
+}
+
+/** Where in a cast's key (`castKey`) its crowd stands. */
+const CAST_CROWD = 2;
+
+/**
+ * @param {string} before A cast's key.
+ * @param {string} after A later one of the same pool.
+ * @return {boolean} Whether all that came between them is that kinds are
+ *     shown fewer, each still there and looking as it did: what a meal does.
+ */
+export function isThinned(before, after) {
+  const was = before.split('|');
+  const is = after.split('|');
+  if (before === after || was.length !== is.length) {
+    return false;
+  }
+  if (was.some((part, i) => i !== CAST_CROWD && part !== is[i])) {
+    return false;
+  }
+  const shownWas = was[CAST_CROWD].split(',');
+  const shownIs = is[CAST_CROWD].split(',');
+  return (
+    shownWas.length === shownIs.length &&
+    shownWas.every((kind, i) => {
+      const now = shownIs[i];
+      return (
+        now === kind ||
+        (kind.endsWith('-') === now.endsWith('-') &&
+          parseInt(now, 10) > 0 &&
+          parseInt(now, 10) < parseInt(kind, 10))
+      );
+    })
+  );
 }

@@ -84,8 +84,12 @@ the way (the walls' edge polyline as a shader table held to art.js by a test,
 with the outline's half width; or the copies in the den; or both) and check it
 in the emulator at low and high tide.
 
-Where no shader plays, the Svg alone shows: an unlit, empty pool with its den.
-That was so already (the classic backdrop is the answer); the warm-up picture
+Where no shader plays, the Svg alone shows: an empty pool with its den, lit
+as at midday with the tide out, whatever the hour, and without its sky, its
+wave or its weed. Before 0.5.0 that lone picture was the lit pool with its
+tide and its sky, only its creatures missing; this is the cost of a picture
+no clock repaints, taken knowingly (the classic backdrop is the answer, and
+the text of `/tidepool backdrop` says what is seen). The warm-up picture
 is unchanged: a plain, lit, still picture with everything in it, shown as it
 is while `head` does not read.
 
@@ -390,3 +394,30 @@ To be looked at in the app, since no emulator can:
 3. The pool after the window was hidden two minutes: does the tide still
    agree with the toast, and do the sun and the clouds stand where the
    classic backdrop has them?
+
+After the last review:
+
+- The end of a day (the pool's clock at 360, every six minutes) was the one
+  moment the scene jumped: dawn's tint fell from a third to nothing, the
+  sun came on whole and the shafts' lean flipped, all in one frame. Now the
+  dawn's warmth falls to nothing by the day's end (its tent is 0.06 of a day
+  wide before 0.96 and 0.04 after), the sun goes back, unseen, to where it
+  rises while the night lifts (0.9 to `SUN_BACK` 0.97, the shafts' lean
+  with it) and fades in there over the day's last 0.03. The painter does
+  the same, by the same numbers, so its pictures change in the last tenth
+  of a day and nowhere else.
+- A kind shown fewer and nothing else (what a meal does) waits five minutes
+  to be painted, counted from the first such change, so the meals of a
+  while make one picture (`STAGE_FEWER_MS`, `isThinned`); any other change
+  is painted as before and takes the meals with it. An egg's warmth is no
+  longer in the stage's cast: its cracks wait for the next picture or for
+  the egg to hatch. A pool with residents made a new picture about every
+  two minutes by itself before.
+- `Game.play` lets the pool's time pass up to the moment of what is done
+  before saving it. With two sessions at the pool, each save was stamped
+  later than its pool's clock stood, the other session counted on from the
+  stamp, and the clock of the session played in fell behind by up to a
+  second an action: past eight seconds the stage was painted anew for it.
+- The classic backdrop and the phone's keep the wrapped time (so that the
+  warm-up picture and the classic backdrop are one picture): their scenery
+  skips once in 68 minutes, which the pane's does not.

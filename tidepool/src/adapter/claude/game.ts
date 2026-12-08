@@ -37,6 +37,7 @@ import {
   pictureKey,
   poolPicture,
   castKey,
+  isThinned,
   wantsIn,
   residentIcon,
   spotsIn,
@@ -184,13 +185,16 @@ const STAGE_PICTURE = {...BACKDROP_PICTURE, limit: 120000, isStaging: true};
  * When the stage paints a new picture, which starts the GPU over, with a
  * pause the creatures stand still for: once its creatures have looked
  * different for a moment (so that a run of changes makes one picture; for
- * the bubble of what a kind wants alone, a longer moment), no sooner than a
- * while after the last one. The tide, the bloom and the light of the day
- * make none: the GPU draws them from the clock. Each picture is painted as
- * the pool will be a moment on, when it shows.
+ * the bubble of what a kind wants alone, a longer moment; for a kind shown
+ * fewer alone, as after a meal, minutes, so that the meals of a while make
+ * one picture), no sooner than a while after the last one. The tide, the
+ * bloom and the light of the day make none: the GPU draws them from the
+ * clock. Each picture is painted as the pool will be a moment on, when it
+ * shows.
  */
 const STAGE_SETTLE_MS = 1500;
 const STAGE_WANTS_MS = 10000;
+const STAGE_FEWER_MS = 5 * 60 * 1000;
 const STAGE_FEWEST_MS = 5000;
 const STAGE_AHEAD_MS = 1000;
 
@@ -345,6 +349,11 @@ export class Game {
    * only the one whose save is kept tells of it.
    */
   private backUnkept: Notice[] = [];
+  /**
+   * What came of time let pass ahead of something done (`play`), still to
+   * be told: the next `tick` tells it first.
+   */
+  private untold: Notice[] = [];
   /** The same, once a save has kept what was paid: still to be told. */
   private backKept: Notice[] = [];
   /** The backdrop last painted, and its moment. */
@@ -579,6 +588,9 @@ export class Game {
    */
   async play(change: () => void, now: number): Promise<boolean> {
     await this.sync(now);
+    // the pool's time passes up to this moment first: the save is stamped
+    // with it, and another session counts on from that stamp
+    this.untold.push(...this.pass(now));
     this.before = null;
     this.doneAt = now;
     // done over on another pool, it is still answered once
@@ -594,6 +606,7 @@ export class Game {
       // it, to whoever is passing there
       if (await this.sync(now)) {
         this.effects = this.effects.filter(effect => answered.has(effect));
+        this.untold.push(...this.pass(now));
         change();
       }
     }
@@ -783,6 +796,17 @@ export class Game {
 
   /** Lets the time since the last call pass, and tells what happened. */
   tick(now: number): Notice[] {
+    const told = this.untold;
+    this.untold = [];
+    told.push(...this.pass(now));
+    return told;
+  }
+
+  /**
+   * Lets the pool's time pass up to `now`.
+   * @return What to say of what came of it.
+   */
+  private pass(now: number): Notice[] {
     const seconds = Math.max(0, (now - this.lastTick) / 1000);
     this.lastTick = now;
     if (seconds >= AWAY_AFTER) {
@@ -1126,7 +1150,9 @@ export class Game {
   /**
    * The pool as it lies behind the conversation at `now`: one still picture
    * for each moment a backdrop is drawn, so that drawn ten times a second it
-   * moves as the pane's picture does.
+   * moves. Its painter is handed the time wrapped (`pictureTime`), as the
+   * stage's warm-up is, which is this picture: once in that span its scenery
+   * skips, where the pane's, handed the whole time, does not.
    */
   backdropPicture(now: number): string {
     const at = Math.floor(now / BACKDROP_FRAME_MS) * BACKDROP_FRAME_MS;
@@ -1192,12 +1218,25 @@ export class Game {
         }
       } else {
         const look = cast + '|' + wants;
-        if (this.stageWaiting === null || this.stageWaiting.look !== look) {
+        // a want's bubble alone is not worth a pause so soon, and a meal
+        // alone still less
+        let settle = STAGE_SETTLE_MS;
+        if (kept.cast === cast) {
+          settle = STAGE_WANTS_MS;
+        } else if (kept.wants === wants && isThinned(kept.cast, cast)) {
+          settle = STAGE_FEWER_MS;
+        }
+        const waiting = this.stageWaiting;
+        if (waiting === null || waiting.look !== look) {
+          // one meal after another is waited for from the first
+          const isOn =
+            waiting !== null &&
+            settle === STAGE_FEWER_MS &&
+            waiting.settle === STAGE_FEWER_MS;
           this.stageWaiting = {
             look,
-            since: now,
-            // a want's bubble alone is not worth a pause so soon
-            settle: kept.cast === cast ? STAGE_WANTS_MS : STAGE_SETTLE_MS,
+            since: isOn ? waiting.since : now,
+            settle,
           };
         }
       }

@@ -577,6 +577,43 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   expect(kept).toEqual(['classic', 'smooth']);
 });
 
+const WARM_UP = {timeoutMs: 20000};
+test(
+  'the stage tells its shader of a bloom, and when its warm-up is over',
+  WARM_UP,
+  async ($, on) => {
+    // a pool in bloom, every mouth fed
+    const st = sim.newState(Date.now());
+    Object.assign(st.counts, {algae: 10, barnacle: 2});
+    st.bloom = 1;
+    st.last = Date.now();
+    const clock = await startWith($, on, {
+      save: {st, lang: 'en', by: 'closed', passing: null},
+    });
+    const ui = await backdropOn($, 'desktop');
+    const values = async () => (await ui.find({type: 'Shader'}))?.props.values;
+    const svg = async () =>
+      String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+    // no picture of the stage's shows the bloom: its shader is told
+    expect(await values()).toEqual({warm: 1, bloom: 1});
+    const plain = await svg();
+    expect(plain.includes('#25c871')).toBe(false);
+    // the warm-up lasts five seconds of the wall's clock, which no test can
+    // move: they are waited out, the stage drawn on the way (unasked for
+    // three seconds it would take itself to have been away)
+    const until = Date.now() + 5300;
+    while (Date.now() < until) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+      await clock.advance(100);
+    }
+    // the shader is told to draw, over the stage's own picture
+    expect(await values()).toEqual({warm: 0, bloom: 1});
+    const own = await svg();
+    expect(own).not.toBe(plain);
+    expect(own.includes('fill="#25c871"')).toBe(true);
+  },
+);
+
 test('a backdrop chosen before is the one a new session shows', async ($, on) => {
   await startWith($, on, {backdrop: 'classic'});
   const ui = await backdropOn($, 'desktop');
