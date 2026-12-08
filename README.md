@@ -1,29 +1,22 @@
-# 接案報價單產生器
+# aidan-lab
 
-給台灣接案者的免費小工具，純前端、資料只存在使用者自己的瀏覽器。
+小專案的實驗室。目前放的是小潮池。
 
-- **報價單**：填好項目，直接列印或存成 PDF
-- **實拿試算**：扣繳稅款與二代健保補充保費後實拿多少，或反推該報多少
-- **時薪試算**：從目標月收入、成本與可計費時間算出合理時薪
-
-## 上線
-
-靜態網站，沒有建置步驟。在 GitHub 的 Settings → Pages 選 `main` 分支根目錄即可，或用任何靜態主機。
-
-本機預覽：`python3 -m http.server`，開 `http://localhost:8000`。
-
-## 變現
-
-收入來源都在 `config.js` 設定，留空的項目不會顯示：
-
-| 設定 | 用途 |
+| 位置 | 是什麼 |
 | --- | --- |
-| `donateUrl` | 贊助連結（Buy Me a Coffee、綠界贊助頁等） |
-| `proUrl` / `proLabel` | 付費商品連結，例如放在 Gumroad 的合約＋報價範本包 |
-| `adsenseClient` | Google AdSense 發布商 ID |
+| [`tidepool/`](tidepool/README.md) | [小潮池 Little Tide Pool](#小潮池-little-tide-pool)：放置型潮池遊戲，也是一個 Claude mod |
+| `tools/make_covers.js` | 從遊戲畫面產生小潮池的三張封面圖（需要 Playwright） |
+| `.claude-plugin/marketplace.json` | 讓 Claude 從這個 repo 安裝小潮池的 marketplace 設定 |
 
-流量來源是搜尋（「報價單 範本」「接案 報價」「二代健保 補充保費 試算」），以及在接案社群分享。
+## 小潮池 Little Tide Pool
 
-## 注意
+讓潮池裡每一張嘴都吃飽的放置型遊戲。同一份程式碼跑在兩個地方：
 
-實拿試算的預設費率與門檻（扣繳 10%、補充保費 2.11%、起扣 20,000 元）可能隨法規調整，介面上都可以修改。結果僅供參考，不構成稅務建議。
+- **瀏覽器**：`tidepool/index.html`，純 HTML5 canvas，不需要建置。本機執行：在 `tidepool/` 裡跑 `npm start`，開 <http://localhost:8765>。
+- **Claude 裡**：遊戲放在對話旁的面板，你的潮池變成對話的背景。桌面版的背景由 GPU 著色器每秒畫 30 次，每隻生物都會動。在 Claude Code 裡安裝：
+
+  ```
+  /plugin install little-tide-pool --marketplace Aidan79225/aidan-lab
+  ```
+
+兩邊用的是同一套規則、文字和圖，存檔可以互相搬。玩法、指令和開發方式都寫在 [`tidepool/README.md`](tidepool/README.md)。

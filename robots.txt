@@ -1,3 +1,0 @@
-User-agent: *
-Allow: /
-Sitemap: https://aidan79225.github.io/aidan-lab/sitemap.xml
