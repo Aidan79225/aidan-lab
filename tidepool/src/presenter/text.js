@@ -124,13 +124,14 @@ const TEXT = {
     backup_spring: 'before a spring tide',
     backup_restore: 'before going back',
     backupHint: 'Older saves are kept too: /tidepool backups',
-    trialSwim:
-      'Trial, one fish: the backdrop holds still, and one fish is left out of it for the GPU to draw, thirty times a second, swimming as it would and passing behind the rock walls and the nearest weed. By the left edge of the window, halfway up: a dot (green, the GPU draws; red, it misreads the picture; none, it does not play) and under it a white bar as long as the frames it gets a second, with marks at 30 and 60. "/tidepool trial" again adds a crowd of 120 more.',
-    trialCrowd:
-      'Trial, crowd: 120 more fish swim with it, behind the rock walls and the nearest weed too. If the dot goes, the app found it too slow. "/tidepool trial" again moves on to the stage.',
-    trialStage:
-      'Trial, stage: every creature in the pool but an egg is left out of the backdrop and drawn by the GPU, thirty times a second, each moving as it would, behind the rock walls and the nearest weed. The backdrop is painted again only when a creature comes, goes or changes, and for the tide and the light every five minutes, the creatures pausing a moment each time. The same dot and bar by the left edge; when no creature is drawn, the colour of the dot says why: red, the picture misread at its start; orange, it says more creatures than can be; purple, misread at its end; blue, the window too narrow (under 1.2 to 1); if the dot goes, the app stopped it, and no shader plays until Claude restarts. "/tidepool trial" again turns the trial off.',
-    trialOff: 'Trial off: the backdrop is back to ten pictures a second.',
+    backdropSmooth:
+      'Desktop backdrop: smooth. Every creature in the pool but an egg is drawn by the GPU, thirty times a second, each moving as it would, behind the rock walls and the nearest weed (a phone keeps ten pictures a second). If the pool shows nobody in it, with a band of small pictures and coloured dots along its foot, and there is no dot by the left edge halfway up, the app plays no shader here (Reduce Motion is on, or the GPU is too slow): "/tidepool backdrop classic" goes back to ten pictures a second. If there is a dot by the left edge, the shader plays but draws no creature, and its colour says why: red or purple, the picture misread; orange, more creatures than can be; blue, the window is too narrow (under 1.2 to 1), so widen it.',
+    backdropClassic:
+      'Desktop backdrop: classic, ten still pictures a second. "/tidepool backdrop smooth" lets the GPU move every creature again.',
+    backdropWhich:
+      'Which desktop backdrop? "/tidepool backdrop smooth", every creature moved by the GPU, or "/tidepool backdrop classic", ten still pictures a second.',
+    backdropUnkept:
+      'The store was busy, so this lasts only until Claude restarts.',
     stirHint:
       'Every message you send is a tap, and the work Claude does stirs the water: bubbles and visitors come sooner.',
     f_algae: 'Makes its food from sunlight. Everything here starts with it.',
@@ -571,13 +572,13 @@ const TEXT = {
     backup_spring: '大潮之前',
     backup_restore: '還原之前',
     backupHint: '較早的存檔也有留著：/tidepool backups',
-    trialSwim:
-      '試驗（一條魚）：背景固定不動，其中一條魚不畫在背景裡，改由 GPU 每秒畫 30 次，照牠原本的方式游，經過岩壁和最前面的水草時會躲到後面。視窗左側邊緣、半高處有一個小點（綠色是 GPU 在畫；紅色是讀錯畫面；沒有點就是沒在跑），下方的白條長度代表每秒實際畫幾格，刻度在 30 和 60。再打一次「/tidepool trial」會再加 120 條魚。',
-    trialCrowd:
-      '試驗（魚群）：再加上 120 條魚一起游，同樣會躲到岩壁和最前面的水草後面。如果點消失，代表 App 覺得太慢而停掉。再打一次「/tidepool trial」會進到舞台。',
-    trialStage:
-      '試驗（舞台）：池裡除了蛋以外的所有生物都不畫在背景裡，全部改由 GPU 每秒畫 30 次，各自照原本的方式動，經過岩壁和最前面的水草時會躲到後面。背景只在生物增減或變化時才重畫，潮汐和光線則每 5 分鐘更新一次，每次重畫生物會停頓一下。左側邊緣一樣有小點和白條；畫不了生物時，點的顏色代表原因：紅色是畫面開頭讀錯，橘色是讀到的生物數量超過上限，紫色是畫面結尾讀錯，藍色是視窗太窄（寬高比小於 1.2）；如果點消失，代表 App 把它停掉了，要等 Claude 重新啟動才會再播放著色器。再打一次「/tidepool trial」就會關掉試驗。',
-    trialOff: '試驗關閉：背景回到每秒 10 張畫面。',
+    backdropSmooth:
+      '桌面版背景：流暢。池裡除了蛋以外的所有生物都由 GPU 每秒畫 30 次，各自照原本的方式動，經過岩壁和最前面的水草時會躲到後面（手機上仍是每秒 10 張畫面）。如果池子裡一隻生物都沒有，底部多了一排小圖和彩色小點，而且視窗左側邊緣半高處沒有小點，代表 App 在這裡不播放著色器（開了「減少動態效果」，或 GPU 太慢）：輸入「/tidepool backdrop classic」可以換回每秒 10 張畫面。如果左側邊緣有小點，代表著色器有在跑但畫不出生物，顏色代表原因：紅色或紫色是畫面讀錯，橘色是生物數量超過上限，藍色是視窗太窄（寬高比小於 1.2），把視窗拉寬就好。',
+    backdropClassic:
+      '桌面版背景：經典，每秒 10 張靜態畫面。輸入「/tidepool backdrop smooth」可以再讓 GPU 畫所有生物。',
+    backdropWhich:
+      '要哪一種桌面版背景？「/tidepool backdrop smooth」由 GPU 畫所有生物，「/tidepool backdrop classic」是每秒 10 張靜態畫面。',
+    backdropUnkept: '儲存空間正忙，這個設定只維持到 Claude 重新啟動為止。',
     stirHint:
       '你送出的每則訊息都算點一下水面；Claude 做的工作會攪動池水，泡泡和訪客來得更快。',
     f_algae: '靠陽光自己製造養分，這裡的一切都從它開始。',

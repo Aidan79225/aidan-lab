@@ -143,7 +143,7 @@ long it was and what the pool gathered meanwhile.
 | `/tidepool load <save>` | Takes up a save, from here or from the web game. |
 | `/tidepool backups`     | Lists the older saves kept behind this one.      |
 | `/tidepool restore <n>` | Goes back to one of them.                        |
-| `/tidepool trial`       | Steps the GPU trial: fish, crowd, stage, off.    |
+| `/tidepool backdrop`    | Switches the desktop backdrop: smooth, classic.  |
 
 Older saves are kept by themselves: one an hour for the last six hours, the
 last of each of up to seven days before, and the last six taken before a save
@@ -183,59 +183,46 @@ takes in a bubble left to fade.
 - The picture is painted afresh only when the pool looks different. In
   between it moves by itself: the painter says how each creature, cloud and
   bubble is moving, and the picture carries that on in CSS.
-- The backdrop behind the conversation moves differently: it is a still
-  picture of the pool, painted afresh ten times a second, as often as the
-  engine redraws a backdrop. Each picture carries fading copies of what moves,
-  where it was over the tenth of a second before, so a creature reads as
-  moving rather than jumping. A picture that moves by itself is drawn again at
-  every frame the screen shows, the whole window of it, on the thread the app
-  answers typing on; ten still pictures a second cost it about half as much.
-- The engine redraws a backdrop ten times a second at most; only a shader runs
-  faster, on the GPU. But the app starts a shader over, after a pause of about
-  a second, at every new picture under it, and reads a picture that moves by
-  itself afresh as it moves, so a shader can draw only what the picture leaves
-  out. `/tidepool trial` tries that out over the picture of the moment it
-  began, with nothing fading behind anything. One fish is left out of the pool
-  and carried instead in a corner at its foot, drawn on black and on white;
-  beside it the pool's foreground (the rock walls and the nearest weed),
-  small, on black and on white too; and dots whose colours say how the fish
-  swings across and up and down (`gpu_swim.js`, `gpu_swim_shader.ts`). The
-  shader draws the fish swimming as it would, thirty times a second, behind
-  the foreground. Typed again, 120 more swim with it, to tell what drawing a
-  whole pool costs. Typed a third time, it is the stage: every creature but an
-  egg (which keeps its cracks there) is left out of the picture and carried in
-  a den along its foot instead (the foreground small, dots that say where
-  each creature stood and how it moves, and each kind's one drawing in an
-  atlas on black and on white, `stage.js`), and the shader draws each where
-  it is at every frame, behind the foreground (`stage_shader.ts`); the den is
-  hidden under sand drawn as the painter lays it, and the picture is painted
-  again only when a creature comes, goes or changes (and for the tide, the
-  bloom and the light, every five minutes): each new picture stands the
-  creatures still for a moment. Typed a fourth time, it is off. By the left
-  edge of the window, halfway up, a dot says how it goes (green, the shader
-  draws; red, it reads the dots wrong; none, it does not play; on the stage,
-  red, orange, purple or blue say which reading went wrong, the last that
-  the window is too narrow) and a white bar under it how many frames a second
-  it gets, with marks at 30 and 60. It is a trial: the fish
-  swims in front of every other creature, takes the light of the corner
-  wherever it swims (a little off at dusk), where it passes behind the
-  foreground the edge only roughly follows the rock (it is read off a small
-  copy), whatever stands on the sand at the corner is hidden with it, and
-  where no shader plays the fish is missing and the corner shows. On the
-  stage, the shader lights each creature as the pool's light falls where it is
-  (but the night's glowing specks and the moon's path on the water stay under
-  them); each kind's drawing is kept in the den in proportion to the largest
-  it is drawn, as large as the den has room for (packed close, some turned a
-  quarter round: in a full pool about half of it, on the reef about
-  three eighths), so a creature is a little soft within, though the shader
-  sharpens its edges back; the shader draws on the sand over the den the ripples,
-  pebbles, shells and light lines the painter puts there (an egg, a snail's
-  trail, a want's bubble, or a plant's foot that reaches the den is hidden
-  under it); a window narrower than 1.2 to 1
-  crops the den, and then (as wherever no shader plays) the pool is empty,
-  with the den at its foot. Once the app stops a shader (it flashed or ran too
-  slowly), it plays none again until Claude restarts. The trial lasts until
-  Claude restarts.
+- On the desktop, the backdrop behind the conversation is the stage. The app
+  starts a shader over, after a pause of about a second, at every new picture
+  under it, and reads a picture that moves by itself afresh as it moves, so a
+  shader can draw only what a still picture leaves out. Every creature but an
+  egg (which keeps its cracks there) is left out of the picture and carried
+  in a den along its foot instead: the pool's foreground (the rock walls and
+  the nearest weed) small, on black and on white; dots that say where each
+  creature stood and how it moves; and each kind's one drawing in an atlas
+  on black and on white (`stage.js`). The shader draws each creature where it
+  is, thirty times a second, behind the foreground (`stage_shader.ts`). The
+  den is hidden under sand drawn as the painter lays it, and the picture is
+  painted again only when a creature comes, goes or changes (and for the
+  tide, the bloom and the light, every five minutes): each new picture stands
+  the creatures still for a moment. The shader lights each creature as the
+  pool's light falls where it is (but the night's glowing specks and the
+  moon's path on the water stay under them). Each kind's drawing is kept in
+  the den in proportion to the largest it is drawn, as large as the den has
+  room for (packed close, some turned a quarter round: in a full pool about
+  half of it, on the reef about three eighths), so a creature is a little
+  soft within, though the shader sharpens its edges back. The shader draws
+  on the sand over the den the ripples, pebbles, shells and light lines the
+  painter puts there (an egg, a snail's trail, a want's bubble, or a plant's
+  foot that reaches the den is hidden under it).
+- Where it draws no creature, a dot by the left edge of the window, halfway
+  up, says why: red or purple, it read the dots wrong; orange, they say more
+  creatures than there can be; blue, the window is narrower than 1.2 to 1,
+  which crops the den. Where no shader plays at all (under Reduce Motion, on a
+  GPU the app finds too slow, or once the app has stopped the shader for
+  flashing or running slowly, until Claude restarts), the picture shows as
+  it is: the pool with nobody in it, and the den at its foot. No hook can
+  tell which the person got, so `/tidepool backdrop classic` goes back to the
+  classic backdrop, and `/tidepool backdrop smooth` to the stage; the choice
+  is kept for the sessions to come.
+- The classic backdrop, and the one on a phone, is a still picture of the
+  pool, painted afresh ten times a second, as often as the engine redraws a
+  backdrop. Each picture carries fading copies of what moves, where it was
+  over the tenth of a second before, so a creature reads as moving rather
+  than jumping. A picture that moves by itself is drawn again at every frame
+  the screen shows, the whole window of it, on the thread the app answers
+  typing on; ten still pictures a second cost it about half as much.
 
 ## Coming from an older version
 

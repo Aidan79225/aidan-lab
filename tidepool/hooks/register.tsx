@@ -20,6 +20,12 @@ import {
 } from '../src/adapter/claude/look.js';
 import {renderPane} from '../src/adapter/claude/pane.js';
 import {
+  type Backdrop,
+  isBackdrop,
+  readBackdrop,
+  writeBackdrop,
+} from '../src/infrastructure/claude/store_backdrop.js';
+import {
   storeBackups,
   storeSave,
 } from '../src/infrastructure/claude/store_save.js';
@@ -43,15 +49,11 @@ const frame = atom({plugin: 'little-tide-pool', key: 'frame'} as const, 0, {
 let game: Game | undefined;
 let ticks = 0;
 
-// The trial `/tidepool trial` steps through, until Claude restarts: off; one
-// swimmer that the GPU moves, over one picture held from the moment
-// `heldAt` that leaves it out (src/adapter/claude/gpu_swim.js); the same
-// with a crowd of copies of it; and the stage, every creature but an egg
-// drawn by the GPU over a picture of the pool without them
-// (src/adapter/claude/stage.js).
-const TRIAL_STEPS = ['off', 'swim', 'crowd', 'stage'] as const;
-let trial: (typeof TRIAL_STEPS)[number] = 'off';
-let heldAt = 0;
+// The backdrop on the desktop, as `/tidepool backdrop` last chose it:
+// smooth, every creature but an egg drawn by the GPU over a picture of the
+// pool without them (src/adapter/claude/stage.js); or classic, ten still
+// pictures a second, for a GPU that plays no shader.
+let backdrop: Backdrop = 'smooth';
 
 // Every session plays the one pool, so each looks at the store before it
 // does anything to the pool. Those turns are taken one at a time: two at
@@ -109,9 +111,11 @@ async function start($: EngineInterface): Promise<Game> {
   tell($, playing.claimDaily(new Date(now)));
   await playing.save(now).catch(error => busy($, error));
   tell($, playing.takeReturn());
-  // The backdrop is a still picture painted afresh ten times a second, which
-  // the app shows for far less than a picture that moves by itself. A frame
-  // still waiting to be drawn leaves the next one out.
+  // Ten times a second the backdrop is drawn again. For the classic backdrop
+  // and on a phone, that paints a new still picture, which the app shows for
+  // far less than a picture that moves by itself; the stage keeps its one
+  // picture, which the GPU moves, until its creatures change. A frame still
+  // waiting to be drawn leaves the next one out.
   let isDrawing = false;
   $.clock.every(BACKDROP_FRAME_MS, () => {
     if (isDrawing) {
@@ -147,10 +151,14 @@ export const register: Register = on => {
       $.ui.toast(UNPAINTABLE);
     }
     game = await start($);
+    backdrop = await readBackdrop($).catch(error => {
+      busy($, error);
+      return backdrop;
+    });
     await $.command.register({
       name: COMMAND,
       description:
-        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "trial" steps the GPU trial: one swimmer, then a crowd, then every creature, then off.',
+        'Open Little Tide Pool. "save" prints your save, "load <save>" takes one up, "backups" lists older saves, "restore <number>" goes back to one, "backdrop smooth" or "backdrop classic" chooses the desktop backdrop: every creature moved by the GPU, or ten still pictures a second.',
     });
     try {
       await $.theme.set(FULL_LOOK);
@@ -173,24 +181,24 @@ export const register: Register = on => {
     if (verb === 'save') {
       return {text: game.exportSave(now)};
     }
-    if (verb === 'trial') {
-      const next = (TRIAL_STEPS.indexOf(trial) + 1) % TRIAL_STEPS.length;
-      trial = TRIAL_STEPS[next] ?? 'off';
+    if (verb === 'backdrop') {
+      const [word] = rest;
+      if (word !== undefined && !isBackdrop(word)) {
+        return {text: game.t('backdropWhich')};
+      }
+      // with no word, the other one
+      backdrop = word ?? (backdrop === 'smooth' ? 'classic' : 'smooth');
       // the stage starts afresh each time it is come to
       game.leaveStage();
-      if (trial === 'swim') {
-        // the swimmer and the crowd keep one picture: a new one would start
-        // the GPU over
-        heldAt = now;
-      }
       await update($, frame, count => count + 1);
-      const said = {
-        off: 'trialOff',
-        swim: 'trialSwim',
-        crowd: 'trialCrowd',
-        stage: 'trialStage',
-      };
-      return {text: game.t(said[trial])};
+      const said = {smooth: 'backdropSmooth', classic: 'backdropClassic'};
+      try {
+        await writeBackdrop($, backdrop);
+      } catch (error) {
+        busy($, error);
+        return {text: game.t(said[backdrop]) + ' ' + game.t('backdropUnkept')};
+      }
+      return {text: game.t(said[backdrop])};
     }
     if (verb === 'load') {
       const playing = game;
@@ -322,34 +330,20 @@ export const register: Register = on => {
     const alt =
       'Your tide pool: sand, rocks, weed, and everyone who lives there';
 
-    if (trial === 'stage' && e.surface === 'desktop') {
+    if (backdrop === 'smooth' && e.surface === 'desktop') {
       // The stage: a picture of the pool with nobody in it, every creature
       // carried in a den at its foot, which the GPU draws where each is at
       // every frame. The picture stays as long as its creatures look the
-      // same, a few minutes at most.
+      // same, a few minutes at most. Where the app plays no shader (Reduce
+      // Motion, a GPU too slow), it shows the pool with nobody in it, which
+      // no hook can tell: `/tidepool backdrop classic` is for that.
       return (
         <Shader module="../src/adapter/claude/stage_shader.ts">
           <Svg source={game.stagePicture(Date.now())} alt={alt} />
         </Shader>
       );
     }
-    if (trial !== 'off' && e.surface === 'desktop') {
-      // The trial: the picture of the moment it began, its swimmer left out
-      // of the pool and carried in a corner, which the GPU draws where it
-      // swims, and in the crowd many times over. Going from the swimmer to
-      // the crowd changes only a value, which keeps it playing.
-      const crowd = trial === 'crowd' ? 1 : 0;
-      return (
-        <Shader
-          module="../src/adapter/claude/gpu_swim_shader.ts"
-          values={{crowd}}
-        >
-          <Svg source={game.backdropPicture(heldAt, true)} alt={alt} />
-        </Shader>
-      );
-    }
-
-    // Ten still pictures a second, each with fading copies of what moves
+    // Classic, and on a phone: ten still pictures a second, each with fading copies of what moves
     // where it was a moment before. An image, not a frame of its own: the
     // app draws an image for less.
     return <Svg source={game.backdropPicture(Date.now())} alt={alt} />;

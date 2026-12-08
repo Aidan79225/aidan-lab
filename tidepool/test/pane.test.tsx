@@ -437,19 +437,60 @@ test('residents in the pane: an egg comes, hatches by a press, and two sessions 
   await terminal.unmount();
 });
 
-test('the backdrop is a still picture, painted afresh as the pool moves on', async ($, on) => {
-  mock.store(on);
+/**
+ * Starts a session on the desktop, with the store holding `entries`; each
+ * backdrop the mod keeps goes into `kept`, where one is given.
+ */
+async function startWith(
+  $: any,
+  on: any,
+  entries: Record<string, unknown> = {},
+  kept?: unknown[],
+) {
+  if (kept === undefined) {
+    mock.store(on, entries);
+  } else {
+    const held = new Map<string, {value: unknown; version: number}>(
+      Object.entries(entries).map(([key, value]) => [key, {value, version: 1}]),
+    );
+    on('store.get', (_: unknown, e: any) => {
+      const {value, version} = held.get(e.key) ?? {
+        value: undefined,
+        version: 0,
+      };
+      return e.isVersioned ? {value, version} : {value};
+    });
+    on('store.set', (_: unknown, e: any) => {
+      const version = held.get(e.key)?.version ?? 0;
+      const isSet = e.ifVersion === undefined || e.ifVersion === version;
+      if (isSet) {
+        held.set(e.key, {value: e.value, version: version + 1});
+        if (e.key === 'backdrop') {
+          kept.push(e.value);
+        }
+      }
+      const now = held.get(e.key)?.version ?? 0;
+      return {
+        value: e.ifVersion === undefined ? undefined : {isSet, version: now},
+      };
+    });
+  }
   const clock = mock.clock(on);
   on('command.register', () => ({value: {command: 'tidepool'}}));
   on('ui.open', () => ({value: {isPlaced: true}}));
   on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
   on('ui.toast', () => ({value: undefined}));
   on('ui.log', () => ({value: undefined}));
-  on('session.start', (_, e) => ({cwd: e.cwd}));
+  on('session.start', (_: unknown, e: any) => ({cwd: e.cwd}));
   await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
-  const ui = await $.ui.mount({
+  return clock;
+}
+
+/** Mounts the backdrop on `surface`. */
+function backdropOn($: any, surface: 'desktop' | 'mobile') {
+  return $.ui.mount({
     plugin: 'little-tide-pool',
-    surface: 'desktop',
+    surface,
     component: 'Backdrop',
     props: {
       scene: 'tide-pool',
@@ -457,8 +498,14 @@ test('the backdrop is a still picture, painted afresh as the pool moves on', asy
       glass: {blur: 8, opacity: 0.74},
     },
   });
+}
+
+test('on a phone the backdrop is a still picture, painted afresh as the pool moves on', async ($, on) => {
+  const clock = await startWith($, on);
+  const ui = await backdropOn($, 'mobile');
   const source = async () =>
     String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  expect(await ui.find({type: 'Shader'})).toBeUndefined();
   const first = await source();
   expect(first.startsWith('<svg')).toBe(true);
   // nothing in it moves by itself: the app would draw it afresh every frame
@@ -472,62 +519,67 @@ test('the backdrop is a still picture, painted afresh as the pool moves on', asy
   expect(next).not.toBe(first);
 });
 
-test('the trial shows one fish, then a crowd, over one picture, then the stage, then turns off', async ($, on) => {
-  mock.store(on);
-  const clock = mock.clock(on);
-  on('command.register', () => ({value: {command: 'tidepool'}}));
-  on('ui.open', () => ({value: {isPlaced: true}}));
-  on('theme.set', () => ({value: {isDrawn: true, requestId: 'look'}}));
-  on('ui.toast', () => ({value: undefined}));
-  on('ui.log', () => ({value: undefined}));
-  on('session.start', (_, e) => ({cwd: e.cwd}));
-  await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
-  const ui = await $.ui.mount({
-    plugin: 'little-tide-pool',
-    surface: 'desktop',
-    component: 'Backdrop',
-    props: {
-      scene: 'tide-pool',
-      plugin: 'little-tide-pool',
-      glass: {blur: 8, opacity: 0.74},
-    },
-  });
-  expect(await ui.find({type: 'Shader'})).toBeUndefined();
-  const swim = await $.command.run({command: 'tidepool', args: 'trial'});
-  expect(String(swim.text)).toContain('one fish');
-  const shader = await ui.find({type: 'Shader'});
-  expect(shader?.props.module).toBe('src/adapter/claude/gpu_swim_shader.ts');
-  expect(shader?.props.values).toEqual({crowd: 0});
-  const source = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
-  // the corner the shader reads: its first dot says the dots read right
-  expect(source.includes('fill="#25c871"')).toBe(true);
-  expect(source.includes('<style>')).toBe(false);
-  // the picture holds still: a new one would start the GPU over
-  await new Promise(resolve => setTimeout(resolve, 120));
-  await clock.advance(100);
-  const later = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
-  expect(later).toBe(source);
-  // the crowd: the same picture, with a value that keeps the shader going
-  const crowd = await $.command.run({command: 'tidepool', args: 'trial'});
-  expect(String(crowd.text)).toContain('120 more fish swim with it');
-  expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({crowd: 1});
-  const crowded = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
-  expect(crowded).toBe(source);
+test('on the desktop the backdrop is the stage, and /tidepool backdrop switches it', async ($, on) => {
+  // what is kept of the choice, for the sessions to come
+  const kept: unknown[] = [];
+  const clock = await startWith($, on, {}, kept);
+  const ui = await backdropOn($, 'desktop');
+  const svg = async () =>
+    String((await ui.find({type: 'Svg'}))?.props.source ?? '');
   // the stage: every creature drawn by the GPU, over a picture of its own
-  const stage = await $.command.run({command: 'tidepool', args: 'trial'});
-  expect(String(stage.text)).toContain('every creature');
   const staged = await ui.find({type: 'Shader'});
   expect(staged?.props.module).toBe('src/adapter/claude/stage_shader.ts');
   expect(staged?.props.values).toBeUndefined();
-  const den = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  const den = await svg();
+  // the den the shader reads: its first dot says the dots read right
   expect(den.includes('fill="#25c871"')).toBe(true);
-  expect(den).not.toBe(source);
+  expect(den.includes('<style>')).toBe(false);
   expect(den.length).toBeLessThanOrEqual(120000);
-  // it holds still while the pool looks the same
+  // it holds still while the pool looks the same: a new one starts the GPU over
   await new Promise(resolve => setTimeout(resolve, 120));
   await clock.advance(100);
-  expect(String((await ui.find({type: 'Svg'}))?.props.source ?? '')).toBe(den);
-  const off = await $.command.run({command: 'tidepool', args: 'trial'});
-  expect(String(off.text)).toContain('ten pictures');
+  expect(await svg()).toBe(den);
+  // classic: ten still pictures a second, with no shader
+  const classic = await $.command.run({
+    command: 'tidepool',
+    args: 'backdrop classic',
+  });
+  expect(String(classic.text)).toContain('ten still pictures a second');
   expect(await ui.find({type: 'Shader'})).toBeUndefined();
+  const plain = await svg();
+  expect(plain.startsWith('<svg')).toBe(true);
+  expect(plain.includes('#25c871')).toBe(false);
+  expect(kept).toEqual(['classic']);
+  // a word it does not know changes nothing
+  const which = await $.command.run({
+    command: 'tidepool',
+    args: 'backdrop fancy',
+  });
+  expect(String(which.text)).toContain('Which desktop backdrop?');
+  expect(await ui.find({type: 'Shader'})).toBeUndefined();
+  // with no word, the other one: the stage again
+  const smooth = await $.command.run({command: 'tidepool', args: 'backdrop'});
+  expect(String(smooth.text)).toContain('Desktop backdrop: smooth');
+  const again = await ui.find({type: 'Shader'});
+  expect(again?.props.module).toBe('src/adapter/claude/stage_shader.ts');
+  expect((await svg()).includes('fill="#25c871"')).toBe(true);
+  expect(kept).toEqual(['classic', 'smooth']);
+});
+
+test('a backdrop chosen before is the one a new session shows', async ($, on) => {
+  await startWith($, on, {backdrop: 'classic'});
+  const ui = await backdropOn($, 'desktop');
+  expect(await ui.find({type: 'Shader'})).toBeUndefined();
+  expect(
+    String((await ui.find({type: 'Svg'}))?.props.source ?? '').startsWith(
+      '<svg',
+    ),
+  ).toBe(true);
+});
+
+test('a backdrop the store does not know is the stage', async ($, on) => {
+  await startWith($, on, {backdrop: 'sparkly'});
+  const ui = await backdropOn($, 'desktop');
+  const shader = await ui.find({type: 'Shader'});
+  expect(shader?.props.module).toBe('src/adapter/claude/stage_shader.ts');
 });

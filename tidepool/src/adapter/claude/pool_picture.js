@@ -40,16 +40,6 @@ import {
   sceneryTrail,
 } from './svg_motion.js';
 import {ROOT_ATTRIBUTES, SvgContext} from './svg_context.js';
-import {
-  CORNER,
-  DOT,
-  DOT_STEP,
-  FRONT_SCALE,
-  HALF,
-  LARGEST,
-  dotColors,
-  isSwimmer,
-} from './gpu_swim.js';
 import {extentOf} from './extent.js';
 import {
   ATLAS_HEIGHT,
@@ -65,7 +55,7 @@ import {
   stageDots,
 } from './stage.js';
 
-/** The group the pool's foreground is painted in, in the trial's picture. */
+/** The group the pool's foreground is painted in, in the stage's picture. */
 const FRONT_ID = 'pool-front';
 
 /** The effects of the moment, none of which a still picture shows. */
@@ -101,13 +91,11 @@ const ICON_SIZE = 88;
  * @param {boolean} moves Whether it moves as the painter says, or stands
  *     where it is at the moment painted, with fading copies behind it of
  *     where it was a moment before.
- * @param {?({swimmer: ?Object}|{creatures: !Array<!Object>,
- *     kinds: !Map<string, !Object>,
- *     except: (function(string): boolean|undefined)})=} lift What the GPU
- *     is to draw, if anything: for the trial, where to keep the first
- *     swimmer, left out of the pool; for the stage, every creature, each
- *     left out of the pool and taken down with its kind of drawing, but for
- *     those `except` keeps in it.
+ * @param {?{creatures: !Array<!Object>, kinds: !Map<string, !Object>,
+ *     except: (function(string): boolean|undefined)}=} lift What the GPU
+ *     is to draw, if anything: for the stage, every creature, each left out
+ *     of the pool and taken down with its kind of drawing, but for those
+ *     `except` keeps in it.
  * @param {!Array<{ago: number, opacity: number}>=} trail The fading copies a
  *     still one leaves behind it.
  * @return {function(...*)}
@@ -125,7 +113,7 @@ function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
     // one that turns is drawn facing one way or the other, never mid-turn;
     // a still one may be caught narrow, turning
     const across = motion && motion.turns ? facing : dir;
-    if (lift && lift.creatures && !(lift.except && lift.except(id))) {
+    if (lift && !(lift.except && lift.except(id))) {
       // the stage leaves every creature out of the pool, for the GPU to draw
       if (!lift.kinds.has(key)) {
         lift.kinds.set(key, {
@@ -143,10 +131,6 @@ function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
           [...lift.kinds.keys()].indexOf(key),
         ),
       );
-      return;
-    }
-    if (lift && !lift.swimmer && isSwimmer(said)) {
-      lift.swimmer = {key, x, y, scale, said};
       return;
     }
     const stamp = groups => {
@@ -267,64 +251,6 @@ function write(frame, width, height, context, style) {
 }
 
 /**
- * Paints, in the trial's corner, the two squares its swimmer is carried in,
- * on black and on white, facing on; and the pool's foreground, small, on
- * black and on white. They are painted before the pool's light (dusk, night,
- * the darker edges), which then lies over them as over the pool; the shader
- * takes it into account to tell what of them shows through. The swimmer
- * keeps the light of the corner wherever it swims: a trial's limit.
- * @param {!SvgContext} context
- * @param {?Object} lifted The swimmer `makeStamp` kept, or null for none.
- */
-function paintCorner(context, lifted) {
-  const side = 2 * HALF;
-  const drawn = lifted ? Math.min(Math.abs(lifted.scale), LARGEST) : 0;
-  for (const {at, color} of [
-    {at: CORNER.black, color: '#000000'},
-    {at: CORNER.white, color: '#ffffff'},
-  ]) {
-    context.fillStyle = color;
-    context.fillRect(at.x - side / 2, at.y - side / 2, side, side);
-    if (lifted) {
-      context.save();
-      context.translate(at.x, at.y);
-      context.scale(drawn, drawn);
-      context.use(lifted.key);
-      context.restore();
-    }
-  }
-  for (const {at, color} of [
-    {at: CORNER.frontOnBlack, color: '#000000'},
-    {at: CORNER.frontOnWhite, color: '#ffffff'},
-  ]) {
-    paintFront(context, at, color, FRONT_SCALE);
-  }
-}
-
-/**
- * Paints the dots that say how the trial's swimmer swims, over everything,
- * so that each keeps the very colour it says.
- * @param {!SvgContext} context
- * @param {?Object} lifted The swimmer `makeStamp` kept, or null for none.
- */
-function paintDots(context, lifted) {
-  let swimmer = null;
-  if (lifted) {
-    const drawn = Math.min(Math.abs(lifted.scale), LARGEST);
-    swimmer = {
-      x: lifted.x,
-      y: lifted.y,
-      size: Math.abs(lifted.scale) / drawn,
-      said: lifted.said,
-    };
-  }
-  dotColors(swimmer).forEach((color, index) => {
-    context.fillStyle = color;
-    context.fillRect(CORNER.dots.x, CORNER.dots.y + index * DOT_STEP, DOT, DOT);
-  });
-}
-
-/**
  * Paints the stage's den, over the pool's light, so that its drawings keep their
  * own colours: each kind's drawing in its cell (turned there where it is
  * packed so), on black and then on white, and the pool's foreground, small,
@@ -416,21 +342,15 @@ function paintPicture(session, options, detail) {
     time,
     isCalm = false,
     isStill = false,
-    isLifting = false,
     isStaging = false,
   } = options;
   const state = session.state;
   const context = new SvgContext();
-  // the trial's swimmer, which the GPU moves: only out of a still picture
-  // or every creature, for the stage
-  let lift = null;
-  if (isStill && isStaging) {
-    lift = {creatures: [], kinds: new Map()};
-  } else if (isStill && isLifting) {
-    lift = {swimmer: null};
-  }
-  // the trial's picture stays up while the GPU moves its swimmer: one moment,
-  // with nothing fading behind anything
+  // every creature, for the stage, which the GPU draws: only out of a still
+  // picture
+  const lift = isStill && isStaging ? {creatures: [], kinds: new Map()} : null;
+  // the stage's picture stays up while the GPU moves its creatures: one
+  // moment, with nothing fading behind anything
   const trail = lift ? [] : TRAIL;
   const layer = () => {
     const made = context.layer();
@@ -474,30 +394,21 @@ function paintPicture(session, options, detail) {
       0,
       !isStill,
       // an egg stays in the pool: its cracks are painted over it there
-      lift && lift.creatures
-        ? {...lift, except: form => R.stageOf(form) === 0}
-        : null,
+      lift ? {...lift, except: form => R.stageOf(form) === 0} : null,
       trail,
     ),
     // a molt's shell is the web page's alone: a picture is not painted again
     molts: [],
     // a still picture's scenery stays where it is, with fading copies
     mark: isStill ? makeStillMark(context, trail) : makeMark(context),
-    // the trial's foreground, in a group of its own to copy into the trial's
-    // corner or the stage's den
+    // the stage's foreground, in a group of its own to copy into its den
     front: lift
       ? isStart =>
           isStart ? context.open(` id="${FRONT_ID}"`) : context.close()
       : undefined,
-    // the trial's corner takes the pool's light where it lies, so that the
-    // shader can tell what of it shows through
-    beforeLight:
-      lift && !lift.creatures
-        ? () => paintCorner(context, lift.swimmer)
-        : undefined,
   };
   paintPool(context, view, time, sim.rates(state));
-  if (lift && lift.creatures) {
+  if (lift) {
     // the stage's den lies over the pool's light: the shader lights each
     // creature where it is
     const den = layDen([...lift.kinds.values()], lift.creatures.length);
@@ -513,8 +424,6 @@ function paintPicture(session, options, detail) {
         isReef: habitat === 'reef',
       }),
     );
-  } else if (lift) {
-    paintDots(context, lift.swimmer);
   }
   // it fills whatever frame it is put in, and keeps the pool's floor in it
   const frame = 'preserveAspectRatio="xMidYMax slice"';
@@ -536,18 +445,16 @@ const DETAILS = [
  * @param {!Session} session
  * @param {{width: number, height: number, time: number, limit: number,
  *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
- *     isLifting: (boolean|undefined), isStaging: (boolean|undefined)}} options
+ *     isStaging: (boolean|undefined)}} options
  *     The picture's size in its own units, the moment it shows and moves on
  *     from (in seconds, on any clock that keeps running), the most characters
  *     it may run to, whether it is the calm picture: plainly drawn, with
  *     nobody passing through; whether it is still: the pool as it is at
  *     that moment, with nothing moving; and, for a still one, whether it is
- *     the trial's: with no fading copies, and one swimmer left out of the
- *     pool and carried in a corner for the GPU to move (gpu_swim.js); or the
- *     stage's: every creature left out of the pool and carried in a den for
- *     the GPU to draw (stage.js). A
- *     moving picture is drawn afresh at every frame it is shown in, all of
- *     it however little moves.
+ *     the stage's: with no fading copies, and every creature left out of
+ *     the pool and carried in a den for the GPU to draw (stage.js). A moving
+ *     picture is drawn afresh at every frame it is shown in, all of it
+ *     however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */

@@ -1563,11 +1563,7 @@ function paintPool(c, view, tm, r) {
   if (view.front) {
     view.front(false);
   }
-  // whatever is to take the light as the pool does is painted now, if a
-  // surface has any: everything from here on lies over the whole pool
-  if (view.beforeLight) {
-    view.beforeLight(c);
-  }
+  // everything from here on lies over the whole pool
   {
     const g = c.createRadialGradient(
       W / 2,

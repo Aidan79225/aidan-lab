@@ -13,12 +13,10 @@
  * down, and behind the rock walls and the nearest weed. The den is hidden
  * under sand drawn as the painter lays it, with what lies on it.
  *
- * By the window's left edge, halfway up, a dot says the shader plays (green;
- * otherwise a colour that says why it draws no creature: see `FIRST_WRONG`)
- * and a bar under it how many frames a second it gets, with
- * marks at 30 and 60. Where the shader does not play, the
- * picture shows as it is: the pool with nobody in it, and the den at its
- * foot.
+ * Where it draws no creature, a dot by the window's left edge, halfway up,
+ * says why in its colour (see `FIRST_WRONG`). Where the shader does not
+ * play, the picture shows as it is: the pool with nobody in it, and the den
+ * at its foot.
  */
 
 import {
@@ -27,10 +25,8 @@ import {
   clamp,
   cos,
   dot,
-  dt,
   dx,
   dy,
-  first,
   floor,
   length,
   max,
@@ -150,9 +146,9 @@ const FRONT_SOFT = 0.25;
 const FRONT_HARD = 0.75;
 
 /** Where the signal dot sits in from the window's left edge, and its size,
- * in points; the frame-rate bar: how far below the dot, how thick, and how
- * many points long one frame a second makes it. */
+ * in points. */
 const SIGNAL_IN = 24;
+const SIGNAL_SIZE = 9;
 
 /** Why the dots are not read, as the dot's colour says: red, its first dot
  * is not the known colour; orange, it says more creatures or kinds than
@@ -162,12 +158,8 @@ const FIRST_WRONG = 1;
 const COUNTS_WRONG = 2;
 const LAST_WRONG = 3;
 const CROPPED = 4;
-const SIGNAL_SIZE = 9;
-const BAR_BELOW = 20;
-const BAR_THICK = 4;
-const BAR_STEP = 2;
 
-/** The pool's light (pool_painter.js, after `beforeLight`): its edges
+/** The pool's light (pool_painter.js, after the foreground): its edges
  * darken toward a colour, from a ring about a point a little below the
  * middle out to a wider one; at dusk, a warm colour down the picture, at
  * the top, a third and three fifths of the way down, and the foot, each
@@ -437,8 +429,8 @@ const kindCount = (): number => wholeAt(2);
  * first texel); its first motion, and its flags (the second); its second
  * motion (the third). The last column is the header: how many creatures,
  * 1 if the dots read right, why not if they do not (`FIRST_WRONG`), and how
- * far the atlas on white is from the one on black (the first texel); the den's two edges, the seconds a frame
- * takes, smoothed, and 1 for the reef (the second); how far into dusk and
+ * far the atlas on white is from the one on black (the first texel); the den's two edges, and 1 for the
+ * reef (the second); how far into dusk and
  * into night the pool is, and where the light's lines on the sand stood
  * (the third).
  */
@@ -477,14 +469,7 @@ const told: Buffer = buffer(
         return vec4(creatures, wrong > 0.5 ? 0 : 1, wrong, wholeAt(5) / FINE);
       }
       if (row < 1.5) {
-        const last = told.at(vec2(MOST_CREATURES, 1));
-        const took = clamp(dt, 0.001, 1);
-        return vec4(
-          wholeAt(3) / FINE,
-          wholeAt(4) / FINE,
-          first ? took : mix(last.z, took, 0.05),
-          wholeAt(10),
-        );
+        return vec4(wholeAt(3) / FINE, wholeAt(4) / FINE, 0, wholeAt(10));
       }
       return vec4(
         wholeAt(6) / WHOLE,
@@ -893,16 +878,14 @@ const overDen = (s: vec2): vec4 => {
   return vec4(litAt(s, markedAt(s, bareSandAt(s.y))) + off * near);
 };
 
-/** The pool with the den hidden, and the dot and bar on it. */
+/** The pool with the den hidden, and the dot on it where no creature is
+ * drawn. */
 const pool = picture(p => {
   const s = pictureOf(p.uv);
   const point = vec2(p.uv * size);
   const middle = vec2(SIGNAL_IN, size.y * 0.5);
   const head = told.at(vec2(MOST_CREATURES, 0));
-  if (length(vec2(point - middle)) < SIGNAL_SIZE) {
-    if (head.y > 0.5) {
-      return vec4(0.2, 0.85, 0.35, 1);
-    }
+  if (head.y < 0.5 && length(vec2(point - middle)) < SIGNAL_SIZE) {
     if (head.z > CROPPED - 0.5) {
       return vec4(0.2, 0.45, 0.95, 1);
     }
@@ -914,20 +897,7 @@ const pool = picture(p => {
     }
     return vec4(0.85, 0.1, 0.1, 1);
   }
-  // the bar: as long as the frames a second, with marks at 30 and 60
   const edges = told.at(vec2(MOST_CREATURES, 1));
-  const fps = 1 / max(edges.z, 0.001);
-  const along = point.x - (SIGNAL_IN - SIGNAL_SIZE);
-  const down = abs(point.y - (middle.y - BAR_BELOW));
-  if (
-    down < BAR_THICK * 1.5 &&
-    (abs(along - 30 * BAR_STEP) < 1 || abs(along - 60 * BAR_STEP) < 1)
-  ) {
-    return vec4(0.05, 0.05, 0.1, 1);
-  }
-  if (down < BAR_THICK * 0.5 && along > 0 && along < fps * BAR_STEP) {
-    return vec4(1, 1, 1, 1);
-  }
   if (head.y > 0.5 && s.x > edges.x && s.x < edges.y && s.y > DEN_TOP) {
     // the den, under sand as the painter lays it
     return overDen(s);
