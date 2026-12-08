@@ -204,14 +204,14 @@ takes in a bubble left to fade.
   the foreground. Typed again, 120 more swim with it, to tell what drawing a
   whole pool costs. Typed a third time, it is the stage: every creature but an
   egg (which keeps its cracks there) is left out of the picture and carried in
-  a den at its foot instead (each kind's one drawing in an atlas on black and
-  on white, the foreground small, and dots that say where each creature stood
-  and how it moves, `stage.js`), and the shader draws each where it is at
-  every frame, behind the foreground (`stage_shader.ts`); the den is hidden
-  under the sand on either side of it, and the picture is painted again only
-  when a creature comes, goes or changes (and for the tide, the bloom and the
-  light, every five minutes): each new picture stands the creatures still for
-  a moment. Typed a fourth time, it is off. By the left edge of the window,
+  a den along its foot instead (the foreground small, dots that say where
+  each creature stood and how it moves, and each kind's one drawing in an
+  atlas on black and on white, `stage.js`), and the shader draws each where
+  it is at every frame, behind the foreground (`stage_shader.ts`); the den is
+  hidden under sand drawn as the painter lays it, and the picture is painted
+  again only when a creature comes, goes or changes (and for the tide, the
+  bloom and the light, every five minutes): each new picture stands the
+  creatures still for a moment. Typed a fourth time, it is off. By the left edge of the window,
   halfway up, a dot says how it goes (green, the shader draws; red, it reads
   the dots wrong; none, it does not play) and a white bar under it how many
   frames a second it gets, with marks at 30 and 60. It is a trial: the fish
@@ -223,13 +223,14 @@ takes in a bubble left to fade.
   stage, the shader lights each creature as the pool's light falls where it is
   (but the night's glowing specks and the moon's path on the water stay under
   them); each kind's drawing is kept in the den in proportion to the largest
-  it is drawn, as large as the den has room for (in a full pool, about half
-  of it, and less for the reef's tallest), so a creature is a little soft
-  within, though the shader sharpens its edges back;
-  the sand over the den takes its colour from the sand at either side, and the
-  shader draws on it the ripples, pebbles, shells and light lines the painter
-  puts there (an egg, a snail's trail, a want's bubble, or a plant's foot that
-  reaches the den is hidden under it); a window narrower than 1.2 to 1
+  it is drawn, as large as the den has room for (packed close, some turned a
+  quarter round: in a full pool about three fifths of it, on the reef about
+  two fifths), so a creature is a little soft within, though the shader
+  sharpens its edges back, and on the reef the steps between the den's
+  pixels too; the shader draws on the sand over the den the ripples,
+  pebbles, shells and light lines the painter puts there (an egg, a snail's
+  trail, a want's bubble, or a plant's foot that reaches the den is hidden
+  under it); a window narrower than 1.2 to 1
   crops the den, and then (as wherever no shader plays) the pool is empty,
   with the den at its foot. Once the app stops a shader (it flashed or ran too
   slowly), it plays none again until Claude restarts. The trial lasts until

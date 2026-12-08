@@ -1,19 +1,20 @@
 /**
  * @fileoverview The stage: a backdrop the GPU moves, over one still picture
  * of the pool that leaves every creature out of it. The picture carries the
- * creatures instead in a den at its foot, in the middle, where the prompt
- * box mostly covers it:
+ * creatures instead in a den along its foot, from the left of what the
+ * narrowest window shows of it and within that, where the prompt box mostly
+ * covers it. From the left:
  *
- * - an atlas, each kind's one drawing in a cell of its own, once on black
- *   and once on white, which together tell how see-through each of its
- *   points is;
  * - the pool's foreground (the rock walls and the weed nearest of all),
- *   drawn small on black and on white, which tells where it stands in front
+ *   drawn small on black over on white, which tells where it stands in front
  *   of the water;
  * - a grid of dots whose colours say where each creature stood when the
  *   picture was painted, which drawing it is, and how it moves; how far
  *   into dusk and night the pool is; and what the sand under the den shows:
- *   where the light's lines on it stood, and whether it is the reef's.
+ *   where the light's lines on it stood, and whether it is the reef's;
+ * - an atlas, each kind's one drawing in a cell of its own (some turned a
+ *   quarter round, to pack the closer), on black, and beside it the same
+ *   on white, which together tell how see-through each of its points is.
  *
  * The den is painted over the pool's light, so that its drawings keep their
  * own colours. The shader (stage_shader.ts) reads them back and draws every
@@ -34,51 +35,19 @@ export const DEN_TOP = 416;
 /** The space between the den's parts and around them. */
 export const GAP = 2;
 
-/** The side of one dot; dots touch, and are read at their middles. */
-export const DOT = 3;
-
-/** How many dots stand in each column of the grid. */
-export const ROWS = 26;
-
-/** Where the grid of dots starts, across: the den is laid out about it. */
-export const DOTS_X = 375;
-
-/** How much smaller the foreground is drawn in the den. */
-export const FRONT_SCALE = 0.075;
-
-/** The foreground's two small copies, on black over on white. */
-export const FRONT = (() => {
-  const width = PICTURE.width * FRONT_SCALE;
-  const height = PICTURE.height * FRONT_SCALE;
-  const x = DOTS_X - GAP - width;
-  const top = DEN_TOP + GAP;
-  return {
-    onBlack: {x, y: top, width, height},
-    onWhite: {x, y: top + height + GAP, width, height},
-  };
-})();
-
 /** How tall the atlas is: the den's height inside its gaps. */
 export const ATLAS_HEIGHT = PICTURE.height - DEN_TOP - 2 * GAP;
 
-/** The clear room round each drawing in its cell, in the atlas's units. */
-export const ATLAS_PAD = 2;
-
 /**
- * How large each drawing is kept in the atlas, as a share of the largest it
- * is drawn in the pool, largest first: the largest at which the den stays
- * within `DEN_WIDEST` is taken, so that each kind is drawn larger than it is
- * kept by the same, the least it can be (but for one too tall for the atlas
- * at that share, kept smaller).
+ * The side of one dot; dots touch, and each is read at the one pixel of
+ * the screen nearest its middle, which it covers whole wherever the
+ * picture is drawn at least a pixel a unit.
  */
-export const ATLAS_SHARES = Array.from({length: 77}, (_, i) => 2 * 0.97 ** i);
+export const DOT = 2;
 
-/** The largest a drawing is kept in the atlas, against its own size: the
- * screen shows no more of it. */
-export const MOST_ATLAS_SCALE = 4;
-
-/** The widest the den may be. */
-export const DEN_WIDEST = 600;
+/** How many dots stand in each column of the grid: as many as the den
+ * holds. */
+export const ROWS = ATLAS_HEIGHT / DOT;
 
 /**
  * The narrowest window, width to height, the den is laid out for: the
@@ -93,6 +62,46 @@ export const ALWAYS_SHOWN = {
   left: PICTURE.width / 2 - (PICTURE.height / 2) * NARROWEST_WINDOW,
   right: PICTURE.width / 2 + (PICTURE.height / 2) * NARROWEST_WINDOW,
 };
+
+/** The den's edges: a little within what the narrowest window shows. */
+export const DEN_LEFT = ALWAYS_SHOWN.left + GAP;
+export const DEN_RIGHT = ALWAYS_SHOWN.right - GAP;
+
+/** How much smaller the foreground is drawn in the den. */
+export const FRONT_SCALE = 0.075;
+
+/** The foreground's two small copies, on black over on white, first in the
+ * den. */
+export const FRONT = (() => {
+  const width = PICTURE.width * FRONT_SCALE;
+  const height = PICTURE.height * FRONT_SCALE;
+  const x = DEN_LEFT + GAP;
+  const top = DEN_TOP + GAP;
+  return {
+    onBlack: {x, y: top, width, height},
+    onWhite: {x, y: top + height + GAP, width, height},
+  };
+})();
+
+/** Where the grid of dots starts, across: after the foreground. */
+export const DOTS_X = FRONT.onBlack.x + FRONT.onBlack.width + GAP;
+
+/** The clear room round each drawing in its cell, in the atlas's units. */
+export const ATLAS_PAD = 2;
+
+/**
+ * How large each drawing is kept in the atlas, as a share of the largest it
+ * is drawn in the pool: the largest at which the den stays within what the
+ * narrowest window shows is sought, from the first share down to the last,
+ * halving the difference so many times, so that each kind is drawn larger
+ * than it is kept by the same, the least it can be (but for one too large
+ * for the atlas at that share, kept smaller).
+ */
+export const ATLAS_SHARES = {most: 2, least: 0.05, halvings: 20};
+
+/** The largest a drawing is kept in the atlas, against its own size: the
+ * screen shows no more of it. */
+export const MOST_ATLAS_SCALE = 4;
 
 /**
  * How fast the light's lines on the sand move (pool_painter.js): each is two
@@ -125,6 +134,10 @@ export const FINE = 16;
 
 /** Each kind's scale in the atlas is kept to a millionth. */
 export const SCALE_FINE = 1e6;
+
+/** What a kind's last dot adds for a drawing turned a quarter round in the
+ * atlas: more than its scale ever says. */
+export const TURNED = 8388608;
 
 /**
  * What each creature's dots say, and the ranges they span:
@@ -447,10 +460,13 @@ export function motionAt(creature, t) {
 
 /**
  * One kind of drawing in the atlas: its foot in the copy on black, how
- * far the drawing reaches from it there, in the picture's units, and how
- * much larger than its own size it is kept there.
+ * far the drawing reaches from it, as it stands, in the picture's units,
+ * how much larger than its own size it is kept there, and whether it is
+ * turned a quarter round there, clockwise: what stands right of its foot
+ * then lies below it, and what stands above it, right of it.
  * @typedef {{key: string, footX: number, footY: number, left: number,
- *     top: number, right: number, bottom: number, scale: number}} Cell
+ *     top: number, right: number, bottom: number, scale: number,
+ *     turned: boolean}} Cell
  */
 
 /**
@@ -504,111 +520,171 @@ function reaching(box) {
 
 /**
  * @param {!Kind} kind
- * @param {number} share One of `ATLAS_SHARES`.
+ * @param {number} share Of the largest it is drawn.
  * @return {number} How much larger than its own size the kind is kept in
- *     the atlas: the share of the largest it is drawn, but no taller than
- *     the atlas holds.
+ *     the atlas: the share of the largest it is drawn, but no larger than
+ *     the atlas holds, turned whichever way it is the narrower.
  */
 function scaleOf(kind, share) {
-  const {top, bottom} = reaching(kind.box);
-  const tallest = (ATLAS_HEIGHT - 2 * ATLAS_PAD) / Math.max(bottom - top, 1);
-  return Math.min(kind.largest * share, tallest, MOST_ATLAS_SCALE);
+  const {left, top, right, bottom} = reaching(kind.box);
+  const narrower = Math.max(Math.min(bottom - top, right - left), 1);
+  // a hair under, so that rounding up never takes it past the atlas
+  const most = (ATLAS_HEIGHT - 2 * ATLAS_PAD) / narrower - 1e-9;
+  return Math.min(kind.largest * share, most, MOST_ATLAS_SCALE);
 }
 
 /**
- * Packs drawings into columns as tall as the atlas, tallest first.
+ * The orders drawings are tried in, packing them: the longest first, the
+ * tallest, the widest, and the largest.
+ * @type {!Array<function({width: number, height: number}): number>}
+ */
+const PACKING_ORDERS = [
+  cell => Math.max(cell.width, cell.height),
+  cell => cell.height,
+  cell => cell.width,
+  cell => cell.width * cell.height,
+];
+
+/**
+ * Packs drawings into a strip as tall as the atlas, in each of
+ * `PACKING_ORDERS`, keeping the narrowest packing: each drawing where its
+ * right edge comes nearest the strip's start, as it stands or turned a
+ * quarter round (as it stands where that is as near), and the highest
+ * there.
  * @param {!Array<!Kind>} kinds
- * @param {number} share One of `ATLAS_SHARES`.
+ * @param {number} share Of the largest each is drawn.
  * @return {{cells: !Array<!Cell>, width: number}} Each kind's cell, with its
  *     foot measured from the atlas's top left, in kind order.
  */
 function pack(kinds, share) {
   const sized = kinds.map((kind, index) => {
     const scale = scaleOf(kind, share);
-    const {left, top, right, bottom} = reaching(kind.box);
+    const box = reaching(kind.box);
     return {
       index,
       scale,
-      width: Math.ceil((right - left) * scale) + 2 * ATLAS_PAD,
-      height: Math.ceil((bottom - top) * scale) + 2 * ATLAS_PAD,
+      box,
+      width: Math.ceil((box.right - box.left) * scale) + 2 * ATLAS_PAD,
+      height: Math.ceil((box.bottom - box.top) * scale) + 2 * ATLAS_PAD,
     };
   });
-  const order = [...sized].sort(
-    (a, b) => b.height - a.height || a.index - b.index,
-  );
-  const cells = new Array(kinds.length);
-  let columnX = 0;
-  let columnWidth = 0;
-  let y = 0;
-  for (const cell of order) {
-    if (y + cell.height > ATLAS_HEIGHT) {
-      columnX += columnWidth;
-      columnWidth = 0;
-      y = 0;
+  let narrowest = null;
+  for (const size of PACKING_ORDERS) {
+    const order = [...sized].sort(
+      (a, b) => size(b) - size(a) || a.index - b.index,
+    );
+    const packed = packInOrder(kinds, order);
+    if (narrowest === null || packed.width < narrowest.width) {
+      narrowest = packed;
     }
-    const {key} = kinds[cell.index];
-    const box = reaching(kinds[cell.index].box);
-    const {scale} = cell;
+  }
+  return narrowest;
+}
+
+/**
+ * @param {!Array<!Kind>} kinds
+ * @param {!Array<{index: number, scale: number, box: !Object,
+ *     width: number, height: number}>} order Each kind's cell, sized, in the
+ *     order to pack them.
+ * @return {{cells: !Array<!Cell>, width: number}} As `pack` has it.
+ */
+function packInOrder(kinds, order) {
+  // how far across the strip is filled, each unit down it
+  const filled = new Array(ATLAS_HEIGHT).fill(0);
+  const cells = new Array(kinds.length);
+  let width = 0;
+  for (const cell of order) {
+    let best = null;
+    for (const turned of [false, true]) {
+      const across = turned ? cell.height : cell.width;
+      const down = turned ? cell.width : cell.height;
+      for (let y = 0; y + down <= ATLAS_HEIGHT; y++) {
+        let x = 0;
+        for (let row = y; row < y + down; row++) {
+          x = Math.max(x, filled[row]);
+        }
+        if (best === null || x + across < best.x + best.across) {
+          best = {x, y, across, down, turned};
+        }
+      }
+    }
+    for (let row = best.y; row < best.y + best.down; row++) {
+      filled[row] = best.x + best.across;
+    }
+    width = Math.max(width, best.x + best.across);
+    const {box, scale} = cell;
     cells[cell.index] = {
-      key,
-      footX: columnX + ATLAS_PAD - box.left * scale,
-      footY: y + ATLAS_PAD - box.top * scale,
+      key: kinds[cell.index].key,
+      // turned, what stood right of its foot lies below it, and what stood
+      // above it, right of it
+      footX:
+        best.x + ATLAS_PAD - (best.turned ? -box.bottom : box.left) * scale,
+      footY: best.y + ATLAS_PAD - (best.turned ? box.left : box.top) * scale,
       left: box.left * scale,
       top: box.top * scale,
       right: box.right * scale,
       bottom: box.bottom * scale,
       scale,
+      turned: best.turned,
     };
-    columnWidth = Math.max(columnWidth, cell.width);
-    y += cell.height;
   }
-  return {cells, width: columnX + columnWidth};
+  return {cells, width};
 }
 
 /**
- * Lays the den out: from the left, the atlas on black, the foreground's two
- * copies, the dots, and the atlas on white, all within what the narrowest
+ * Lays the den out: from the left, the foreground's two copies, the dots,
+ * the atlas on black and the atlas on white, all within what the narrowest
  * window shows of the picture.
  * @param {!Array<!Kind>} kinds Each kind of drawing.
  * @param {number} creatures How many creatures there are.
- * @return {?Den} Null where it cannot be laid out within `DEN_WIDEST`.
+ * @return {?Den} Null where it cannot be laid out there.
  */
 export function layDen(kinds, creatures) {
   if (kinds.length > MOST_KINDS || creatures > MOST_CREATURES) {
     return null;
   }
   const dotCount = dotCountOf(kinds.length, creatures);
-  const whiteLeft = DOTS_X + Math.ceil(dotCount / ROWS) * DOT + GAP;
-  for (const share of ATLAS_SHARES) {
-    const packed = pack(kinds, share);
-    const atlasWidth = Math.max(packed.width, 1);
-    const atlasLeft = FRONT.onBlack.x - GAP - atlasWidth;
-    const left = atlasLeft - GAP;
-    const right = whiteLeft + atlasWidth + GAP;
-    if (
-      left < ALWAYS_SHOWN.left ||
-      right > ALWAYS_SHOWN.right ||
-      right - left > DEN_WIDEST
-    ) {
-      continue;
+  const atlasLeft = DOTS_X + Math.ceil(dotCount / ROWS) * DOT + GAP;
+  const fits = packed =>
+    atlasLeft + 2 * (Math.max(packed.width, 1) + GAP) <= DEN_RIGHT;
+  let share = ATLAS_SHARES.most;
+  let packed = pack(kinds, share);
+  if (!fits(packed)) {
+    let low = ATLAS_SHARES.least;
+    let high = share;
+    packed = pack(kinds, low);
+    if (!fits(packed)) {
+      return null;
     }
-    const top = DEN_TOP + GAP;
-    return {
-      share,
-      cells: packed.cells.map(cell => ({
-        ...cell,
-        footX: atlasLeft + cell.footX,
-        footY: top + cell.footY,
-      })),
-      left,
-      right,
-      atlasLeft,
-      atlasWidth,
-      whiteOffset: whiteLeft - atlasLeft,
-      dotCount,
-    };
+    for (let i = 0; i < ATLAS_SHARES.halvings; i++) {
+      const middle = (low + high) / 2;
+      const tried = pack(kinds, middle);
+      if (fits(tried)) {
+        low = middle;
+        packed = tried;
+      } else {
+        high = middle;
+      }
+    }
+    share = low;
   }
-  return null;
+  const atlasWidth = Math.max(packed.width, 1);
+  const whiteOffset = atlasWidth + GAP;
+  const top = DEN_TOP + GAP;
+  return {
+    share,
+    cells: packed.cells.map(cell => ({
+      ...cell,
+      footX: atlasLeft + cell.footX,
+      footY: top + cell.footY,
+    })),
+    left: DEN_LEFT,
+    right: atlasLeft + whiteOffset + atlasWidth + GAP,
+    atlasLeft,
+    atlasWidth,
+    whiteOffset,
+    dotCount,
+  };
 }
 
 /**
@@ -642,7 +718,7 @@ export function stageDots(den, creatures, light, sand) {
       fine(cell.footY),
       pair(fine(-cell.left), fine(cell.right)),
       pair(fine(-cell.top), fine(cell.bottom)),
-      Math.round(cell.scale * SCALE_FINE),
+      Math.round(cell.scale * SCALE_FINE) + (cell.turned ? TURNED : 0),
     );
   }
   for (const creature of creatures) {
@@ -675,6 +751,7 @@ export function readStage(dots) {
     const at = HEADER_DOTS + KIND_DOTS * k;
     const [left, right] = split(dots[at + 2]);
     const [top, bottom] = split(dots[at + 3]);
+    const turned = dots[at + 4] >= TURNED;
     cells.push({
       key: '',
       footX: dots[at] / FINE,
@@ -683,7 +760,8 @@ export function readStage(dots) {
       top: -top / FINE,
       right: right / FINE,
       bottom: bottom / FINE,
-      scale: dots[at + 4] / SCALE_FINE,
+      scale: (dots[at + 4] - (turned ? TURNED : 0)) / SCALE_FINE,
+      turned,
     });
   }
   const creatures = [];

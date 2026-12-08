@@ -2,16 +2,16 @@
  * @fileoverview The stage's shader, over one still picture of the pool that
  * leaves every creature out of it (stage.js lays the picture's den out; the
  * numbers here are the same, and a test holds them to it). The den, at the
- * picture's foot, carries each kind of creature's one drawing in an atlas on
- * black and on white, the pool's foreground drawn small on black and on
- * white, and dots that say where each creature stood and how it moves.
+ * picture's foot, carries the pool's foreground drawn small on black and on
+ * white, dots that say where each creature stood and how it moves, and each
+ * kind of creature's one drawing in an atlas on black and on white.
  *
  * Every frame, each creature is drawn where it is now, as the painter would
  * have it: swinging back and forth and up and down, facing the way it goes
  * and narrow as it turns, leaning about its foot, hopping, bobbing and
  * stretching, or riding the surface wave; in the order the painter put them
  * down, and behind the rock walls and the nearest weed. The den is hidden
- * under the sand on either side of it.
+ * under sand drawn as the painter lays it, with what lies on it.
  *
  * By the window's left edge, halfway up, a dot says the shader plays (green;
  * red if it reads the dots wrong, or the window is too narrow to show the
@@ -32,12 +32,14 @@ import {
   dy,
   first,
   floor,
+  fwidth,
   length,
   max,
   min,
   mix,
   mod,
   picture,
+  px,
   range,
   scene,
   shader,
@@ -62,13 +64,13 @@ const HEIGHT = 500;
  * dots stand in a column, and where the grid of dots starts across. */
 const DEN_TOP = 416;
 const GAP = 2;
-const DOT = 3;
-const ROWS = 26;
-const DOTS_X = 375;
+const DOT = 2;
+const ROWS = 40;
+const DOTS_X = 166;
 
 /** The foreground's two small copies: their left edge, their tops, and how
  * much smaller they are. */
-const FRONT_X = 313;
+const FRONT_X = 104;
 const FRONT_BLACK_Y = 418;
 const FRONT_WHITE_Y = 457.5;
 const FRONT_SCALE = 0.075;
@@ -91,6 +93,10 @@ const MOST_KINDS = 64;
  * atlas to a millionth. */
 const FINE = 16;
 const SCALE_FINE = 1e6;
+
+/** What a kind's last dot adds for a drawing turned a quarter round in the
+ * atlas. */
+const TURNED = 8388608;
 
 /** The ranges a creature's numbers span (stage.js's `RANGES`). */
 const X_LOW = -400;
@@ -183,24 +189,28 @@ const NIGHT_ALPHA = 0.56;
 const OVER = 1.5;
 const BLEND_DOWN = 4;
 
-/** The rows the sand beside the den is read at, from the first to the
- * last, evenly between: the sand over the den goes from one to the next. */
-const SAND_ROWS = 4;
-const SAND_FIRST = DEN_TOP + 2;
-const SAND_LAST = HEIGHT - 3;
-
-/** How near to the rest a spot of the sand beside the den must be to count
- * fully, a pebble or the wall less: the square of a distance between
- * colours. */
-const LIKE_SAND = 0.002;
+/** The sand (art.js): from its top down to the picture's foot, it goes
+ * from the first colour to the second. */
+const SAND_TOP = 400;
+const SAND_TOP_R = 245;
+const SAND_TOP_G = 227;
+const SAND_TOP_B = 176;
+const SAND_FOOT_R = 199;
+const SAND_FOOT_G = 168;
+const SAND_FOOT_B = 108;
 
 /** How many of the den's pixels a drawing's edge is blurred over there:
  * drawn larger, it is sharpened back to one pixel of the screen. Only an
  * edge that rises from clear to all but solid is sharpened fully, from
  * the first of these steps to the second: a shadow's or a fin's is left. */
 const EDGE_BLUR = 2;
+
 const EDGE_FROM = 0.5;
 const EDGE_TO = 0.8;
+
+/** How many of the screen's pixels the blend from one of the den's pixels
+ * to the next spans at most, where a drawing is drawn larger than this. */
+const CRISP_PIXELS = 2;
 
 /** The sand darkens as it goes down (art.js), toward this colour: none
  * from the first height, the most at the picture's foot. */
@@ -344,20 +354,27 @@ const pictureOf = (uv: vec2): vec2 => {
 };
 
 /**
+ * @return How many pixels the screen is across and up, as the picture of
+ *     the Svg is: in a buffer's pass, `res` is the buffer's own.
+ */
+const screenPixels = (): vec2 => vec2(size / px);
+
+/**
  * @param index Which dot.
- * @return Its colour, as the picture shows it.
+ * @return Its colour, as the picture shows it: the one pixel nearest its
+ *     middle, which it covers whole.
  */
 const dotColor = (index: number): vec4 => {
   const column = floor(index / ROWS);
   const row = index - column * ROWS;
-  return scene.sample(
-    uvOf(
-      vec2(
-        DOTS_X + column * DOT + DOT * 0.5,
-        DEN_TOP + GAP + row * DOT + DOT * 0.5,
-      ),
+  const uv = uvOf(
+    vec2(
+      DOTS_X + column * DOT + DOT * 0.5,
+      DEN_TOP + GAP + row * DOT + DOT * 0.5,
     ),
   );
+  const pixels = screenPixels();
+  return scene.sample(vec2((floor(uv * pixels) + 0.5) / pixels));
 };
 
 /**
@@ -521,8 +538,8 @@ const told: Buffer = buffer(
 /**
  * Each kind of drawing, read once a frame, a column each: its foot in the
  * atlas on black, and how far it reaches left and right of it (the first
- * texel); up and down, and how much larger than its own size it is kept
- * there (the second).
+ * texel); up and down, how much larger than its own size it is kept there,
+ * and 1 where it is turned a quarter round there, clockwise (the second).
  */
 const kinds: Buffer = buffer(
   {size: [MOST_KINDS, 2], float: 32, filter: 'nearest'},
@@ -537,7 +554,14 @@ const kinds: Buffer = buffer(
     if (p.cell.y < 0.5) {
       return vec4(footX, footY, left, lowOf(across) / FINE);
     }
-    return vec4(top, lowOf(down) / FINE, wholeAt(from + 4) / SCALE_FINE, 0);
+    const last = wholeAt(from + 4);
+    const turned = last > TURNED - 0.5 ? 1 : 0;
+    return vec4(
+      top,
+      lowOf(down) / FINE,
+      (last - turned * TURNED) / SCALE_FINE,
+      turned,
+    );
   },
 );
 
@@ -554,14 +578,38 @@ const throughOf = (onBlack: vec4, onWhite: vec4): number => {
 };
 
 /**
+ * @param uv A spot of the den on the screen.
+ * @return How far to move it to read the picture there as a linear read
+ *     does, between its four nearest pixels; but where a drawing is drawn
+ *     more than `CRISP_PIXELS` of the screen's pixels to each of the den's,
+ *     with the blend from one of those pixels to the next steepened to span
+ *     that many of the screen's, and no more. Steeper, it would show the
+ *     den's pixels as steps along a slanting edge.
+ */
+const crispShift = (uv: vec2): vec2 => {
+  const pixels = screenPixels();
+  const texel = vec2(uv * pixels - 0.5);
+  const start = vec2(floor(texel));
+  const slope = vec2(
+    max(vec2(1 / (max(fwidth(texel), vec2(0.0001)) * CRISP_PIXELS)), vec2(1)),
+  );
+  const f = vec2(clamp((texel - start - 0.5) * slope + 0.5, vec2(0), vec2(1)));
+  return vec2((start + f + 0.5) / pixels - uv);
+};
+
+/**
  * @param at A point of the atlas on black, in the picture's units.
  * @return The drawing there, premultiplied: over what is behind it, it
  *     shows as onBlack + behind * through, so its own part is onBlack.
  */
 const ownAt = (at: vec2): vec4 => {
   const offset = told.at(vec2(MOST_CREATURES, 0)).w;
-  const onBlack = scene.sample(uvOf(at));
-  const onWhite = scene.sample(uvOf(vec2(at.x + offset, at.y)));
+  // both copies moved alike, so that each is read at the same point of its
+  // drawing, and their edges stay together
+  const uv = uvOf(at);
+  const shift = crispShift(uv);
+  const onBlack = scene.sample(vec2(uv + shift));
+  const onWhite = scene.sample(vec2(uvOf(vec2(at.x + offset, at.y)) + shift));
   return vec4(onBlack.rgb, 1 - throughOf(onBlack, onWhite));
 };
 
@@ -642,129 +690,6 @@ const lightAt = (s: vec2): vec4 => {
   return vec4(add, keep);
 };
 
-/** @return The left edge of what of the picture the window shows. */
-const shownLeft = (): number => pictureOf(vec2(0, 0)).x + 1;
-
-/** @return Its right edge. */
-const shownRight = (): number => pictureOf(vec2(1, 0)).x - 1;
-
-/**
- * @param side 0 for the left of the den, 1 for its right.
- * @param away How far out of the den.
- * @return Where that is across.
- */
-const acrossOf = (side: number, away: number): number => {
-  const edges = told.at(vec2(MOST_CREATURES, 1));
-  return side < 0.5 ? edges.x - away : edges.y + away;
-};
-
-/**
- * @param side 0 for the left of the den, 1 for its right.
- * @param row Which of its rows.
- * @param away How far out of the den.
- * @param down How far off the row.
- * @return The sand there, as it was before the pool's light fell on it.
- */
-const sandSpot = (
-  side: number,
-  row: number,
-  away: number,
-  down: number,
-): vec3 => {
-  const s = vec2(
-    clamp(acrossOf(side, away), shownLeft(), shownRight()),
-    clamp(
-      SAND_FIRST + (row * (SAND_LAST - SAND_FIRST)) / (SAND_ROWS - 1) + down,
-      DEN_TOP + 0.5,
-      HEIGHT - 0.5,
-    ),
-  );
-  const light = lightAt(s);
-  return vec3((scene.sample(uvOf(s)).rgb - light.rgb) / max(light.w, 0.01));
-};
-
-/**
- * @param side 0 for the left of the den, 1 for its right.
- * @param row Which of its rows.
- * @param near The colour the sand is thought to be; the further a spot is
- *     from it, the less it counts.
- * @return The sand at that side of the den, at that row, from spots a
- *     little above and below it and out to a few creatures' width.
- */
-const sandNear = (side: number, row: number, near: vec3): vec3 => {
-  let sum = vec3(0);
-  let weight = 0;
-  for (const away of [2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38]) {
-    for (const down of [-3, 0, 3]) {
-      const spot = sandSpot(side, row, away, down);
-      const off = vec3(spot - near);
-      const counts = 1 / (LIKE_SAND + dot(off, off));
-      sum = vec3(sum + spot * counts);
-      weight = weight + counts;
-    }
-  }
-  return vec3(sum / max(weight, 0.0001));
-};
-
-/**
- * The sand beside the den, at each side and each of its rows, unlit: what
- * most of the spots there are, so that a pebble, a shell or the wall where
- * it reaches down counts for little; and how much of that side the window
- * shows, 0 to 1 (a den at the window's edge has none beside it there).
- */
-const sands: Buffer = buffer(
-  {size: [2, SAND_ROWS], float: 32, filter: 'nearest'},
-  p => {
-    const side = p.cell.x;
-    const row = p.cell.y;
-    let sum = vec3(0);
-    let shown = 0;
-    for (const away of [2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38]) {
-      const x = acrossOf(side, away);
-      shown = shown + (x > shownLeft() && x < shownRight() ? 1 : 0);
-      for (const down of [-3, 0, 3]) {
-        sum = vec3(sum + sandSpot(side, row, away, down));
-      }
-    }
-    const first = sandNear(side, row, vec3(sum / 39));
-    return vec4(sandNear(side, row, first), shown / 13);
-  },
-);
-
-/**
- * @param s A point of the den, in the picture's units.
- * @param left The den's left edge.
- * @param right Its right edge.
- * @return The sand there, before the pool's light falls on it: the sand
- *     beside the den, the left blending into the right and each row into
- *     the next.
- */
-const bareSandAt = (s: vec2, left: number, right: number): vec3 => {
-  const share = clamp((s.x - left) / max(right - left, 1), 0, 1);
-  const along = clamp(
-    ((s.y - SAND_FIRST) / (SAND_LAST - SAND_FIRST)) * (SAND_ROWS - 1),
-    0,
-    SAND_ROWS - 1,
-  );
-  const row = min(floor(along), SAND_ROWS - 2);
-  const down = along - row;
-  // the side the window shows more of counts the more
-  const leftSand = sands.at(vec2(0, row));
-  const rightSand = sands.at(vec2(1, row));
-  const leftWeight = (1 - share) * leftSand.a + 0.001;
-  const rightWeight = share * rightSand.a + 0.001;
-  const toRight = rightWeight / (leftWeight + rightWeight);
-  const upper = vec3(mix(leftSand.rgb, rightSand.rgb, toRight));
-  const lower = vec3(
-    mix(
-      sands.at(vec2(0, row + 1)).rgb,
-      sands.at(vec2(1, row + 1)).rgb,
-      toRight,
-    ),
-  );
-  return vec3(mix(upper, lower, down));
-};
-
 /**
  * @param d How far out of a shape a pixel's middle is, in the picture's
  *     units: inside, less than 0.
@@ -807,6 +732,23 @@ const sunk = (color: vec3, y: number): vec3 => {
   );
   return isReef ? vec3(mix(dark, white, mix(REEF_TOP, REEF_FOOT, down))) : dark;
 };
+
+/**
+ * @param y Down the den, in the picture's units.
+ * @return The sand there, before the pool's light falls on it, as the
+ *     painter lays it, deepened (and, on the reef, whitened) as it is.
+ */
+const bareSandAt = (y: number): vec3 =>
+  sunk(
+    vec3(
+      mix(
+        vec3(SAND_TOP_R, SAND_TOP_G, SAND_TOP_B) / 255,
+        vec3(SAND_FOOT_R, SAND_FOOT_G, SAND_FOOT_B) / 255,
+        (y - SAND_TOP) / (HEIGHT - SAND_TOP),
+      ),
+    ),
+    y,
+  );
 
 /**
  * @param x Across.
@@ -953,12 +895,11 @@ const litAt = (s: vec2, sand: vec3): vec4 => {
 
 /**
  * @param s A point of the den, in the picture's units.
- * @param left The den's left edge.
- * @param right Its right edge.
- * @return The sand the den is hidden under: the sand beside it, and at its
- *     top as the row just over it is, so that no edge shows along its top.
+ * @return The sand the den is hidden under: as the painter lays it, and at
+ *     its top as the row just over it is, so that no edge shows along its
+ *     top.
  */
-const overDen = (s: vec2, left: number, right: number): vec4 => {
+const overDen = (s: vec2): vec4 => {
   const over = vec2(s.x, DEN_TOP - OVER);
   const near = clamp(1 - (s.y - DEN_TOP) / BLEND_DOWN, 0, 1);
   // what the picture has there that the sand drawn here lacks, marks and
@@ -967,10 +908,10 @@ const overDen = (s: vec2, left: number, right: number): vec4 => {
     near > 0
       ? vec4(
           scene.sample(uvOf(over)) -
-            litAt(over, markedAt(over, bareSandAt(over, left, right))),
+            litAt(over, markedAt(over, bareSandAt(over.y))),
         )
       : vec4(0);
-  return vec4(litAt(s, markedAt(s, bareSandAt(s, left, right))) + off * near);
+  return vec4(litAt(s, markedAt(s, bareSandAt(s.y))) + off * near);
 };
 
 /** The pool with the den hidden, and the dot and bar on it. */
@@ -997,8 +938,8 @@ const pool = picture(p => {
     return vec4(1, 1, 1, 1);
   }
   if (head.y > 0.5 && s.x > edges.x && s.x < edges.y && s.y > DEN_TOP) {
-    // the den, under the sand beside it
-    return overDen(s, edges.x, edges.y);
+    // the den, under sand as the painter lays it
+    return overDen(s);
   }
   return scene.sample(p.uv);
 });
@@ -1074,11 +1015,15 @@ const creatures = shapes(
         long = 1 - cos(bNow) * STRETCH;
       }
     }
-    // the corner of its box in the atlas, from its foot
+    // the corner of its box, from its foot, as it stands
     const corner = vec2(
       vertex === 0 || vertex === 2 ? cell.z : cell.w,
       vertex < 2 ? reach.x : reach.y,
     );
+    // where that corner lies in the atlas: turned a quarter round there,
+    // what stands right of its foot lies below it
+    const inAtlas =
+      reach.w > 0.5 ? vec2(-corner.y, corner.x) : vec2(corner.x, corner.y);
     const grown = at.z / max(reach.z, 0.01);
     const sideways = corner.x * grown * across * long;
     const upright = (corner.y * grown) / long;
@@ -1089,7 +1034,7 @@ const creatures = shapes(
     const uv = uvOf(point);
     return {
       at: vec4(uv.x * 2 - 1, uv.y * 2 - 1, 0, 1),
-      a: vec4(cell.x + corner.x, cell.y + corner.y, 0, 0),
+      a: vec4(cell.x + inAtlas.x, cell.y + inAtlas.y, 0, 0),
     };
   },
   (spot: Spot) => {
@@ -1128,4 +1073,4 @@ const creatures = shapes(
   },
 );
 
-export default shader({fps: 30, passes: [told, kinds, sands, pool, creatures]});
+export default shader({fps: 30, passes: [told, kinds, pool, creatures]});

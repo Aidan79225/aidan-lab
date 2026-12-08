@@ -326,8 +326,9 @@ function paintDots(context, lifted) {
 
 /**
  * Paints the stage's den, over the pool's light, so that its drawings keep their
- * own colours: each kind's drawing in its cell, on black and then on white,
- * and the pool's foreground, small, on black and on white.
+ * own colours: each kind's drawing in its cell (turned there where it is
+ * packed so), on black and then on white, and the pool's foreground, small,
+ * on black and on white.
  * @param {!SvgContext} context
  * @param {!Den} den
  */
@@ -342,6 +343,9 @@ function paintDen(context, den) {
     for (const cell of den.cells) {
       context.save();
       context.translate(cell.footX + offset, cell.footY);
+      if (cell.turned) {
+        context.rotate(Math.PI / 2);
+      }
       context.scale(cell.scale, cell.scale);
       context.use(cell.key);
       context.restore();

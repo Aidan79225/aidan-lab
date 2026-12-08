@@ -740,8 +740,12 @@ const fresh = () => new Session(sim.newState(0), seeded());
   // the stage's pictures, read back as the shader reads them
   const dotsOf = svg => {
     const colors = new Map();
-    const dot =
-      /<path d="M([0-9.]+) ([0-9.]+)h3v3h-3z"(?: fill="#([0-9a-f]{3}|[0-9a-f]{6})")?\/>/g;
+    const side = STAGE.DOT;
+    const dot = new RegExp(
+      `<path d="M([0-9.]+) ([0-9.]+)h${side}v${side}h-${side}z"` +
+        '(?: fill="#([0-9a-f]{3}|[0-9a-f]{6})")?/>',
+      'g',
+    );
     for (const [, x, y, color = '000'] of svg.matchAll(dot)) {
       colors.set(
         x + ',' + y,
@@ -800,27 +804,37 @@ const fresh = () => new Session(sim.newState(0), seeded());
     // each kind kept large enough that none is drawn much larger than kept
     for (const creature of stage.creatures) {
       const grown = creature.scale / den.cells[creature.kind].scale;
-      assert.ok(grown < 3.5, `${hab}: drawn ${grown} times as large`);
+      assert.ok(grown < 2.7, `${hab}: drawn ${grown} times as large`);
     }
-    assert.ok(den.right - den.left <= STAGE.DEN_WIDEST);
-    // its parts, left to right: atlas on black, foreground, dots, atlas on
-    // white, none over another; each cell within its atlas, none over another
-    const atlasLeft = den.left + STAGE.GAP;
-    const whiteLeft = atlasLeft + den.whiteOffset;
+    // its parts, left to right: foreground, dots, atlas on black, atlas on
+    // white, none over another; each cell within its atlas (turned or not),
+    // none over another
     const dotsRight = STAGE.dotAt(dotsOf(picture).length - 1).x + STAGE.DOT / 2;
+    const atlasLeft = dotsRight + STAGE.GAP;
+    const whiteLeft = atlasLeft + den.whiteOffset;
+    assert.strictEqual(den.left, STAGE.FRONT.onBlack.x - STAGE.GAP);
     assert.ok(
       STAGE.FRONT.onBlack.x + STAGE.FRONT.onBlack.width <= STAGE.DOTS_X,
     );
-    assert.ok(dotsRight < whiteLeft);
-    const boxes = den.cells.map(c => [
-      c.footX + c.left,
-      c.footY + c.top,
-      c.footX + c.right,
-      c.footY + c.bottom,
-    ]);
+    assert.ok(whiteLeft + den.whiteOffset - STAGE.GAP <= den.right - STAGE.GAP);
+    const boxes = den.cells.map(c =>
+      c.turned
+        ? [
+            c.footX - c.bottom,
+            c.footY + c.left,
+            c.footX - c.top,
+            c.footY + c.right,
+          ]
+        : [
+            c.footX + c.left,
+            c.footY + c.top,
+            c.footX + c.right,
+            c.footY + c.bottom,
+          ],
+    );
     for (const [i, [l, t, r, b]] of boxes.entries()) {
       assert.ok(
-        l >= atlasLeft && r <= STAGE.FRONT.onBlack.x - STAGE.GAP,
+        l >= atlasLeft - 1e-9 && r <= whiteLeft - STAGE.GAP + 1e-9,
         'within',
       );
       assert.ok(
@@ -890,6 +904,37 @@ const fresh = () => new Session(sim.newState(0), seeded());
   );
   assert.strictEqual(STAGE.layDen([], STAGE.MOST_CREATURES + 1), null);
 
+  // one too tall for the atlas is turned a quarter round, kept no smaller,
+  // and read back so
+  const tall = {
+    key: 'tall',
+    box: {left: -5, top: -60, right: 5, bottom: 4},
+    largest: 1,
+  };
+  const wide = {
+    key: 'wide',
+    box: {left: -30, top: -10, right: 30, bottom: 4},
+    largest: 1,
+  };
+  const turnedDen = STAGE.layDen([tall, wide], 2);
+  assert.ok(turnedDen.cells[0].turned);
+  assert.ok(!turnedDen.cells[1].turned);
+  assert.strictEqual(turnedDen.cells[0].scale, turnedDen.cells[1].scale);
+  const turnedBack = STAGE.readStage(
+    STAGE.stageDots(
+      turnedDen,
+      [],
+      {dusk: 0, night: 0},
+      {time: 0, isReef: false},
+    ),
+  );
+  turnedDen.cells.forEach((cell, i) => {
+    const back = turnedBack.den.cells[i];
+    assert.strictEqual(back.turned, cell.turned);
+    assert.ok(Math.abs(back.scale - cell.scale) < 1e-6);
+    assert.strictEqual(back.footX, cell.footX);
+  });
+
   // the shader reads the very den this lays out
   const shader = readFileSync(
     new URL('../src/adapter/claude/stage_shader.ts', import.meta.url),
@@ -897,6 +942,11 @@ const fresh = () => new Session(sim.newState(0), seeded());
   );
   const constant = name =>
     Number(new RegExp(`const ${name} = (-?[0-9.e]+);`).exec(shader)[1]);
+  // the shader reads the picture at the screen's own pixels: in a buffer's
+  // pass, `res` is the buffer's
+  const code = shader.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  assert.ok(!/\bres\b/.test(code), 'no res');
+  assert.ok(code.includes('const screenPixels = (): vec2 => vec2(size / px);'));
   const expected = {
     WIDTH: STAGE.PICTURE.width,
     HEIGHT: STAGE.PICTURE.height,
@@ -919,6 +969,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
     MOST_KINDS: STAGE.MOST_KINDS,
     FINE: STAGE.FINE,
     SCALE_FINE: STAGE.SCALE_FINE,
+    TURNED: STAGE.TURNED,
     X_LOW: SPANS.x[0],
     X_HIGH: SPANS.x[1],
     Y_LOW: SPANS.y[0],
@@ -1009,17 +1060,28 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(shader.includes(`vec3(${color})`), color);
   }
 
-  // the sand the den is hidden under is read from rows beside it that lie
-  // on the sand, below its wavy top edge (art.js)
+  // the sand the den is hidden under is drawn as the painter lays it
+  // (art.js): from its wavy top edge, which lies above the den, down to the
+  // picture's foot, from one colour to the other
   const art = readFileSync(
     new URL('../src/presenter/art.js', import.meta.url),
     'utf8',
   );
   const floor = Number(/const FLOOR = ([0-9.]+);/.exec(art)[1]);
-  assert.ok(shader.includes('const SAND_FIRST = DEN_TOP + 2;'));
-  assert.ok(shader.includes('const SAND_LAST = HEIGHT - 3;'));
-  assert.ok(shader.includes('for (const down of [-3, 0, 3])'));
-  assert.ok(STAGE.DEN_TOP + 2 - 3 > STAGE.PICTURE.height * floor + 4);
+  assert.ok(STAGE.DEN_TOP > STAGE.PICTURE.height * floor + 4);
+  assert.ok(art.includes("grad(c, 0, fy, 0, H, '#f5e3b0', '#c7a86c')"));
+  const sand = {
+    SAND_TOP: STAGE.PICTURE.height * floor,
+    SAND_TOP_R: 0xf5,
+    SAND_TOP_G: 0xe3,
+    SAND_TOP_B: 0xb0,
+    SAND_FOOT_R: 0xc7,
+    SAND_FOOT_G: 0xa8,
+    SAND_FOOT_B: 0x6c,
+  };
+  for (const [name, value] of Object.entries(sand)) {
+    assert.strictEqual(constant(name), value, name);
+  }
 
   // what lies on the sand under the den is drawn by the shader as the
   // painter draws it: the same marks, in the same places, colours and sizes
