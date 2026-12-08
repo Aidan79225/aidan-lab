@@ -129,7 +129,7 @@ const TEXT = {
     trialCrowd:
       'Trial, crowd: 120 more fish swim with it, behind the rock walls and the nearest weed too. If the dot goes, the app found it too slow. "/tidepool trial" again moves on to the stage.',
     trialStage:
-      'Trial, stage: every creature in the pool but an egg is left out of the backdrop and drawn by the GPU, thirty times a second, each moving as it would, behind the rock walls and the nearest weed. The backdrop is painted again only when the pool changes. The same dot and bar by the left edge; red also when the window is too narrow (under 1.2 to 1) for the creatures; if the dot goes, the app stopped it, and no shader plays until Claude restarts. "/tidepool trial" again turns the trial off.',
+      'Trial, stage: every creature in the pool but an egg is left out of the backdrop and drawn by the GPU, thirty times a second, each moving as it would, behind the rock walls and the nearest weed. The backdrop is painted again only when a creature comes, goes or changes, and for the tide and the light every five minutes, the creatures pausing a moment each time. The same dot and bar by the left edge; red also when the window is too narrow (under 1.2 to 1) for the creatures; if the dot goes, the app stopped it, and no shader plays until Claude restarts. "/tidepool trial" again turns the trial off.',
     trialOff: 'Trial off: the backdrop is back to ten pictures a second.',
     stirHint:
       'Every message you send is a tap, and the work Claude does stirs the water: bubbles and visitors come sooner.',
@@ -576,7 +576,7 @@ const TEXT = {
     trialCrowd:
       '試驗（魚群）：再加上 120 條魚一起游，同樣會躲到岩壁和最前面的水草後面。如果點消失，代表 App 覺得太慢而停掉。再打一次「/tidepool trial」會進到舞台。',
     trialStage:
-      '試驗（舞台）：池裡除了蛋以外的所有生物都不畫在背景裡，全部改由 GPU 每秒畫 30 次，各自照原本的方式動，經過岩壁和最前面的水草時會躲到後面。背景只在池子有變化時才重畫。左側邊緣一樣有小點和白條；視窗太窄（寬高比小於 1.2）畫不了生物時，點也會變紅；如果點消失，代表 App 把它停掉了，要等 Claude 重新啟動才會再播放著色器。再打一次「/tidepool trial」就會關掉試驗。',
+      '試驗（舞台）：池裡除了蛋以外的所有生物都不畫在背景裡，全部改由 GPU 每秒畫 30 次，各自照原本的方式動，經過岩壁和最前面的水草時會躲到後面。背景只在生物增減或變化時才重畫，潮汐和光線則每 5 分鐘更新一次，每次重畫生物會停頓一下。左側邊緣一樣有小點和白條；視窗太窄（寬高比小於 1.2）畫不了生物時，點也會變紅；如果點消失，代表 App 把它停掉了，要等 Claude 重新啟動才會再播放著色器。再打一次「/tidepool trial」就會關掉試驗。',
     trialOff: '試驗關閉：背景回到每秒 10 張畫面。',
     stirHint:
       '你送出的每則訊息都算點一下水面；Claude 做的工作會攪動池水，泡泡和訪客來得更快。',

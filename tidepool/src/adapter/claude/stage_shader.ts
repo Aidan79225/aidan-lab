@@ -28,10 +28,13 @@ import {
   cos,
   dot,
   dt,
+  dx,
+  dy,
   first,
   floor,
   length,
   max,
+  min,
   mix,
   mod,
   picture,
@@ -175,11 +178,26 @@ const NIGHT_ALPHA = 0.56;
 /** How far over the den's top the row its cover matches there lies, and
  * how far down that match fades. */
 const OVER = 1.5;
+const BLEND_DOWN = 4;
 
-/** How alike to the sand over the den a colour beside it must be to count
- * fully: the square of a distance between colours. */
-const LIKE_SAND = 0.01;
-const BLEND_DOWN = 24;
+/** The rows the sand beside the den is read at, from the first to the
+ * last, evenly between: the sand over the den goes from one to the next. */
+const SAND_ROWS = 4;
+const SAND_FIRST = DEN_TOP + 2;
+const SAND_LAST = HEIGHT - 3;
+
+/** How near to the rest a spot of the sand beside the den must be to count
+ * fully, a pebble or the wall less: the square of a distance between
+ * colours. */
+const LIKE_SAND = 0.002;
+
+/** How many of the den's pixels a drawing's edge is blurred over there:
+ * drawn larger, it is sharpened back to one pixel of the screen. Only an
+ * edge that rises from clear to all but solid is sharpened fully, from
+ * the first of these steps to the second: a shadow's or a fin's is left. */
+const EDGE_BLUR = 2;
+const EDGE_FROM = 0.5;
+const EDGE_TO = 0.8;
 
 /** How many windows the creatures may cover between them, at most: the
  * fullest pool, the reef, covers a little more than one. */
@@ -417,6 +435,18 @@ const throughOf = (onBlack: vec4, onWhite: vec4): number => {
 };
 
 /**
+ * @param at A point of the atlas on black, in the picture's units.
+ * @return The drawing there, premultiplied: over what is behind it, it
+ *     shows as onBlack + behind * through, so its own part is onBlack.
+ */
+const ownAt = (at: vec2): vec4 => {
+  const offset = told.at(vec2(MOST_CREATURES, 0)).w;
+  const onBlack = scene.sample(uvOf(at));
+  const onWhite = scene.sample(uvOf(vec2(at.x + offset, at.y)));
+  return vec4(onBlack.rgb, 1 - throughOf(onBlack, onWhite));
+};
+
+/**
  * @param s A point in the picture, in its units.
  * @return How much the foreground hides there, 0 to 1, read off its small
  *     copies, their edges sharpened.
@@ -493,70 +523,141 @@ const lightAt = (s: vec2): vec4 => {
   return vec4(add, keep);
 };
 
+/** @return The left edge of what of the picture the window shows. */
+const shownLeft = (): number => pictureOf(vec2(0, 0)).x + 1;
+
+/** @return Its right edge. */
+const shownRight = (): number => pictureOf(vec2(1, 0)).x - 1;
+
 /**
- * @param row The row of the picture, in its units.
- * @param across Where in the den the point is.
+ * @param side 0 for the left of the den, 1 for its right.
+ * @param away How far out of the den.
+ * @return Where that is across.
+ */
+const acrossOf = (side: number, away: number): number => {
+  const edges = told.at(vec2(MOST_CREATURES, 1));
+  return side < 0.5 ? edges.x - away : edges.y + away;
+};
+
+/**
+ * @param side 0 for the left of the den, 1 for its right.
+ * @param row Which of its rows.
+ * @param away How far out of the den.
+ * @param down How far off the row.
+ * @return The sand there, as it was before the pool's light fell on it.
+ */
+const sandSpot = (
+  side: number,
+  row: number,
+  away: number,
+  down: number,
+): vec3 => {
+  const s = vec2(
+    clamp(acrossOf(side, away), shownLeft(), shownRight()),
+    clamp(
+      SAND_FIRST + (row * (SAND_LAST - SAND_FIRST)) / (SAND_ROWS - 1) + down,
+      DEN_TOP + 0.5,
+      HEIGHT - 0.5,
+    ),
+  );
+  const light = lightAt(s);
+  return vec3((scene.sample(uvOf(s)).rgb - light.rgb) / max(light.w, 0.01));
+};
+
+/**
+ * @param side 0 for the left of the den, 1 for its right.
+ * @param row Which of its rows.
+ * @param near The colour the sand is thought to be; the further a spot is
+ *     from it, the less it counts.
+ * @return The sand at that side of the den, at that row, from spots a
+ *     little above and below it and out to a few creatures' width.
+ */
+const sandNear = (side: number, row: number, near: vec3): vec3 => {
+  let sum = vec3(0);
+  let weight = 0;
+  for (const away of [2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38]) {
+    for (const down of [-3, 0, 3]) {
+      const spot = sandSpot(side, row, away, down);
+      const off = vec3(spot - near);
+      const counts = 1 / (LIKE_SAND + dot(off, off));
+      sum = vec3(sum + spot * counts);
+      weight = weight + counts;
+    }
+  }
+  return vec3(sum / max(weight, 0.0001));
+};
+
+/**
+ * The sand beside the den, at each side and each of its rows, unlit: what
+ * most of the spots there are, so that a pebble, a shell or the wall where
+ * it reaches down counts for little; and how much of that side the window
+ * shows, 0 to 1 (a den at the window's edge has none beside it there).
+ */
+const sands: Buffer = buffer(
+  {size: [2, SAND_ROWS], float: 32, filter: 'nearest'},
+  p => {
+    const side = p.cell.x;
+    const row = p.cell.y;
+    let sum = vec3(0);
+    let shown = 0;
+    for (const away of [2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38]) {
+      const x = acrossOf(side, away);
+      shown = shown + (x > shownLeft() && x < shownRight() ? 1 : 0);
+      for (const down of [-3, 0, 3]) {
+        sum = vec3(sum + sandSpot(side, row, away, down));
+      }
+    }
+    const first = sandNear(side, row, vec3(sum / 39));
+    return vec4(sandNear(side, row, first), shown / 13);
+  },
+);
+
+/**
+ * @param s A point of the den, in the picture's units.
  * @param left The den's left edge.
  * @param right Its right edge.
- * @param sand The sand just over the den.
- * @return What lies at either side of the den, the left blending into the
- *     right, a few spots each side so that one thing there is faint, and
- *     each counting the less the less it looks like sand: the rock walls
- *     reach down beside the den in places.
+ * @return The sand there: the sand beside the den, the left blending into
+ *     the right and each row into the next, in the pool's light there.
  */
-const besideDen = (
-  row: number,
-  across: number,
-  left: number,
-  right: number,
-  sand: vec4,
-): vec4 => {
-  // what of the picture the window shows, across, in its units
-  const shownLeft = pictureOf(vec2(0, 0)).x + 1;
-  const shownRight = pictureOf(vec2(1, 0)).x - 1;
-  const share = clamp((across - left) / max(right - left, 1), 0, 1);
-  let sum = vec4(0);
-  let weight = 0;
-  for (const away of [3, 9, 15]) {
-    const l = scene.sample(
-      uvOf(vec2(clamp(left - away, shownLeft, shownRight), row)),
-    );
-    const r = scene.sample(
-      uvOf(vec2(clamp(right + away, shownLeft, shownRight), row)),
-    );
-    const lOff = vec3(l.rgb - sand.rgb);
-    const rOff = vec3(r.rgb - sand.rgb);
-    const lWeight = (1 - share) / (LIKE_SAND + dot(lOff, lOff));
-    const rWeight = share / (LIKE_SAND + dot(rOff, rOff));
-    sum = vec4(sum + l * lWeight + r * rWeight);
-    weight = weight + lWeight + rWeight;
-  }
-  return vec4(sum / max(weight, 0.0001));
+const sandAt = (s: vec2, left: number, right: number): vec4 => {
+  const share = clamp((s.x - left) / max(right - left, 1), 0, 1);
+  const along = clamp(
+    ((s.y - SAND_FIRST) / (SAND_LAST - SAND_FIRST)) * (SAND_ROWS - 1),
+    0,
+    SAND_ROWS - 1,
+  );
+  const row = min(floor(along), SAND_ROWS - 2);
+  const down = along - row;
+  // the side the window shows more of counts the more
+  const leftSand = sands.at(vec2(0, row));
+  const rightSand = sands.at(vec2(1, row));
+  const leftWeight = (1 - share) * leftSand.a + 0.001;
+  const rightWeight = share * rightSand.a + 0.001;
+  const toRight = rightWeight / (leftWeight + rightWeight);
+  const upper = vec3(mix(leftSand.rgb, rightSand.rgb, toRight));
+  const lower = vec3(
+    mix(
+      sands.at(vec2(0, row + 1)).rgb,
+      sands.at(vec2(1, row + 1)).rgb,
+      toRight,
+    ),
+  );
+  const light = lightAt(s);
+  return vec4(vec3(mix(upper, lower, down) * light.w + light.rgb), 1);
 };
 
 /**
  * @param s A point of the den, in the picture's units.
  * @param left The den's left edge.
  * @param right Its right edge.
- * @return The sand the den is hidden under: what lies at either side of it,
- *     at its top as the row just over it is, and less so further down, so
- *     that no edge shows along its top.
+ * @return The sand the den is hidden under: the sand beside it, and at its
+ *     top as the row just over it is, so that no edge shows along its top.
  */
 const overDen = (s: vec2, left: number, right: number): vec4 => {
-  const over = DEN_TOP - OVER;
-  const width = right - left;
-  const sand = vec4(
-    (scene.sample(uvOf(vec2(left + width * 0.25, over))) +
-      scene.sample(uvOf(vec2(left + width * 0.5, over))) +
-      scene.sample(uvOf(vec2(left + width * 0.75, over)))) /
-      3,
-  );
-  const off = vec4(
-    scene.sample(uvOf(vec2(s.x, over))) -
-      besideDen(over, s.x, left, right, sand),
-  );
+  const over = vec2(s.x, DEN_TOP - OVER);
+  const off = vec4(scene.sample(uvOf(over)) - sandAt(over, left, right));
   const near = clamp(1 - (s.y - DEN_TOP) / BLEND_DOWN, 0, 1);
-  return vec4(besideDen(s.y, s.x, left, right, sand) + off * near);
+  return vec4(sandAt(s, left, right) + off * near);
 };
 
 /** The pool with the den hidden, and the dot and bar on it. */
@@ -616,8 +717,7 @@ const waveAt = (x: number, first: number, second: number, t: number): number =>
 /**
  * Every creature, in the order the painter put them down: each its drawing's
  * box, placed where it is now, as wide as it is drawn, stretched and leaning
- * as it is. `a` carries the point of the atlas on black it draws, and which
- * drawing.
+ * as it is. `a` carries the point of the atlas on black it draws.
  */
 const creatures = shapes(
   {count: 4, instances: MOST_CREATURES, draw: 'strip', cover: COVER},
@@ -680,13 +780,29 @@ const creatures = shapes(
     };
   },
   (spot: Spot) => {
-    const offset = told.at(vec2(MOST_CREATURES, 0)).w;
-    const onBlack = scene.sample(uvOf(vec2(spot.a.x, spot.a.y)));
-    const onWhite = scene.sample(uvOf(vec2(spot.a.x + offset, spot.a.y)));
-    // over what is behind it, it shows as onBlack + behind * through: its
-    // own part, premultiplied, is onBlack
-    const through = throughOf(onBlack, onWhite);
-    const own = vec4(onBlack.rgb, 1 - through);
+    let own = ownAt(vec2(spot.a.x, spot.a.y));
+    // its edge, blurred over a few of the den's pixels and drawn larger,
+    // sharpened back. How fast it fades across the den's pixels says what
+    // it fades to (from the next pixel of the screen across and up, and
+    // how far through the den each of those steps)
+    const k = max(size.x / WIDTH, size.y / HEIGHT);
+    const across = vec2(dx(vec2(spot.a.x, spot.a.y)) * k);
+    const up = vec2(dy(vec2(spot.a.x, spot.a.y)) * k);
+    const onScreen = vec2(dx(own.a), dy(own.a));
+    const det = across.x * up.y - across.y * up.x;
+    const inDen = vec2(
+      vec2(
+        up.y * onScreen.x - across.y * onScreen.y,
+        across.x * onScreen.y - up.x * onScreen.x,
+      ) / (abs(det) > 0.000001 ? det : 1),
+    );
+    const step = EDGE_BLUR * length(inDen);
+    const full = clamp(max(own.a, step), 0.001, 1);
+    // how many of the screen's pixels it rises over, brought to one
+    const wide = full / max(length(onScreen), 0.001);
+    const sharp = full * clamp((own.a / full - 0.5) * max(wide, 1) + 0.5, 0, 1);
+    const shown = mix(own.a, sharp, smoothstep(EDGE_FROM, EDGE_TO, step));
+    own = vec4(vec3(own.rgb / max(own.a, 0.001)) * shown, shown);
     // what is all but clear is clear water
     const kept = clamp((own.a - FAINT) / (SOLID - FAINT), 0, 1);
     // in the pool's light where it is
@@ -699,4 +815,4 @@ const creatures = shapes(
   },
 );
 
-export default shader({fps: 30, passes: [told, kinds, pool, creatures]});
+export default shader({fps: 30, passes: [told, kinds, sands, pool, creatures]});

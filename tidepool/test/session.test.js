@@ -996,6 +996,18 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(shader.includes(`vec3(${color})`), color);
   }
 
+  // the sand the den is hidden under is read from rows beside it that lie
+  // on the sand, below its wavy top edge (art.js)
+  const art = readFileSync(
+    new URL('../src/presenter/art.js', import.meta.url),
+    'utf8',
+  );
+  const floor = Number(/const FLOOR = ([0-9.]+);/.exec(art)[1]);
+  assert.ok(shader.includes('const SAND_FIRST = DEN_TOP + 2;'));
+  assert.ok(shader.includes('const SAND_LAST = HEIGHT - 3;'));
+  assert.ok(shader.includes('for (const down of [-3, 0, 3])'));
+  assert.ok(STAGE.DEN_TOP + 2 - 3 > STAGE.PICTURE.height * floor + 4);
+
   // dusk and night are said in the dots, and an egg stays in the pool, where
   // its cracks are painted over it
   {
