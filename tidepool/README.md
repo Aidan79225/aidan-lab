@@ -208,9 +208,12 @@ takes in a bubble left to fade.
   play) and a white bar under it how many frames a second it gets, with
   marks at 30 and 60. It is a trial: the fish swims in front of every other
   creature, takes the light of the corner wherever it swims (a little off
-  at dusk), its edges behind the foreground are soft, whatever stands on
-  the sand at the corner is hidden with it, and where no shader plays the
-  fish is missing and the corner shows. It lasts until Claude restarts.
+  at dusk), where it passes behind the foreground the edge only roughly
+  follows the rock (it is read off a small copy), whatever stands on the
+  sand at the corner is hidden with it, and where no shader plays the fish
+  is missing and the corner shows. Once the app stops a shader (it flashed
+  or ran too slowly), it plays none again until Claude restarts. The trial
+  lasts until Claude restarts.
 
 ## Coming from an older version
 

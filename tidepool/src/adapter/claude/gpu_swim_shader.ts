@@ -39,6 +39,7 @@ import {
   shapes,
   sin,
   size,
+  smoothstep,
   time,
   values,
   vec2,
@@ -93,6 +94,26 @@ const CROWD = 120;
 /** How far in from a square's edge the swimmer is read: the edge itself is
  * blurred into what lies outside it. */
 const EDGE = 2;
+
+/** Over how much of the square, inside the edge, the swimmer fades out, so
+ * that the square's own edge never shows. */
+const FADE = 2;
+
+/** Where the swimmer's square, read back, is this faint or fainter, it is
+ * taken for clear water: the light over the corner is never quite even, and
+ * what is left of it would show as a faint square round each swimmer. Fully
+ * there from the second. */
+const FAINT = 0.03;
+const SOLID = 0.12;
+
+/** How far in from the edges of the foreground's small copies they are read,
+ * in the copies' units: right at an edge, what lies beside a copy bleeds in. */
+const FRONT_INSET = 1;
+
+/** The foreground's own edges are hard (rock, weed): its copies' blurred
+ * edges are sharpened back between these. */
+const FRONT_SOFT = 0.25;
+const FRONT_HARD = 0.75;
 
 /** As the painter turns a swimmer round: never narrower than this. */
 const NARROWEST = 0.18;
@@ -234,23 +255,31 @@ const swimmerAt = (near: vec2): vec4 => {
   const through = throughOf(onBlack, onWhite, black, litWhite());
   // over what is behind it, it shows as onBlack + (behind - black) *
   // through: its own part is what does not depend on what is behind
-  return vec4(vec3(onBlack.rgb - black.rgb * through), 1 - through);
+  const own = vec4(vec3(onBlack.rgb - black.rgb * through), 1 - through);
+  // what is all but clear is clear water
+  const kept = clamp((own.a - FAINT) / (SOLID - FAINT), 0, 1);
+  return vec4(own * kept);
 };
 
 /**
  * @param s A point in the picture, in its units.
  * @return How much the foreground hides there, 0 to 1, read off its small
- *     copies (and so soft at its edges).
+ *     copies, their edges sharpened.
  */
 const frontAt = (s: vec2): number => {
-  const small = vec2(s * FRONT_SCALE);
+  const small = clamp(
+    vec2(s * FRONT_SCALE),
+    vec2(FRONT_INSET),
+    vec2(WIDTH * FRONT_SCALE - FRONT_INSET, HEIGHT * FRONT_SCALE - FRONT_INSET),
+  );
   const onBlack = scene.sample(
     uvOf(vec2(FRONT_X + small.x, FRONT_BLACK_Y + small.y)),
   );
   const onWhite = scene.sample(
     uvOf(vec2(FRONT_X + small.x, FRONT_WHITE_Y + small.y)),
   );
-  return 1 - throughOf(onBlack, onWhite, litBlack(), litWhite());
+  const hidden = 1 - throughOf(onBlack, onWhite, litBlack(), litWhite());
+  return smoothstep(FRONT_SOFT, FRONT_HARD, hidden);
 };
 
 /**
@@ -382,9 +411,12 @@ const swimmers = shapes(
   },
   (spot: Spot) => {
     const it = swimmerAt(vec2(spot.a.x, spot.a.y));
+    // fading out at the square's edge
+    const inside = HALF - EDGE - max(abs(spot.a.x), abs(spot.a.y));
+    const faded = clamp(inside / FADE, 0, 1);
     // behind the foreground: as much of it shows as the foreground does not
     // hide
-    return vec4(it * (1 - frontAt(pictureOf(spot.uv))));
+    return vec4(it * (faded * (1 - frontAt(pictureOf(spot.uv)))));
   },
 );
 
