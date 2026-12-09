@@ -263,12 +263,12 @@ takes in a bubble left to fade.
   GPU the app finds too slow, or once the app has stopped the shader for
   flashing or running slowly, until Claude restarts), the picture shows as
   it is: for its first three seconds the pool under its cover, and then,
-  the cover gone all the same, the pool with nobody in it, lit as at midday with the tide out
-  whatever the hour, without its sun, its wave or its weed, and the den at
-  its foot. No hook can
-  tell which the person got, so `/tidepool backdrop classic` goes back to the
-  classic backdrop, and `/tidepool backdrop smooth` to the stage; the choice
-  is kept for the sessions to come.
+  the cover gone all the same, the pool with nobody in it, lit as at midday
+  with the tide out whatever the hour, without its sun, its wave or its
+  weed, and the den at its foot. No hook can tell which the person got, so
+  `/tidepool backdrop classic` goes back to the classic backdrop, and
+  `/tidepool backdrop smooth` to the stage; the choice is kept for the
+  sessions to come.
 - The classic backdrop, and the one on a phone, is a still picture of the
   pool, painted afresh ten times a second, as often as the engine redraws a
   backdrop. Each picture carries fading copies of what moves, where it was

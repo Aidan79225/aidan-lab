@@ -78,6 +78,9 @@ const EFFECT_SECONDS = {heart: 1 / 0.7, ripple: 0.5, float: 1 / 1.2};
  * - weeds: the dark weed in the bottom corners;
  * - light: all that lies over the whole pool: its darker edges, the dusk,
  *   the night, and the night's stars, moon, moon path and glowing specks.
+ *
+ * The glowing specks, which are many, may be left out by themselves as
+ * `SPECKS`, a part of the light and no part of this list.
  */
 const SCENERY = [
   'sky',
@@ -89,6 +92,9 @@ const SCENERY = [
   'weeds',
   'light',
 ];
+
+/** The night's glowing specks, as `view.without` may name them alone. */
+const SPECKS = 'specks';
 
 /** Below this much fed, a kind is hungry and may say so. */
 const FED_ENOUGH = 0.999;
@@ -590,7 +596,7 @@ function paintResidents(c, view, tm, at) {
 // `nextHeart` are kept on it between frames. `density` thins the crowd for a picture that must stay small.
 // `put`, given, stands in for art.js's own: a surface that can stamp copies of one drawing passes it.
 // `mark`, given, hears how each piece of scenery is moving: a surface that animates by itself passes it.
-// `without`, given, lists the parts of `SCENERY` to leave out. `waterline`, given, is the height the still
+// `without`, given, lists the parts of `SCENERY` to leave out (and `SPECKS`, for those alone). `waterline`, given, is the height the still
 // water layer is cut off at, straight across, in place of the moving wave. `wants`, given, is the kind whose
 // want is shown (null for none) in place of the hungriest; `putWants`, given, stands in for `wantsBubble` as
 // `put` does for art.js's own, and is told how the bubble goes: across with its host, and its own nod.
@@ -1789,7 +1795,7 @@ function paintPool(c, view, tm, r) {
         c.fillStyle = `rgba(190,220,255,${0.22 * night})`;
         c.fillRect(mx - w / 2 + Math.sin(tm * 2 + i) * 3, y, w, 2 * u);
       }
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; shows(SPECKS) && i < 30; i++) {
         // the specks in the water glow after dark
         const a = rnd(i * 2.3 + 5);
         const b = rnd(i * 4.1 + 2);
@@ -1868,6 +1874,7 @@ export {
   wantsBubble,
   readyGlow,
   SCENERY,
+  SPECKS,
   FED_ENOUGH,
   floatSize,
   greetingHeart,

@@ -2947,12 +2947,11 @@ const fresh = () => new Session(sim.newState(0), seeded());
       const swimmer = grown.find(form => form.swim);
       const ready = {uid: 1, form: swimmer.id, growth: 0, diet: 'algae'};
       ready.growth = R.need(ready);
+      // (the egg is warm, and glows)
+      const egg = {uid: 3, form: R.FORMS.find(f => f.stage === 0).id};
+      egg.growth = 0.7 * R.need(egg);
       state.res = {
-        list: [
-          ready,
-          {uid: 2, form: swimmer.id, growth: 0, diet: 'none'},
-          {uid: 3, form: R.FORMS.find(f => f.stage === 0).id, growth: 0},
-        ],
+        list: [ready, {uid: 2, form: swimmer.id, growth: 0, diet: 'none'}, egg],
       };
       return state;
     };
@@ -3003,6 +3002,15 @@ const fresh = () => new Session(sim.newState(0), seeded());
       assert.ok(shader.includes(part), 'the shader: ' + part);
     }
     assert.ok(constant('COVERED') > constant('CROPPED'));
+    // it is the cover's colour the shader looks for, and a colour is taken
+    // for it only within a little of it: far less than any other is apart,
+    // so that a picture misread still says so
+    assert.deepStrictEqual(
+      ['R', 'G', 'B'].map(lane => constant('COVERED_' + lane)),
+      STAGE.COVERED,
+    );
+    assert.ok(constant('COVERED_NEAR') >= 6);
+    assert.ok(constant('COVERED_NEAR') <= 16);
     assert.ok(!/\bwarm\b/.test(code), 'no warm value');
     const poolPass = /const pool = picture\(p => \{[\s\S]*?\n\}\);/.exec(
       shader,
@@ -3151,6 +3159,18 @@ const fresh = () => new Session(sim.newState(0), seeded());
         }
         assert.ok(stamped.filter(own2).length <= 2, where);
         assert.ok(!cover.includes('<text'), where + ': no z');
+        // nor an egg's glow or a walker's a second time: those are in the
+        // picture under it (one about and ready has its glow stamped)
+        assert.ok(own.includes('#ffecaa') || name !== 'some', where);
+        assert.ok(!cover.includes('#ffecaa'), where + ': no glow twice');
+        // with all this room the night's glowing specks are in it
+        if (name === 'some') {
+          assert.strictEqual(
+            cover.includes('fill="#3cffdc'),
+            night > 0.01,
+            where + ': specks',
+          );
+        }
         // the cover takes the room that is left, and no more: with less,
         // it shows less of the scenery, and with next to none, the sand,
         // the water, the light and its mark alone
@@ -3175,6 +3195,74 @@ const fresh = () => new Session(sim.newState(0), seeded());
         assert.ok(least.includes('<use href="#pool-all"/>'), where);
         assert.ok(least.length - own.length < 12000, where + ': bare');
         assert.ok(less.length <= own.length + 14000, where + ': within less');
+      }
+    }
+    // a full pool with residents by night leaves a cover little room, and
+    // still its creatures stand in it: the scenery goes first and the
+    // night's glowing specks, then the smallest of the creatures, a part
+    // at a time, and never all of them while there is room to speak of
+    // (how tall it is drawn: one caught turning is drawn narrow)
+    const scaleOf = use => {
+      const [, both, down] =
+        /scale\((-?[0-9.]+)(?: (-?[0-9.]+))?\)/.exec(use) ?? [];
+      const [, tall] = /matrix\(\S+ \S+ \S+ (-?[0-9.]+) /.exec(use) ?? [];
+      return Math.abs(Number(tall ?? down ?? both ?? 1));
+    };
+    const grown = R.FORMS.filter(form => form.stage > 0);
+    for (const hab of ['tide', 'reef']) {
+      for (const count of [2, R.SLOTS_MAX]) {
+        const where = `${hab} with ${count} residents by night`;
+        const state = fullest(hab);
+        state.tideT = 300;
+        state.res = {
+          list: Array.from({length: count}, (unused, i) => ({
+            uid: i + 1,
+            form: grown[(i * 5) % grown.length].id,
+            growth: 0,
+            diet: 'algae',
+          })),
+        };
+        const session = new Session(state, () => 0.5);
+        const options = {...staging, time: 1234.5};
+        const own = poolPicture(session, options);
+        const covered = poolPicture(session, {...options, covered: covering});
+        assert.ok(own.length > 110000, where + ': little room');
+        assert.ok(covered.length <= covering.limit, where + ': it fits');
+        assert.ok(uncovered(covered) === own, where + ': the same under');
+        const cover = covered.slice(own.length);
+        const stamped = usesOf(cover);
+        const every = usesOf(
+          poolPicture(session, {
+            ...options,
+            covered: {...covering, limit: 4000000},
+          }).slice(own.length),
+        );
+        assert.ok(every.length > 60, where);
+        assert.ok(
+          stamped.length >= every.length * 0.55,
+          `${where}: ${stamped.length} of ${every.length} creatures`,
+        );
+        assert.ok(cover.includes('fill="#08103e'), where + ': the night');
+        if (stamped.length < every.length) {
+          // none is left out while the specks are in
+          assert.ok(!cover.includes('fill="#3cffdc'), where + ': no specks');
+          // of one kind, those left out are no larger than any left in
+          const left = tally(stamped);
+          const out = every.filter(use => {
+            const count = left.get(use) ?? 0;
+            left.set(use, count - 1);
+            return count <= 0;
+          });
+          assert.strictEqual(out.length, every.length - stamped.length);
+          for (const use of out) {
+            const kind = /href="#[^"]*"/.exec(use)[0];
+            for (const other of stamped) {
+              if (other.includes(kind)) {
+                assert.ok(scaleOf(other) >= scaleOf(use) - 1e-3, where + kind);
+              }
+            }
+          }
+        }
       }
     }
   }

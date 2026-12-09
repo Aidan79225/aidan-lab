@@ -8,7 +8,9 @@ import {
   wantsIn,
 } from '../src/adapter/claude/pool_picture.js';
 import * as STAGE from '../src/adapter/claude/stage.js';
+import * as R from '../src/domain/residents.js';
 import * as sim from '../src/domain/sim.js';
+import {SHOWN} from '../src/presenter/pool_painter.js';
 
 const NOW = 1e12;
 
@@ -174,8 +176,8 @@ test("the stage's picture says the pool's clock and the painter's, a second on",
   game.tick(NOW);
   // between two passes of time: what has gone by since the last counts
   const at = NOW + 400;
-  const stage = stageOf(game.stagePicture(at));
   const clock = poolOf(game).tideT + 0.4 + 1;
+  const stage = stageOf(game.stagePicture(at));
   expect(Math.abs(stage.clock - clock)).toBeLessThan(1e-4);
   expect(Math.abs(stage.time - wrapped(at + 1000))).toBeLessThan(1e-3);
   // and so again in the picture painted for a clock that has jumped
@@ -270,24 +272,32 @@ test('a stage come back to after time away starts under a cover again, and then 
   };
   const first = scenes(NOW, NOW + 20000);
   expect(first.size).toBe(1);
-  // nobody sat here for a while, this session's own clock included: the
-  // pool's clock did not run on with the wall's. The stage starts over
-  // under a cover, before time has passed for the pool again
+  // nobody sat here for a while, this session's own clock included, as
+  // when the machine slept: the pool's clock did not run on with the
+  // wall's. The stage starts over under a cover before the clock's next
+  // pass, which comes most of a second later; time passes for the pool up
+  // to that moment first, so the picture says the clock the pool goes on
+  // from
+  const tideT = poolOf(game).tideT;
   const back = NOW + 20000 + 70 * 1000;
   const again = game.stageScene(back).source;
   expect(first.has(again)).toBe(false);
   expect(again.includes(COVER)).toBe(true);
-  // the pool's clock then turns out not to have run all that while: one
-  // picture more is painted for it, once the first has been up a while,
-  // with no cover, and that one holds
-  expect(scenes(back + 100, back + 4900)).toEqual(new Set([again]));
-  const after = scenes(back + 5000, back + 3 * MINUTE);
-  expect(after.size).toBe(1);
-  const [last] = [...after];
-  expect(last).not.toBe(again);
-  expect(last!.includes(COVER)).toBe(false);
-  // where time went on passing for the pool, as when another session was
-  // looked at meanwhile, the picture it starts over on is the only one
+  const clock = poolOf(game).tideT;
+  expect(Math.abs(clock - (tideT + 70))).toBeGreaterThan(8);
+  expect(
+    Math.abs(stageOf(uncovered(again)).clock - ((clock + 1) % STAGE.DAY)),
+  ).toBeLessThan(1e-4);
+  // and the picture it starts over on is the only one: nothing follows it
+  // when time next passes
+  for (let at = back + 100; at <= back + 3 * MINUTE; at += 100) {
+    if ((at - back) % 1000 === 900) {
+      game.tick(at);
+    }
+    expect(game.stageScene(at).source).toBe(again);
+  }
+  // so too where time went on passing for the pool, as when another
+  // session was looked at meanwhile
   const there = back + 4 * MINUTE;
   for (let at = back + 3 * MINUTE + 1000; at <= there; at += 1000) {
     game.tick(at);
@@ -563,6 +573,22 @@ test('the stage starts on its own picture under a cover, and keeps that one pict
       wants: null,
     }),
   );
+  // the cover shows the pool two seconds on from that: where the shader,
+  // which first draws a second or so after the picture shows, has it when
+  // the cover goes, three seconds after
+  expect(first.source).toBe(
+    poolPicture((game as any).session, {
+      ...STAGE.PICTURE,
+      isCalm: true,
+      isStill: true,
+      isStaging: true,
+      limit: 120000,
+      time: wrapped(NOW + 1000),
+      clock: poolOf(game).tideT + 1,
+      wants: null,
+      covered: {seconds: 3, lead: 2, limit: 131072},
+    }),
+  );
   const stage = stageOf(uncovered(first.source));
   expect(stage.creatures.length).toBe(10);
   expect(Math.abs(stage.clock - (poolOf(game).tideT + 1))).toBeLessThan(1e-4);
@@ -686,6 +712,49 @@ test('a stage whose creatures come to cover more starts another shader, under a 
   expect(fewer.source).not.toBe(scene.source);
   expect(fewer.cover).toBe(scene.cover);
   expect(fewer.source.includes(COVER)).toBe(false);
+});
+
+test('a full pool with residents, by night, starts under a cover that fits with its creatures in it', async () => {
+  for (const hab of ['tide', 'reef']) {
+    const game = await gameAt(NOW);
+    const st = poolOf(game);
+    st.hab = hab;
+    st.level = 30;
+    for (const species of sim.speciesOf(st)) {
+      st.counts[species.id] = (SHOWN as Record<string, number>)[species.id];
+    }
+    const grown = R.FORMS.filter((form: {stage: number}) => form.stage > 0);
+    st.res = {
+      list: Array.from({length: R.SLOTS_MAX}, (unused, i) => ({
+        uid: i + 1,
+        form: grown[(i * 5) % grown.length].id,
+        growth: 0,
+        diet: 'shell',
+      })),
+    };
+    st.tideT = 300;
+    game.tick(NOW);
+    const {source} = game.stageScene(NOW);
+    // the app takes no longer a source; the stage's own picture is no
+    // plainer for its cover, and leaves it little room
+    expect(source.length).toBeLessThanOrEqual(131072);
+    const own = uncovered(source);
+    expect(own.length).toBeGreaterThan(110000);
+    expect(own.length).toBeLessThanOrEqual(120000);
+    // the night lies over it, and the creatures stand in it: all of them
+    // but the smallest
+    const cover = source.slice(source.indexOf(COVER));
+    expect(cover.includes('fill="#08103e')).toBe(true);
+    const stamps = cover.match(/<use href="#(?!pool-)/g)?.length ?? 0;
+    expect(stamps).toBeGreaterThan(50);
+    // and it holds, as any picture the stage starts on
+    for (let at = NOW + 100; at <= NOW + 8000; at += 100) {
+      if ((at - NOW) % 1000 === 0) {
+        game.tick(at);
+      }
+      expect(game.stageScene(at).source).toBe(source);
+    }
+  }
 });
 
 test('a creature that joins while the cover shows waits for it to go', async () => {

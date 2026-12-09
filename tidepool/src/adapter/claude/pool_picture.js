@@ -20,6 +20,7 @@ import {
   FED_ENOUGH,
   SCENERY,
   SHOWN,
+  SPECKS,
   driftSpot,
   floatSize,
   greetingHeart,
@@ -432,27 +433,32 @@ function paintStageDots(context, dots) {
 }
 
 /**
- * What of the painter's `SCENERY` a cover shows, from all of it down to the
- * pool's light alone: a cover takes what room the stage's own picture
- * leaves, and shows the most of these that fits. What goes first is what
- * is least missed for the letters it takes.
- * @const {!Array<!Array<string>>}
+ * What a cover shows, from the most to the least: a cover takes what room
+ * the stage's own picture leaves, and shows the most of these that fits.
+ * `parts` is what it shows of the painter's `SCENERY` (and of the night's
+ * glowing `SPECKS`), from all of it down to the pool's light alone: what
+ * goes first is what is least missed for the letters it takes. `share` is
+ * how many of the creatures it shows, the largest of them: only once the
+ * scenery is gone do the smallest go, a part at a time, and only the last
+ * level, which a picture with any room to speak of never comes to, has
+ * none.
+ * @const {!Array<{parts: !Array<string>, share: number}>}
  */
-const COVER_PARTS = [
-  'motes',
-  'school',
-  'rays',
-  'bloom',
-  'sky',
-  'surface',
-  'weeds',
-].reduce(
-  (levels, gone) => [
-    ...levels,
-    levels[levels.length - 1].filter(p => p !== gone),
-  ],
-  [SCENERY],
-);
+const COVER_LEVELS = [
+  ...['motes', 'school', 'rays', SPECKS, 'bloom', 'sky', 'surface', 'weeds']
+    .reduce(
+      (levels, gone) => [
+        ...levels,
+        levels[levels.length - 1].filter(p => p !== gone),
+      ],
+      [[...SCENERY, SPECKS]],
+    )
+    .map(parts => ({parts, share: 1})),
+  ...[0.85, 0.7, 0.55, 0.4, 0.25, 0.1, 0].map(share => ({
+    parts: ['light'],
+    share,
+  })),
+];
 
 /**
  * Paints a cover for the stage's picture: over the whole of it, the pool as
@@ -461,20 +467,34 @@ const COVER_PARTS = [
  * the tide has it (the still water, copied, between the wave and where the
  * stage's picture cuts it off); every creature the stage lifted out is
  * stamped where the painter puts it then, from the drawing the den's atlas
- * is stamped from; the painter paints what of its scenery there is room
- * for, the pool's light always; and where the first dot is, the colour that
- * says a cover lies there.
+ * is stamped from (where room is short, the largest of them: the level's
+ * `share`); the painter paints what of its scenery there is room for, the
+ * pool's light always; and where the first dot is, the colour that says a
+ * cover lies there.
  * @param {!Session} session
  * @param {!Object} options As `poolPicture` takes them, `covered` given.
  * @param {{density: number, growth: number}} detail As the picture under it
  *     was painted.
  * @param {{context: !SvgContext, scene: !Object, den: !Den}} stage The
  *     picture under it, already written.
- * @param {?Array<string>} parts The parts of the painter's `SCENERY` to
- *     show; null for the barest cover, which leaves the creatures out too.
+ * @param {{parts: !Array<string>, share: number}} level What to show, as
+ *     `COVER_LEVELS` lists it.
+ * @param {number=} least How large a creature shows at least, as `reach`
+ *     measures it here; found from the level's share, if not given.
+ * @param {?Array<number>=} reaches If given, is told how large each
+ *     creature is.
  * @return {string} The cover: a group, with the definitions it needs.
  */
-function paintCover(session, options, detail, stage, parts) {
+function paintCover(
+  session,
+  options,
+  detail,
+  stage,
+  level,
+  least = leastOf(session, options, detail, stage, level),
+  reaches = null,
+) {
+  const {parts, share} = level;
   const {width, height, covered, isCalm = false} = options;
   const state = session.state;
   const isReef = sim.habOf(state) === 'reef';
@@ -485,8 +505,25 @@ function paintCover(session, options, detail, stage, parts) {
   const context = stage.context.sequel();
   const still = [];
   const stamp = (draw, keyOf, low) =>
-    parts === null ? () => {} : makeStamp(draw, keyOf, low, false, null, still);
-  const stampResident = stamp(
+    share <= 0 ? () => {} : makeStamp(draw, keyOf, low, false, null, still);
+  /** Stamps a creature, if it is large enough for this cover. */
+  const stampCreature = (draw, keyOf, low) => {
+    const stampIt = stamp(draw, keyOf, low);
+    return (c, id, x, y, scale, dir, tm, seed, mood, ...rest) => {
+      const isContent = mood === undefined || mood >= CONTENT_FROM;
+      const box = boxOf(keyOf(id, isContent), draw, id, isContent ? 1 : low);
+      const reach =
+        Math.abs(scale) *
+        Math.hypot(box.right - box.left, box.bottom - box.top);
+      if (reaches !== null) {
+        reaches.push(reach);
+      }
+      if (reach >= least) {
+        stampIt(c, id, x, y, scale, dir, tm, seed, mood, ...rest);
+      }
+    };
+  };
+  const stampResident = stampCreature(
     putResident,
     (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
     0,
@@ -501,7 +538,8 @@ function paintCover(session, options, detail, stage, parts) {
   };
   // where the stage's picture cuts its still water off
   const foot = isReef ? BAND.foot.reef : BAND.foot.tide;
-  const shown = SCENERY.filter(part => (parts ?? ['light']).includes(part));
+  const every = [...SCENERY, SPECKS];
+  const shown = every.filter(part => parts.includes(part));
   /** Copies a group of the stage's picture, within the path so far. */
   const copyWithin = id => {
     context.clip();
@@ -526,7 +564,11 @@ function paintCover(session, options, detail, stage, parts) {
     floats: [],
     moved: {},
     density: detail.density,
-    put: stamp(put, (id, isContent) => id + (isContent ? '' : '-sad'), 0.3),
+    put: stampCreature(
+      put,
+      (id, isContent) => id + (isContent ? '' : '-sad'),
+      0.3,
+    ),
     // an egg is in the picture under the cover, and shows from there
     putResident: (c, form, ...rest) => {
       if (R.stageOf(form) !== 0) {
@@ -541,7 +583,7 @@ function paintCover(session, options, detail, stage, parts) {
       1,
     ),
     putGlow: stamp(readyGlow, id => 'g-' + id, 1),
-    without: SCENERY.filter(part => !shown.includes(part)),
+    without: every.filter(part => !shown.includes(part)),
     stills: name => {
       if (name === 'sky' && shown.includes('sky')) {
         // the sky's things reach no lower than the stage's picture shows
@@ -592,12 +634,42 @@ function paintCover(session, options, detail, stage, parts) {
 }
 
 /**
+ * @param {!Session} session
+ * @param {!Object} options
+ * @param {{density: number, growth: number}} detail
+ * @param {{context: !SvgContext, scene: !Object, den: !Den,
+ *     reaches: (!Array<number>|undefined)}} stage As `paintCover` takes
+ *     them; `reaches` is kept on it once found.
+ * @param {{parts: !Array<string>, share: number}} level
+ * @return {number} How large a creature is at least for a cover of this
+ *     level to show it: the largest `share` of them are, 0 for all and
+ *     Infinity for none.
+ */
+function leastOf(session, options, detail, stage, level) {
+  if (level.share >= 1) {
+    return 0;
+  }
+  if (level.share <= 0) {
+    return Infinity;
+  }
+  if (stage.reaches === undefined) {
+    // a cover painted for nothing but to hear how large each is
+    const reaches = [];
+    const whole = {parts: ['light'], share: 1};
+    paintCover(session, options, detail, stage, whole, 0, reaches);
+    stage.reaches = reaches.sort((a, b) => b - a);
+  }
+  const kept = Math.ceil(stage.reaches.length * level.share);
+  return stage.reaches[kept - 1] ?? Infinity;
+}
+
+/**
  * Paints the pool once, at one level of detail.
  * @param {!Session} session
  * @param {!Object} options As `poolPicture` takes them.
  * @param {{density: number, growth: number}} detail How much of the crowd to
  *     draw (1 for all the web page would), and how overgrown the scene is.
- * @return {?{source: string, coveredBy: ?function(?Array<string>): string}}
+ * @return {?{source: string, coveredBy: ?function(!Object): string}}
  *     An SVG document and, for a stage's picture that is to have a cover,
  *     what makes the same document with one that shows such parts of the
  *     painter's `SCENERY` (`paintCover`); null for a stage whose creatures
@@ -770,14 +842,14 @@ function paintPicture(session, options, detail) {
     coveredBy:
       den === null || !options.covered
         ? null
-        : parts =>
+        : level =>
             compose(
               frame,
               width,
               height,
               coverHider(options.covered.seconds).style,
               defs,
-              body + paintCover(session, options, detail, stage, parts),
+              body + paintCover(session, options, detail, stage, level),
             ),
   };
 }
@@ -848,8 +920,8 @@ export function poolPicture(session, options) {
   }
   // the fullest cover that fits; the barest, where none does
   let covered = '';
-  for (const parts of [...COVER_PARTS, null]) {
-    covered = picture.coveredBy(parts);
+  for (const level of COVER_LEVELS) {
+    covered = picture.coveredBy(level);
     if (covered.length <= options.covered.limit) {
       break;
     }

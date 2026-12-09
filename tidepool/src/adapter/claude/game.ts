@@ -1205,6 +1205,14 @@ export class Game {
     const isBack = sinceAsked > STAGE_AWAY_MS;
     this.stageAskedAt = now;
     const kept = this.stage;
+    if (kept === null || isBack) {
+      // a start: the pool's time passes up to this moment first, as at a
+      // pass of the clock. After a long while with no pass (the machine
+      // asleep) the pool is not where its clock run on by the wall's would
+      // have it, and a picture painted before the pass that finds that out
+      // would be followed by another
+      this.untold.push(...this.pass(now));
+    }
     const cast = castKey(this.session);
     const wants: string = wantsIn(this.session, kept?.wants ?? '');
     const clock = this.poolClock(now);

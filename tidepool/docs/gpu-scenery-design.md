@@ -490,13 +490,23 @@ picture under it does not change by a letter.
 - The rock walls again (`pool-front`), over what passes behind them.
 - The painter's own scenery, in the same run: the hour's light always
   (edges, dusk, night with its stars, moon and glow), and as room allows
-  the weed, the surface, the sky, a bloom, the shafts and lines of light,
-  the far school, the specks and bubbles, dropped in that order from the
-  last (`COVER_PARTS`). The sky's things are cut off at the foot of the
-  band, and the band's water lies over them below the wave.
-- If not even the light, the sand, the water and the creatures fit, the
-  creatures are left out (`null`, the barest cover): with the stage's own
-  picture at its 120,000 the cover has 11,072 characters left.
+  the weed, the surface, the sky, a bloom, the night's glowing specks
+  (which the painter can leave out alone, `SPECKS`: sixty circles, about
+  8,000 characters), the shafts and lines of light, the far school, the
+  drifting specks and bubbles, dropped in that order from the last
+  (`COVER_LEVELS`). The sky's things are cut off at the foot of the band,
+  and the band's water lies over them below the wave.
+- If the light (without the glowing specks), the sand, the water and the
+  creatures still do not fit, the smallest creatures are left out, a part
+  at a time: a level's `share` is how many of them it shows, the largest
+  as they stand in the picture (scale times the reach of the kind's
+  drawing), 85, 70, 55, 40, 25 and 10 in a hundred. A full pool with
+  residents comes to this by night: the fullest tide pool with three
+  (stage 117,644) shows 99 of its 140, with two (114,646) 143 of 167; the
+  fullest reef shows all of its own with two or three. Only a cover with
+  next to no room at all has none (the last level): with the stage's own
+  picture at its 120,000 the cover has 11,072 characters left, which still
+  holds some of them.
 
 The stage's detail is never lowered for the cover: the stage's picture is
 chosen first, by its own limit, and the cover takes what is left of
@@ -550,9 +560,12 @@ Not known, to be looked at in the app:
    over three seconds the den shows until it does; `STAGE_COVER_S` is the
    one number to raise (and `STAGE_FEWEST_MS` with it, which must stay
    longer).
-3. Coming back to a machine that slept, the first picture may be painted
-   before time passes for the pool again; the pool's clock then turns out
-   apart, and one more picture, with no cover, follows five seconds on.
+
+Coming back to a machine that slept, the stage is asked for before time
+passes for the pool again (ten times a second against once). A start
+therefore lets the pool's time pass up to that moment itself, as a pass of
+the clock does, before it paints: the picture says the clock the pool goes
+on from, and nothing follows it.
 
 The emulator: `tools/shader_cpu/pictures.js --cover 1` paints the stage's
 picture under its cover and the plain picture of the cover's moment
