@@ -18,8 +18,8 @@
  *   on white, which together tell how see-through each of its points is.
  *
  * A picture that starts the stage carries a cover besides, drawn over all
- * of it: the pool as a plain picture shows it, which hides itself after a
- * few seconds (pool_picture.js). Until a shader first draws, the app shows
+ * of it: the pool as a plain picture shows it, which the game takes off after a
+ * few seconds (game.ts). Until a shader first draws, the app shows
  * the picture alone, and the den would show.
  *
  * The picture is painted without the pool's light. The shader

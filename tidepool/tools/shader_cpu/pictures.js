@@ -22,7 +22,7 @@
  * backdrop's own 100000 unless given: the fullest reef's does not fit in
  * that and is painted thinner, so to see every creature the stage draws
  * beside the painter's, give it more. --cover 1 paints the stage's picture
- * as game.ts starts the stage on it, under a cover that hides itself, and
+ * as game.ts starts the stage on it, under a cover, and
  * writes <pool>_plain_cover.svg besides: the plain picture of the moment
  * the cover shows, to set beside it (render.js draws a picture at its
  * first instant, the cover on; its --uncovered draws it with the cover
@@ -50,10 +50,10 @@ import {OUT} from './render.js';
 const PLAIN = {...PICTURE, isCalm: true, isStill: true, limit: 100000};
 const STAGE = {...PLAIN, isStaging: true, limit: 120000};
 
-/** The cover game.ts starts the stage under: how long it lasts, how far on
- * from the picture's own moment it shows the pool, and the most characters
- * the picture may take with it. */
-const COVERED = {seconds: 3, lead: 2, limit: 131072};
+/** The cover game.ts starts the stage under: how far on from the picture's
+ * own moment it shows the pool, and the most characters the picture may
+ * take with it. */
+const COVERED = {lead: 2, limit: 131072};
 
 /** How many of each kind the pool some way on holds, from the first kind
  * its shore has to the last. */

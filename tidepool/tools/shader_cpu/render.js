@@ -18,10 +18,11 @@
  * pixels, from the top), and --zoom 4, to write it that many times larger,
  * pixel for pixel; --keep-page, to leave the page it ran in --out as
  * page.html, to open in a browser. With --beside it also says how far
- * each frame is from the picture beside it. A picture of the stage's that
- * covers itself (pool_picture.js) is drawn as it first shows, its cover on,
+ * each frame is from the picture beside it. A picture of the stage's
+ * under a cover (pool_picture.js) is drawn as it first shows, its cover on,
  * which the shader shows as it is; --uncovered draws it with the cover
- * gone, as it is a few seconds on, when the shader draws the pool.
+ * taken off, as the game hands it a few seconds on, when the shader draws
+ * the pool.
  *
  * The moments are drawn in the order given, as one run of the shader: the
  * first is its first frame, and a buffer keeps what the one before wrote.

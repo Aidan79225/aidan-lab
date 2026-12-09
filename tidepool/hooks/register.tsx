@@ -335,11 +335,12 @@ export const register: Register = on => {
       // moves by the clock, every creature carried in a den at its foot,
       // which the GPU draws where each is at every frame, with the light
       // of the day and the tide. The picture stays as long as its
-      // creatures look the same. Where it starts it covers itself for a
-      // few seconds with the pool as a plain picture shows it, which the
+      // creatures look the same. Where it starts it lies for a few seconds
+      // under a cover, the pool as a plain picture shows it, which the
       // shader shows as it is: until a shader first draws, the app shows
-      // the picture under it alone. Where the app plays no shader (Reduce
-      // Motion, a GPU too slow), the cover goes all the same and leaves the
+      // the picture under it alone. Then the game hands the same picture
+      // without the cover. Where the app plays no shader (Reduce Motion, a
+      // GPU too slow), the cover is taken off all the same and leaves the
       // pool with nobody in it and the den at its foot, as at midday with
       // the tide out whatever the hour, which no hook can tell:
       // `/tidepool backdrop classic` is for that. The bloom is no part of

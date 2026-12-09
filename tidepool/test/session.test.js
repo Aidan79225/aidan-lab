@@ -2919,12 +2919,13 @@ const fresh = () => new Session(sim.newState(0), seeded());
     }
   }
 
-  // a picture that starts the stage covers itself: over the stage's own
-  // picture, which is letter for letter what it is without one, lies the
-  // pool as a plain picture shows it a moment on, in a group that hides
-  // itself. The shader tells it by the colour where the first dot is
+  // a picture that starts the stage lies under a cover: over the stage's
+  // own picture, which is letter for letter what it is without one, lies
+  // the pool as a plain picture shows it a moment on, in a plain group
+  // that nothing in the picture hides (the game takes it off). The shader
+  // tells it by the colour where the first dot is
   {
-    const covering = {seconds: 3, lead: 2, limit: 131072};
+    const covering = {lead: 2, limit: 131072};
     const H = STAGE.PICTURE.height;
     const fullest = hab => {
       const state = sim.newState(0);
@@ -2955,12 +2956,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
       };
       return state;
     };
-    const hider =
-      '<g id="pool-cover" class="c"><set attributeName="visibility"' +
-      ' to="hidden" begin="3s" fill="freeze"/>';
-    const style =
-      '<style>@keyframes gone{to{visibility:hidden}} ' +
-      '.c{animation:gone 0s linear 3s forwards}</style>';
+    const opening = '<g id="pool-cover">';
+    // what would make a picture move by itself, or be moved by a rule
+    const moving = /<style|@keyframes|<set|<animate|class=|animation/;
     const at = STAGE.dotAt(0);
     const side = STAGE.DOT + 2 * STAGE.COVERED_MARGIN;
     const mark =
@@ -3069,17 +3067,19 @@ const fresh = () => new Session(sim.newState(0), seeded());
         // the stage's own part, letter for letter
         assert.ok(uncovered(covered) === own, where + ': the same under');
         assert.ok(uncovered(own) === own);
-        assert.ok(!own.includes('<style>') && !own.includes('pool-cover'));
+        assert.ok(!own.includes('pool-cover'));
         const tail = '</svg>'.length;
         assert.ok(
-          covered
-            .slice(0, own.length - tail + style.length)
-            .replace(style, '') === own.slice(0, -tail),
+          covered.slice(0, own.length - tail) === own.slice(0, -tail),
           where + ': the cover comes last',
         );
-        assert.ok(covered.includes('>' + style + '<defs>'), where + ': style');
-        const cover = covered.slice(own.length - tail + style.length, -tail);
-        assert.ok(cover.startsWith(hider), where + ': it hides itself');
+        // nothing in it moves or hides by itself: the app was seen to
+        // draw such a picture afresh all the time, and not to uncover it
+        assert.ok(!moving.test(covered), where + ': nothing that moves');
+        assert.ok(!moving.test(own));
+        const cover = covered.slice(own.length - tail, -tail);
+        assert.ok(cover.startsWith(opening + '<'), where + ': a plain group');
+        assert.strictEqual(covered.split('pool-cover').length, 2, where);
         // where the shader reads the first dot, the cover's colour, over
         // all else
         assert.ok(cover.endsWith(mark + '</g>'), where + ': its mark');
@@ -3229,13 +3229,13 @@ const fresh = () => new Session(sim.newState(0), seeded());
         assert.ok(own.length > 110000, where + ': little room');
         assert.ok(covered.length <= covering.limit, where + ': it fits');
         assert.ok(uncovered(covered) === own, where + ': the same under');
-        const cover = covered.slice(own.length);
+        const cover = covered.slice(own.length - '</svg>'.length);
         const stamped = usesOf(cover);
         const every = usesOf(
           poolPicture(session, {
             ...options,
             covered: {...covering, limit: 4000000},
-          }).slice(own.length),
+          }).slice(own.length - '</svg>'.length),
         );
         assert.ok(every.length > 60, where);
         assert.ok(

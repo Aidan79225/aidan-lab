@@ -422,7 +422,7 @@ After the last review:
   warm-up picture and the classic backdrop are one picture): their scenery
   skips once in 68 minutes, which the pane's does not.
 
-## 9. The picture that covers itself (0.5.1)
+## 9. The picture under a cover (0.5.1, changed in 0.5.2)
 
 This overrides what sections 2, 7 and 8 say of a warm-up. There is none:
 no plain picture first, no second picture, no `warm` value.
@@ -445,13 +445,27 @@ samples the picture as it then is. Headless Chromium does the same with
 the stage's picture, inline and as an image (the first dot's place reads
 118, 106, 92 until three seconds, then 37, 200, 113).
 
-So a picture that starts a shader is one picture from the start:
+So in 0.5.1 the picture hid its own cover, by both means. In the real
+desktop app, with the stage's picture of 90 to 130 KB, that was seen to go
+wrong: the Claude process kept the CPU busy (a picture that animates
+itself is drawn afresh for the shader all the time), the cover did not
+go, and the pool stood frozen under it. As of 0.5.2 the picture holds
+nothing that moves, no `<style>`, no `class`, no `<set>`, and the game
+takes the cover off: once `STAGE_COVER_S`, three seconds, have gone by
+since a covered picture was painted, the stage hands `uncovered` of it, a
+second source, letter for letter the picture under the cover. The shader
+file and its values are the same, so the shader does not start over; a
+new source under a running shader was seen to swap smoothly. A clock set
+back counts the time from where it then is, and a cover once off stays
+off. Tests hold the moment, the letters, that no covered source holds
+anything that moves, and the unchanged file and bloom, at a first start,
+one come back to and one for a larger file.
+
+So a picture that starts a shader is the same picture from the start:
 
 - It is the stage's own picture, letter for letter (`uncovered` gives it
-  back; a test holds it), with two things added: a `<style>` with the rule
-  above, and last in it one group, `pool-cover`, which carries that rule's
-  class and the SMIL `<set>` as a second means. The group is drawn over the
-  whole 800 by 500 and hides itself after `STAGE_COVER_S`, three seconds.
+  back; a test holds it), with one thing added: last in it a plain group,
+  `pool-cover`, drawn over the whole 800 by 500.
 - While the cover is there the picture looks as the plain picture does.
   Where the shader reads the first dot (`KNOWN`), the cover shows `COVERED`
   (118, 106, 92: a dull stone five units square on the sand, drawn over the
@@ -459,8 +473,8 @@ So a picture that starts a shader is one picture from the start:
   picture is not read and why (`COVERED`, 5): the pool's pass returns the
   scene as it is, every pass of shapes hides, and no dot of misreading is
   drawn. A first dot that is neither colour is a misreading as before.
-- When the cover goes, the next frame reads the den and draws. Nothing is
-  loaded, and the shader's `time` runs on.
+- When the cover is taken off, the shader reads the den and draws. It is
+  the same file with the same values, and its `time` runs on.
 - A picture painted later for a changed pool, a clock adrift or the hour
   gone by has no cover: a shader is drawing, and its last frame stays up
   until it draws the new picture. No picture follows a start sooner than
@@ -519,6 +533,9 @@ the worst hour):
 | fullest tide pool  | 104,342 / 24,160 / 128,502 | rain: 104,342 / 26,718 / 131,060           |
 | fullest reef       | 103,378 / 21,576 / 124,954 | night in bloom: 103,378 / 26,242 / 129,620 |
 
+(Measured in 0.5.1. Since 0.5.2 a cover is 174 characters shorter, the
+style and the timed change it no longer carries.)
+
 By day and in rain everything fits, and at every hour in the owner's
 pool. At dusk and by night the fullest tide pool leaves out the specks and
 bubbles, the far school and the shafts and lines of light (the night's own
@@ -531,7 +548,7 @@ the painter's a second on from `now` (`STAGE_AHEAD_MS`), as before: the
 shader's `time` starts at its first draw, some while after the picture is
 handed over. The cover shows the pool `lead` = `STAGE_COVER_S` less that
 second = two seconds on from the dots' moment: where the shader, started a
-second after the picture, has the pool at the instant the cover goes. A
+second after the picture, has the pool at the instant the cover is taken off. A
 shader that starts sooner or later than that makes the creatures skip by
 that much of their motion as the cover goes, a second or so. `played`
 counts from the paint as it did, so the drift rule is unchanged.
@@ -543,19 +560,17 @@ option is off unless given, and the stage's own picture differs from
 0.5.0's only by the two groups that name what the cover copies (the
 emulator's frames over it are the same to the byte).
 
-Where the app plays no shader, the cover goes all the same and leaves the
+Where the app plays no shader, the cover is taken off all the same and leaves the
 den showing, as the stage's picture always did there; `/tidepool backdrop
 classic` is for that, and its text now says "a few seconds after it
 appears".
 
 Not known, to be looked at in the app:
 
-1. Whether the app holds a heavy scene's animation still before the
-   cover's three seconds are up (the app's guide for mods: a scene too heavy "is held still
-   after a few seconds"). The probe's picture was small. The cover's
-   animation changes nothing between frames, so it should cost nothing;
-   if the cover were ever held, the pool would stay still under it until
-   the next picture.
+1. Answered in 0.5.2: with the stage's heavy picture the app did not play
+   the cover's going, and the animation kept the CPU busy (the probe's
+   picture was small). The picture no longer animates itself; the game
+   takes the cover off, as said above.
 2. How long a shader takes to draw first on a session switch. If it is
    over three seconds the den shows until it does; `STAGE_COVER_S` is the
    one number to raise (and `STAGE_FEWEST_MS` with it, which must stay

@@ -527,7 +527,7 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   const svg = async () =>
     String((await ui.find({type: 'Svg'}))?.props.source ?? '');
   // the stage starts on its own picture, den and all, under a cover that
-  // hides itself: the app shows the picture under a shader alone until the
+  // the game takes off: the app shows the picture under a shader alone until the
   // shader first draws. The shader is told whether the pool is in bloom
   // from the first, and nothing else
   const started = await ui.find({type: 'Shader'});
@@ -539,10 +539,13 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   const first = await svg();
   expect(first.startsWith('<svg')).toBe(true);
   expect(first.includes('fill="#25c871"')).toBe(true);
-  expect(first.includes('<g id="pool-cover" class="c">')).toBe(true);
+  expect(first.includes('<g id="pool-cover">')).toBe(true);
+  // nothing in it moves by itself, the cover no more than the rest
+  expect(/<style|@keyframes|<set|<animate|class=/.test(first)).toBe(false);
   expect(first.length).toBeLessThanOrEqual(131072);
-  // it is the one picture from then on: a new one would start the shader
-  // over (how long it holds is game.ts's: stage.test.ts)
+  // it is the same picture from then on, its cover taken off after its
+  // time: a new one would start the shader over (how long it holds, and
+  // when the cover comes off, is game.ts's: stage.test.ts)
   await new Promise(resolve => setTimeout(resolve, 120));
   await clock.advance(100);
   expect(await svg()).toBe(first);
@@ -574,7 +577,7 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   const again = await ui.find({type: 'Shader'});
   expect(String(again?.props.module)).toContain('stage_shader');
   expect(again?.props.values).toEqual({bloom: 0});
-  expect((await svg()).includes('<g id="pool-cover" class="c">')).toBe(true);
+  expect((await svg()).includes('<g id="pool-cover">')).toBe(true);
   expect(kept).toEqual(['classic', 'smooth']);
 });
 

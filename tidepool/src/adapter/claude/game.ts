@@ -41,6 +41,7 @@ import {
   wantsIn,
   residentIcon,
   spotsIn,
+  uncovered,
 } from './pool_picture.js';
 import {COVERS, PICTURE, TM_SPAN} from './stage.js';
 
@@ -236,28 +237,35 @@ function pictureTime(ms: number): number {
 const STAGE_AWAY_MS = 3000;
 
 /**
- * How long the picture the stage starts on covers itself, in seconds. Until
- * a shader first draws, the app shows the picture under it as it is, which
- * for the stage's own is the pool with nobody in it and the den at its
- * foot: so a picture that starts a shader (the first, one come back to, one
- * for another shader file) carries a cover over all of it, the pool as a
- * plain picture shows it, which hides itself after this long
- * (pool_picture.js). It is the same picture before and after, so the shader
- * goes on from the cover without starting over. Once a shader draws, a new
- * picture under it leaves the last frame up until the next, and needs none.
- * No picture follows a start sooner than `STAGE_FEWEST_MS`, which is longer.
+ * How long the picture the stage starts on lies under a cover, in seconds.
+ * Until a shader first draws, the app shows the picture under it as it is,
+ * which for the stage's own is the pool with nobody in it and the den at
+ * its foot: so a picture that starts a shader (the first, one come back to,
+ * one for another shader file) carries a cover over all of it, the pool as
+ * a plain picture shows it (pool_picture.js). After this long the stage
+ * takes the cover off: it hands the same picture without it (`uncovered`:
+ * a second source, letter for letter the picture under the cover), played
+ * by the same shader file with the same values, so the shader goes on
+ * without starting over; a new source under a running shader was seen to
+ * swap smoothly. The picture holds nothing that moves: one that hid its
+ * own cover, by a style's rule and a timed change, was seen in the desktop
+ * app (at 90 to 130 KB) to keep the CPU busy and not to uncover, the pool
+ * frozen under it. A clock set back counts the time from where it then is,
+ * so the cover comes off that long after at the latest; once off it stays
+ * off. Once a shader draws, a new picture under it leaves the last frame
+ * up until the next, and needs no cover. No picture follows a start sooner
+ * than `STAGE_FEWEST_MS`, which is longer.
  */
 const STAGE_COVER_S = 3;
 
 /**
- * What the stage's picture is painted under where it starts a shader: the
- * cover's seconds; how far on from the picture's own moment the cover shows
- * the pool, which is where the shader, begun as far behind the picture as
- * the picture is painted ahead, has it as the cover goes; and the most
- * characters the app takes an Svg's source in, cover and all.
+ * What the stage's picture is painted under where it starts a shader: how
+ * far on from the picture's own moment the cover shows the pool, which is
+ * where the shader, begun as far behind the picture as the picture is
+ * painted ahead, has it as the cover goes; and the most characters the app
+ * takes an Svg's source in, cover and all.
  */
 const STAGE_COVERED = {
-  seconds: STAGE_COVER_S,
   lead: STAGE_COVER_S - STAGE_AHEAD_MS / 1000,
   limit: 131072,
 };
@@ -1198,7 +1206,9 @@ export class Game {
    * that has come apart from the GPU's, and once in a long while. A picture
    * that starts a shader (the first, one come back to after a while unasked,
    * one whose creatures cover more than the shader playing declares) lies
-   * under a cover that hides itself (`STAGE_COVER_S`); any other has none.
+   * under a cover, and is handed with the cover taken off, otherwise the
+   * same, once `STAGE_COVER_S` have gone by since it was painted; any
+   * other has none.
    */
   stagePicture(now: number): string {
     const sinceAsked = now - this.stageAskedAt;
@@ -1222,6 +1232,11 @@ export class Game {
       kept.played += Math.min(Math.max(sinceAsked, 0), STAGE_AWAY_MS);
       // a clock set back counts from where it now is
       kept.since = Math.min(kept.since, now);
+      if (now - kept.since >= STAGE_COVER_S * 1000) {
+        // the cover's time is over: the same picture without it (one with
+        // none is as it was)
+        kept.source = uncovered(kept.source);
+      }
       this.stageDriftAt = Math.min(this.stageDriftAt, now);
       const drift = Math.abs(clock - kept.clock - kept.played / 1000);
       isAdrift =
@@ -1312,7 +1327,8 @@ export class Game {
    * What the stage shows at `now`: its one picture (`stagePicture`), which
    * where it starts, and again when it is come back to, lies for a few
    * seconds under its own cover, the pool with its creatures in it, and
-   * goes on as the same picture after. And the cover the shader is to
+   * goes on as the same picture after, handed without the cover once its
+   * time is over (`STAGE_COVER_S`). And the cover the shader is to
    * declare for its creatures, which says which file plays it: the one its
    * first picture needs, which plays on until a picture needs more; that
    * one starts another, under a cover as the first. And whether the pool is

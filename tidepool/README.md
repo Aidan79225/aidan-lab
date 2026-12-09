@@ -223,13 +223,17 @@ takes in a bubble left to fade.
   the next picture, or for the egg to hatch. Until a shader first draws, the app shows
   the picture under it alone, which for the stage's own would be the pool
   with nobody in it and the den at its foot; so the picture the stage starts
-  on (and starts again on when it is switched to, or come back to) covers
-  itself: drawn last in it, over all of it, is the pool as a plain still
-  picture shows it, its creatures in it and lit for the hour, in a group
-  that hides itself after three seconds. The shader shows a covered picture
-  as it is (the cover says so in a colour where the first dot is), and the
-  moment the cover goes it reads the dots and draws: it is one picture from
-  the start, so nothing is loaded twice and the shader never starts over.
+  on (and starts again on when it is switched to, or come back to) lies
+  under a cover: drawn last in it, over all of it, is the pool as a plain
+  still picture shows it, its creatures in it and lit for the hour, in a
+  plain group. The shader shows a covered picture as it is (the cover says
+  so in a colour where the first dot is). After three seconds the game
+  swaps the picture for the same one without its cover, letter for letter,
+  and the shader reads the dots and draws: its file and values stay as they
+  are, so it never starts over, and it was seen to take the new source up
+  smoothly. The picture holds nothing that moves, no style, class or timed
+  change: one that hid its own cover was seen in the desktop app (at 90 to
+  130 KB) to keep the CPU busy and not to uncover, the pool frozen under it.
   The cover reuses what the picture already holds (each kind's drawing, the
   still water, the rock walls, the sand under the den) and takes what room
   the stage's own picture leaves of the 131,072 characters an Svg may run
@@ -263,7 +267,7 @@ takes in a bubble left to fade.
   GPU the app finds too slow, or once the app has stopped the shader for
   flashing or running slowly, until Claude restarts), the picture shows as
   it is: for its first three seconds the pool under its cover, and then,
-  the cover gone all the same, the pool with nobody in it, lit as at midday
+  the cover taken off all the same, the pool with nobody in it, lit as at midday
   with the tide out whatever the hour, without its sun, its wave or its
   weed, and the den at its foot. No hook can tell which the person got, so
   `/tidepool backdrop classic` goes back to the classic backdrop, and

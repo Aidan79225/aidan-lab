@@ -80,42 +80,25 @@ const POOL_ID = 'pool-all';
 const COVER_ID = 'pool-cover';
 
 /**
- * What hides a cover after so many seconds, twice over: a rule of the
- * picture's style, and a timed change of the group's own. Each takes it
- * away at once and for good, and the shader under it sees the picture as it
- * then is.
- * @param {number} seconds
- * @return {{style: string, group: string}} The picture's style element, and
- *     the cover's opening tag with what follows it.
+ * A cover's opening tag: a plain group. Nothing hides it, and a covered
+ * picture holds no style, class or timed change, nothing that moves: the
+ * game takes the cover off, by handing the picture without it
+ * (`uncovered`). A picture that hid its own cover was seen in the app to
+ * keep the CPU busy and not to uncover.
  */
-function coverHider(seconds) {
-  const after = Math.round(seconds * 1000) / 1000 + 's';
-  return {
-    style:
-      '<style>@keyframes gone{to{visibility:hidden}} ' +
-      `.c{animation:gone 0s linear ${after} forwards}</style>`,
-    group:
-      `<g id="${COVER_ID}" class="c">` +
-      `<set attributeName="visibility" to="hidden" begin="${after}"` +
-      ' fill="freeze"/>',
-  };
-}
+const COVER_OPEN = `<g id="${COVER_ID}">`;
 
 /**
  * @param {string} source A picture of the stage's.
- * @return {string} The same with its cover gone, as it shows once the
- *     cover has hidden itself: letter for letter the picture painted
- *     without one.
+ * @return {string} The same with its cover taken off: letter for letter
+ *     the picture painted without one.
  */
 export function uncovered(source) {
-  const from = source.lastIndexOf(`<g id="${COVER_ID}"`);
+  const from = source.lastIndexOf(COVER_OPEN);
   if (from < 0) {
     return source;
   }
-  return (
-    source.slice(0, from).replace(/<style>@keyframes gone[^<]*<\/style>/, '') +
-    '</svg>'
-  );
+  return source.slice(0, from) + '</svg>';
 }
 
 /** The effects of the moment, none of which a still picture shows. */
@@ -626,10 +609,7 @@ function paintCover(
   const body = context.body();
   const defs = context.defs();
   return (
-    coverHider(covered.seconds).group +
-    (defs === '' ? '' : `<defs>${defs}</defs>`) +
-    body +
-    '</g>'
+    COVER_OPEN + (defs === '' ? '' : `<defs>${defs}</defs>`) + body + '</g>'
   );
 }
 
@@ -847,7 +827,7 @@ function paintPicture(session, options, detail) {
               frame,
               width,
               height,
-              coverHider(options.covered.seconds).style,
+              style,
               defs,
               body + paintCover(session, options, detail, stage, level),
             ),
@@ -871,7 +851,7 @@ const DETAILS = [
  *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
  *     isStaging: (boolean|undefined),
  *     staged: ({cover: number}|undefined), clock: (number|undefined),
- *     covered: ({seconds: number, lead: number, limit: number}|undefined),
+ *     covered: ({lead: number, limit: number}|undefined),
  *     wants: (?string|undefined), tideLevel: (number|undefined),
  *     without: (!Array<string>|undefined)}} options
  *     The picture's size in its own units, the moment it shows and moves on
@@ -886,13 +866,13 @@ const DETAILS = [
  *     given, is told the cover its shader is to declare for them
  *     (`coverOf`), and `clock` is the pool's clock its dots say (the
  *     pool's own, if not given); and `covered`, if given, lays a cover over
- *     it that hides itself after `seconds`: the pool as a plain picture
- *     shows it `lead` seconds after the picture's own moment, as much of it
- *     as keeps the whole within `limit` characters (`paintCover`), for a
- *     picture that shows before its shader draws. The stage's own picture
- *     under it is what it is without one (`uncovered`), no plainer for the
- *     cover. `wants` is the kind whose want is shown
- *     (null for none; the hungriest, if not given). For a picture to set
+ *     it, a plain group that nothing in the picture hides: the pool as a
+ *     plain picture shows it `lead` seconds after the picture's own
+ *     moment, as much of it as keeps the whole within `limit` characters
+ *     (`paintCover`), for a picture that shows before its shader draws.
+ *     The stage's own picture under it is what it is without one
+ *     (`uncovered`), no plainer for the cover. `wants` is the kind whose
+ *     want is shown (null for none; the hungriest, if not given). For a picture to set
  *     beside the stage's: `tideLevel` is how high the water stands (as the
  *     tide is, if not given), and `without` lists parts of the painter's
  *     `SCENERY` to leave out. A moving picture is drawn afresh at every

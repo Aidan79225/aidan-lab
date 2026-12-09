@@ -81,6 +81,9 @@ function wrapped(ms: number): number {
 /**
  * The stage asked ten times a second, as the backdrop's clock does, while
  * time passes for the pool once a second, as its own does.
+ * @return The pictures painted, each as it is under its cover: a picture
+ *     the stage starts on is handed under a cover and then with it taken
+ *     off, and is one picture all the same.
  */
 function askedFrom(game: Game, from: number, to: number): Set<string> {
   const pictures = new Set<string>();
@@ -88,7 +91,7 @@ function askedFrom(game: Game, from: number, to: number): Set<string> {
     if ((at - from) % 1000 === 0) {
       game.tick(at);
     }
-    pictures.add(game.stagePicture(at));
+    pictures.add(uncovered(game.stagePicture(at)));
   }
   return pictures;
 }
@@ -101,11 +104,57 @@ function poolOf(game: Game): any {
 const MINUTE = 60 * 1000;
 
 /** The group a picture's cover is (pool_picture.js). */
-const COVER = '<g id="pool-cover" class="c">';
+const COVER = '<g id="pool-cover">';
+
+/**
+ * What would make a picture move by itself or be moved by a rule. No
+ * picture of the stage's holds any, covered or not: the app was seen to
+ * draw such a picture afresh all the time, and not to uncover it.
+ */
+const MOVING = /<style|@keyframes|<set|<animate|class=|animation/;
+
+/**
+ * How long after a start the game hands the picture with its cover taken
+ * off, in milliseconds (game.ts).
+ */
+const UNCOVER_MS = 3000;
+
+type Scene = ReturnType<Game['stageScene']>;
+
+/**
+ * Holds what follows a start of the stage: asked ten times a second from
+ * `from`, where it handed `start`, until `to`, it hands that source, cover
+ * and all, before `UNCOVER_MS` have gone by, and from then on the picture
+ * under the cover letter for letter, with no cover; neither holds anything
+ * that moves, and the shader's file and what it is told are the same
+ * throughout.
+ * @param isTicking Whether time passes for the pool once a second.
+ */
+function expectCoverTakenOff(
+  game: Game,
+  start: Scene,
+  from: number,
+  to: number,
+  isTicking = false,
+): void {
+  const own = uncovered(start.source);
+  expect(start.source.includes(COVER)).toBe(true);
+  expect(MOVING.test(start.source)).toBe(false);
+  expect(own.includes('pool-cover')).toBe(false);
+  expect(MOVING.test(own)).toBe(false);
+  expect(to - from).toBeGreaterThan(UNCOVER_MS);
+  for (let at = from + 100; at <= to; at += 100) {
+    if (isTicking && (at - from) % 1000 === 0) {
+      game.tick(at);
+    }
+    const source = at - from < UNCOVER_MS ? start.source : own;
+    expect(game.stageScene(at)).toEqual({...start, source});
+  }
+}
 
 test('the stage keeps its picture while its creatures look the same', async () => {
   const game = await gameAt(NOW);
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   const tides = poolOf(game).tides;
   // asked for most of an hour, through every tide and the night of many
   // days, and through a bloom, the picture holds: the GPU draws all of that
@@ -124,7 +173,7 @@ test('the stage keeps its picture while its creatures look the same', async () =
 
 test('a pool whose clock has jumped is painted anew, once, and not often', async () => {
   const game = await gameAt(NOW);
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 2000);
   // the pool's clock jumps, as a save taken up or a spring tide moves it:
   // the picture holds until it has been up a while, then is painted once
@@ -150,7 +199,7 @@ test('a pool whose clock has jumped is painted anew, once, and not often', async
 
 test('a pool whose clock has fallen back is painted anew too, past a few seconds', async () => {
   const game = await gameAt(NOW);
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 10000);
   // the clock falls back, as a pool started over does
   poolOf(game).tideT -= 30;
@@ -229,13 +278,14 @@ test('with another session at the pool, what is done loses the pool no time and 
       if (part === 6 && second % 3 === 0) {
         expect(await here.game.play(() => {}, now)).toBe(true);
       }
-      pictures.add(here.game.stagePicture(now));
+      pictures.add(uncovered(here.game.stagePicture(now)));
     }
   }
   // the pool's clock ran as the wall's did, to within a pass or two
   const ran = poolOf(here.game).tideT - from;
   expect(seconds - ran).toBeLessThan(3);
   expect(seconds - ran).toBeGreaterThan(-3);
+  // one picture, its cover taken off after its time
   expect(pictures.size).toBe(1);
 });
 
@@ -260,13 +310,14 @@ test('what is done between two passes of time tells what that time brought at th
 
 test('a stage come back to after time away starts under a cover again, and then holds', async () => {
   const game = await gameAt(NOW);
+  // the pictures of a while, each as it is under its cover
   const scenes = (from: number, to: number) => {
     const sources = new Set<string>();
     for (let at = from; at <= to; at += 100) {
       if ((at - from) % 1000 === 0) {
         game.tick(at);
       }
-      sources.add(game.stageScene(at).source);
+      sources.add(uncovered(game.stageScene(at).source));
     }
     return sources;
   };
@@ -281,7 +332,7 @@ test('a stage come back to after time away starts under a cover again, and then 
   const tideT = poolOf(game).tideT;
   const back = NOW + 20000 + 70 * 1000;
   const again = game.stageScene(back).source;
-  expect(first.has(again)).toBe(false);
+  expect(first.has(uncovered(again))).toBe(false);
   expect(again.includes(COVER)).toBe(true);
   const clock = poolOf(game).tideT;
   expect(Math.abs(clock - (tideT + 70))).toBeGreaterThan(8);
@@ -289,12 +340,13 @@ test('a stage come back to after time away starts under a cover again, and then 
     Math.abs(stageOf(uncovered(again)).clock - ((clock + 1) % STAGE.DAY)),
   ).toBeLessThan(1e-4);
   // and the picture it starts over on is the only one: nothing follows it
-  // when time next passes
+  // when time next passes, but the same with its cover taken off
   for (let at = back + 100; at <= back + 3 * MINUTE; at += 100) {
     if ((at - back) % 1000 === 900) {
       game.tick(at);
     }
-    expect(game.stageScene(at).source).toBe(again);
+    const source = at - back < UNCOVER_MS ? again : uncovered(again);
+    expect(game.stageScene(at).source).toBe(source);
   }
   // so too where time went on passing for the pool, as when another
   // session was looked at meanwhile
@@ -304,12 +356,14 @@ test('a stage come back to after time away starts under a cover again, and then 
   }
   const shown = game.stageScene(there).source;
   expect(shown.includes(COVER)).toBe(true);
-  expect(scenes(there + 100, there + 3 * MINUTE)).toEqual(new Set([shown]));
+  expect(scenes(there + 100, there + 3 * MINUTE)).toEqual(
+    new Set([uncovered(shown)]),
+  );
 });
 
 test('a clock set back alone makes no new picture', async () => {
   const game = await gameAt(NOW);
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 30000);
   const back = NOW - 60 * MINUTE;
   expect(askedFrom(game, back, back + 2 * MINUTE)).toEqual(new Set([first]));
@@ -317,7 +371,7 @@ test('a clock set back alone makes no new picture', async () => {
 
 test('the oyster is in the picture: the first pearl paints it, more do not', async () => {
   const game = await gameAt(NOW);
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 10000);
   poolOf(game).pearls = 1;
   const after = askedFrom(game, NOW + 10100, NOW + 20000);
@@ -340,7 +394,7 @@ test('a change of what a kind wants alone waits longer to be painted', async () 
   }
   expect(fed()).toBeGreaterThan(0.6);
   const few = counts.algae;
-  const hungry = game.stagePicture(NOW);
+  const hungry = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 10000);
   // they are fed (more algae than the pool shows changes nothing else):
   // the bubble holds for ten seconds, then goes
@@ -378,7 +432,7 @@ test('of two kinds about as hungry, the one whose want shows keeps the bubble', 
   expect(fed('crab')).toBeLessThan(0.9);
   expect(fed('barnacle')).toBe(1);
   const cast = castKey(session);
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 10000);
   expect(wantsIn(session)).toBe('crab');
   // the barnacles come to be a little the hungrier: the crabs keep it
@@ -433,7 +487,7 @@ test('of two kinds about as hungry, the one whose want shows keeps the bubble', 
 test('a kind shown fewer, as after a meal, waits minutes, and the meals of a while make one picture', async () => {
   const game = await gameAt(NOW);
   const counts = poolOf(game).counts;
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 10000);
   // one is eaten, and two minutes on another: no picture for five minutes
   // from the first
@@ -499,21 +553,29 @@ test("the backdrop's pictures are handed the time wrapped, and agree across the 
 
 test('a new creature is painted once it has held a moment, once', async () => {
   const game = await gameAt(NOW);
-  const first = game.stagePicture(NOW);
+  const start = game.stagePicture(NOW);
+  const first = uncovered(start);
   askedFrom(game, NOW, NOW + 10000);
   game.buy('algae');
   // the picture holds a moment, so that a run of purchases makes one picture
   expect(askedFrom(game, NOW + 10100, NOW + 11500)).toEqual(new Set([first]));
-  const after = askedFrom(game, NOW + 11600, NOW + 20000);
-  expect(after.size).toBe(1);
-  expect(after.has(first)).toBe(false);
-  // the first started the stage, under a cover; this one has none: the
-  // shader's last frame stays up until it draws the new picture
-  expect(first.includes(COVER)).toBe(true);
-  const [second] = [...after];
-  expect(second!.includes(COVER)).toBe(false);
-  expect(second!.includes('<style>')).toBe(false);
-  expect(stageOf(second!).creatures.length).toBe(11);
+  // the first started the stage, under a cover; this one has none as it is
+  // first handed: the shader's last frame stays up until it draws the new
+  // picture
+  expect(start.includes(COVER)).toBe(true);
+  const second = game.stagePicture(NOW + 11600);
+  expect(second).not.toBe(first);
+  expect(second.includes(COVER)).toBe(false);
+  expect(MOVING.test(second)).toBe(false);
+  expect(stageOf(second).creatures.length).toBe(11);
+  // and it is handed as it is from then on, through the time a cover
+  // would have been taken off in and after it
+  for (let at = NOW + 11700; at <= NOW + 20000; at += 100) {
+    if ((at - NOW) % 1000 === 0) {
+      game.tick(at);
+    }
+    expect(game.stagePicture(at)).toBe(second);
+  }
 });
 
 test('a stage come back to shows its creatures as they are at once', async () => {
@@ -525,7 +587,9 @@ test('a stage come back to shows its creatures as they are at once', async () =>
   expect(back).not.toBe(first);
   // the app has started its GPU over: under a cover, as a first picture
   expect(back.includes(COVER)).toBe(true);
-  expect(askedFrom(game, NOW + 10000, NOW + 20000)).toEqual(new Set([back]));
+  expect(askedFrom(game, NOW + 10000, NOW + 20000)).toEqual(
+    new Set([uncovered(back)]),
+  );
 });
 
 test('leaving the stage forgets its picture', async () => {
@@ -538,7 +602,7 @@ test('leaving the stage forgets its picture', async () => {
 
 test('a clock set back does not hold the stage still', async () => {
   const game = await gameAt(NOW);
-  const first = game.stagePicture(NOW);
+  const first = uncovered(game.stagePicture(NOW));
   askedFrom(game, NOW, NOW + 10000);
   // a creature comes, and while it waits to be painted the clock goes back
   game.buy('algae');
@@ -554,7 +618,7 @@ test('a clock set back does not hold the stage still', async () => {
   );
 });
 
-test('the stage starts on its own picture under a cover, and keeps that one picture', async () => {
+test('the stage starts on its own picture under a cover, which is taken off after its time', async () => {
   const game = await gameAt(NOW);
   game.tick(NOW);
   const first = game.stageScene(NOW);
@@ -575,7 +639,7 @@ test('the stage starts on its own picture under a cover, and keeps that one pict
   );
   // the cover shows the pool two seconds on from that: where the shader,
   // which first draws a second or so after the picture shows, has it when
-  // the cover goes, three seconds after
+  // the cover is taken off, three seconds after
   expect(first.source).toBe(
     poolPicture((game as any).session, {
       ...STAGE.PICTURE,
@@ -586,29 +650,19 @@ test('the stage starts on its own picture under a cover, and keeps that one pict
       time: wrapped(NOW + 1000),
       clock: poolOf(game).tideT + 1,
       wants: null,
-      covered: {seconds: 3, lead: 2, limit: 131072},
+      covered: {lead: 2, limit: 131072},
     }),
   );
   const stage = stageOf(uncovered(first.source));
   expect(stage.creatures.length).toBe(10);
   expect(Math.abs(stage.clock - (poolOf(game).tideT + 1))).toBeLessThan(1e-4);
   expect(Math.abs(stage.time - wrapped(NOW + 1000))).toBeLessThan(1e-3);
-  // and over it a cover that hides itself after three seconds, by a rule
-  // of the picture's style and by a timed change of its own: the pool with
-  // its ten algae in it
+  // and over it a cover, a plain group, last in the picture: the pool
+  // with its ten algae in it. Nothing in the picture hides it or moves: no
+  // style, no class, no timed change
   expect(first.source.includes(COVER)).toBe(true);
-  expect(
-    first.source.includes(
-      '<style>@keyframes gone{to{visibility:hidden}} ' +
-        '.c{animation:gone 0s linear 3s forwards}</style>',
-    ),
-  ).toBe(true);
-  expect(
-    first.source.includes(
-      COVER +
-        '<set attributeName="visibility" to="hidden" begin="3s" fill="freeze"/>',
-    ),
-  ).toBe(true);
+  expect(first.source.split('pool-cover').length).toBe(2);
+  expect(MOVING.test(first.source)).toBe(false);
   const cover = first.source.slice(first.source.indexOf(COVER));
   expect(cover.match(/<use href="#algae"/g)?.length).toBe(10);
   // where the shader reads the first dot, the colour that says so
@@ -622,19 +676,23 @@ test('the stage starts on its own picture under a cover, and keeps that one pict
   expect(first.source.length).toBeLessThanOrEqual(131072);
   // ten algae cover little: the shader that declares least plays them
   expect(first.cover).toBe(0.5);
-  // it is the same picture through the cover's time and after it: nothing
-  // follows it, and the shader goes on from the cover without starting over
-  for (let at = NOW + 100; at <= NOW + 12000; at += 100) {
-    if ((at - NOW) % 1000 === 0) {
-      game.tick(at);
-    }
-    expect(game.stageScene(at)).toEqual(first);
-  }
+  // it is the same picture through the cover's time and after it. The
+  // game takes the cover off, three seconds after the start: until then
+  // the source is the first, from then on the picture under the cover,
+  // letter for letter. Nothing else follows it, and the shader's file and
+  // what it is told stay, so the shader goes on without starting over
+  expectCoverTakenOff(game, first, NOW, NOW + 12000, true);
+  const own = uncovered(first.source);
+  expect(game.stageScene(NOW + 12000).source).toBe(own);
   // and it is told whether the pool is in bloom, which no picture of the
   // stage's own shows
   expect(first.isBlooming).toBe(false);
   poolOf(game).bloom = 1;
-  expect(game.stageScene(NOW + 12100)).toEqual({...first, isBlooming: true});
+  expect(game.stageScene(NOW + 12100)).toEqual({
+    ...first,
+    source: own,
+    isBlooming: true,
+  });
   // (a bloom still gathering is none)
   poolOf(game).bloom = 0.99;
   expect(game.stageScene(NOW + 12200).isBlooming).toBe(false);
@@ -642,35 +700,36 @@ test('the stage starts on its own picture under a cover, and keeps that one pict
 
 test('the stage starts under a cover again once left, or come back to', async () => {
   const game = await gameAt(NOW);
-  const first = game.stageScene(NOW).source;
-  for (let at = NOW + 100; at <= NOW + 6000; at += 100) {
-    expect(game.stageScene(at).source).toBe(first);
-  }
-  // switched away and back
+  const first = game.stageScene(NOW);
+  expectCoverTakenOff(game, first, NOW, NOW + 6000);
+  // switched away and back: a cover again, taken off after its time as
+  // the first was
   game.leaveStage();
-  const second = game.stageScene(NOW + 6200).source;
-  expect(second).not.toBe(first);
-  expect(second.includes(COVER)).toBe(true);
-  for (let at = NOW + 6300; at <= NOW + 12000; at += 100) {
-    expect(game.stageScene(at).source).toBe(second);
-  }
+  const second = game.stageScene(NOW + 6200);
+  expect(uncovered(second.source)).not.toBe(uncovered(first.source));
+  expectCoverTakenOff(game, second, NOW + 6200, NOW + 12000);
   // unasked for a while: the app has started its GPU over
-  const third = game.stageScene(NOW + 20000).source;
-  expect(third).not.toBe(second);
-  expect(third.includes(COVER)).toBe(true);
-  // a clock set back is no start: the picture stays, during the cover's
-  // time and after it
-  for (let at = NOW + 20100; at <= NOW + 22000; at += 100) {
-    game.stageScene(at);
+  const third = game.stageScene(NOW + 20000);
+  expect(uncovered(third.source)).not.toBe(uncovered(second.source));
+  expectCoverTakenOff(game, third, NOW + 20000, NOW + 26000);
+  // and once more, to set the clock back while the cover is on
+  const fourth = game.stageScene(NOW + 40000).source;
+  expect(fourth.includes(COVER)).toBe(true);
+  for (let at = NOW + 40100; at <= NOW + 42000; at += 100) {
+    expect(game.stageScene(at).source).toBe(fourth);
   }
-  game.tick(NOW + 22000);
+  game.tick(NOW + 42000);
+  // a clock set back is no start: the picture stays, and its cover's time
+  // counts from where the clock now is
   for (let at = NOW + 1000; at <= NOW + 9000; at += 100) {
     if ((at - NOW) % 1000 === 0) {
       game.tick(at);
     }
-    expect(game.stageScene(at).source).toBe(third);
+    const source = at - (NOW + 1000) < UNCOVER_MS ? fourth : uncovered(fourth);
+    expect(game.stageScene(at).source).toBe(source);
   }
-  expect(game.stageScene(NOW + 2000).source).toBe(third);
+  // set back again with its cover off, it stays off
+  expect(game.stageScene(NOW + 2000).source).toBe(uncovered(fourth));
 });
 
 test('a stage whose creatures come to cover more starts another shader, under a cover', async () => {
@@ -698,20 +757,30 @@ test('a stage whose creatures come to cover more starts another shader, under a 
   expect(scene.source.includes(COVER)).toBe(true);
   expect(scene.source.length).toBeLessThanOrEqual(131072);
   expect(uncovered(scene.source).length).toBeLessThanOrEqual(120000);
+  // its cover is taken off after its time too, and the file plays on
+  expectCoverTakenOff(game, scene, at, at + 6000);
+  at += 6000;
+  const larger = game.stageScene(at);
+  expect(larger.source).toBe(uncovered(scene.source));
   // fewer again: the file that plays stays, and the picture has no cover
   for (const species of sim.speciesOf(st)) {
     st.counts[species.id] = species.id === 'algae' ? 10 : 0;
   }
   st.level = 1;
-  let fewer = scene;
+  let fewer = larger;
   const until = at + 16000;
-  while (at <= until && fewer.source === scene.source) {
+  while (at <= until && fewer.source === larger.source) {
     at += 100;
     fewer = game.stageScene(at);
   }
-  expect(fewer.source).not.toBe(scene.source);
+  expect(fewer.source).not.toBe(larger.source);
   expect(fewer.cover).toBe(scene.cover);
   expect(fewer.source.includes(COVER)).toBe(false);
+  expect(MOVING.test(fewer.source)).toBe(false);
+  // a picture with no cover is handed as it is, however long
+  for (const end = at + 8000; at <= end; at += 100) {
+    expect(game.stageScene(at)).toEqual(fewer);
+  }
 });
 
 test('a full pool with residents, by night, starts under a cover that fits with its creatures in it', async () => {
@@ -734,7 +803,8 @@ test('a full pool with residents, by night, starts under a cover that fits with 
     };
     st.tideT = 300;
     game.tick(NOW);
-    const {source} = game.stageScene(NOW);
+    const scene = game.stageScene(NOW);
+    const {source} = scene;
     // the app takes no longer a source; the stage's own picture is no
     // plainer for its cover, and leaves it little room
     expect(source.length).toBeLessThanOrEqual(131072);
@@ -747,28 +817,28 @@ test('a full pool with residents, by night, starts under a cover that fits with 
     expect(cover.includes('fill="#08103e')).toBe(true);
     const stamps = cover.match(/<use href="#(?!pool-)/g)?.length ?? 0;
     expect(stamps).toBeGreaterThan(50);
-    // and it holds, as any picture the stage starts on
-    for (let at = NOW + 100; at <= NOW + 8000; at += 100) {
-      if ((at - NOW) % 1000 === 0) {
-        game.tick(at);
-      }
-      expect(game.stageScene(at).source).toBe(source);
-    }
+    // and it holds, its cover taken off after its time, as any picture
+    // the stage starts on
+    expectCoverTakenOff(game, scene, NOW, NOW + 8000, true);
   }
 });
 
 test('a creature that joins while the cover shows waits for it to go', async () => {
   const game = await gameAt(NOW);
   const first = game.stageScene(NOW).source;
+  expect(first.includes(COVER)).toBe(true);
   // it joins at once: no picture follows the first for five seconds, two
   // more than its cover lasts, since a picture with no cover under a shader
-  // that has not yet drawn would show the den
+  // that has not yet drawn would show the den. The first loses its cover
+  // meanwhile, taken off after three seconds, and is the same picture
+  // under it
   (game as any).session.state.counts.algae = 14;
   for (let at = NOW + 100; at < NOW + 5000; at += 100) {
-    expect(game.stageScene(at).source).toBe(first);
+    const source = at - NOW < UNCOVER_MS ? first : uncovered(first);
+    expect(game.stageScene(at).source).toBe(source);
   }
   const scene = game.stageScene(NOW + 5000);
-  expect(scene.source).not.toBe(first);
+  expect(scene.source).not.toBe(uncovered(first));
   expect(scene.source.includes(COVER)).toBe(false);
   expect(stageOf(scene.source).creatures.length).toBe(14);
   expect(game.stageScene(NOW + 5100).source).toBe(scene.source);
