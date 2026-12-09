@@ -7,7 +7,7 @@
  *
  *   node tools/shader_cpu/render.js --shader src/adapter/claude/stage_shader.ts
  *       --svg _emu/pictures/owner_stage.svg --size 756x472 --times 0,1.5,7
- *       --values warm=0 --beside _emu/pictures/owner_plain_{t}.svg
+ *       --values bloom=0 --beside _emu/pictures/owner_plain_{t}.svg
  *       --out _emu/owner
  *
  * writes frame_0.png, frame_1.5.png and frame_7.png into --out. With
@@ -18,7 +18,10 @@
  * pixels, from the top), and --zoom 4, to write it that many times larger,
  * pixel for pixel; --keep-page, to leave the page it ran in --out as
  * page.html, to open in a browser. With --beside it also says how far
- * each frame is from the picture beside it.
+ * each frame is from the picture beside it. A picture of the stage's that
+ * covers itself (pool_picture.js) is drawn as it first shows, its cover on,
+ * which the shader shows as it is; --uncovered draws it with the cover
+ * gone, as it is a few seconds on, when the shader draws the pool.
  *
  * The moments are drawn in the order given, as one run of the shader: the
  * first is its first frame, and a buffer keeps what the one before wrote.
@@ -27,6 +30,8 @@
 import {mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {basename, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+
+import {uncovered} from '../../src/adapter/claude/pool_picture.js';
 
 import {listOf, optionsOf} from './args.js';
 import {documentOf} from './chromium.js';
@@ -130,7 +135,8 @@ ${inScript(script)}
  *     beside: (string|undefined), scale: (number|undefined),
  *     values: (!Object<string, number>|undefined),
  *     still: (number|undefined), keepPage: (boolean|undefined),
- *     crop: (?Array<number>|undefined), zoom: (number|undefined)}} options
+ *     crop: (?Array<number>|undefined), zoom: (number|undefined),
+ *     isUncovered: (boolean|undefined)}} options
  *     The shader file and the Svg file; the window, in points; the
  *     moments, as they are to be named; the folder to write to; and the
  *     command line's other options.
@@ -140,7 +146,8 @@ ${inScript(script)}
 export async function render(options) {
   const {shader, svg, size, times, out} = options;
   const {beside, scale = 1, values = {}, still = 0, keepPage = false} = options;
-  const {crop = null, zoom = 1} = options;
+  const {crop = null, zoom = 1, isUncovered = false} = options;
+  const picture = readFileSync(svg, 'utf8');
   mkdirSync(out, {recursive: true});
   const pagePath = join(
     out,
@@ -156,7 +163,7 @@ export async function render(options) {
   const page = pageOf({
     shader: readFileSync(shader, 'utf8'),
     shaderName: basename(shader),
-    svg: readFileSync(svg, 'utf8'),
+    svg: isUncovered ? uncovered(picture) : picture,
     besides: besidePaths.map(path => readFileSync(path, 'utf8')),
     job: {
       size,
@@ -226,6 +233,7 @@ async function main() {
     'keep-page': '',
     crop: '',
     zoom: '1',
+    uncovered: '',
   });
   if (given.shader === '' || given.svg === '') {
     throw new Error('--shader <file.ts> and --svg <file.svg> are needed');
@@ -248,6 +256,7 @@ async function main() {
     keepPage: given['keep-page'] !== '',
     crop: given.crop === '' ? null : listOf(given.crop).map(Number),
     zoom: Number(given.zoom),
+    isUncovered: given.uncovered !== '',
   });
   for (const frame of frames) {
     const passes = frame.passes.map(p => `${p.pass} ${p.ms}`).join(', ');

@@ -32,6 +32,7 @@ import {
   visitorSpot,
   wantsBubble,
   wantsOf,
+  waveYOf,
 } from '../../presenter/pool_painter.js';
 import {putResident, residentIcon88} from '../../presenter/resident_art.js';
 import {
@@ -48,6 +49,8 @@ import {extentOf} from './extent.js';
 import {
   ATLAS_HEIGHT,
   BAND,
+  COVERED,
+  COVERED_MARGIN,
   DEN_TOP,
   DOT as STAGE_DOT,
   FRONT as STAGE_FRONT,
@@ -61,10 +64,58 @@ import {
   coverOf,
   layDen,
   stageDots,
+  tideLevelAt,
 } from './stage.js';
 
-/** The group the pool's foreground is painted in, in the stage's picture. */
+/**
+ * The groups of the stage's picture that its cover copies: the pool's
+ * foreground, its still water, and the whole pool as it lies under the den.
+ */
 const FRONT_ID = 'pool-front';
+const UNDER_ID = 'pool-under';
+const POOL_ID = 'pool-all';
+
+/** The group a picture's cover is, last in it and over all of it. */
+const COVER_ID = 'pool-cover';
+
+/**
+ * What hides a cover after so many seconds, twice over: a rule of the
+ * picture's style, and a timed change of the group's own. Each takes it
+ * away at once and for good, and the shader under it sees the picture as it
+ * then is.
+ * @param {number} seconds
+ * @return {{style: string, group: string}} The picture's style element, and
+ *     the cover's opening tag with what follows it.
+ */
+function coverHider(seconds) {
+  const after = Math.round(seconds * 1000) / 1000 + 's';
+  return {
+    style:
+      '<style>@keyframes gone{to{visibility:hidden}} ' +
+      `.c{animation:gone 0s linear ${after} forwards}</style>`,
+    group:
+      `<g id="${COVER_ID}" class="c">` +
+      `<set attributeName="visibility" to="hidden" begin="${after}"` +
+      ' fill="freeze"/>',
+  };
+}
+
+/**
+ * @param {string} source A picture of the stage's.
+ * @return {string} The same with its cover gone, as it shows once the
+ *     cover has hidden itself: letter for letter the picture painted
+ *     without one.
+ */
+export function uncovered(source) {
+  const from = source.lastIndexOf(`<g id="${COVER_ID}"`);
+  if (from < 0) {
+    return source;
+  }
+  return (
+    source.slice(0, from).replace(/<style>@keyframes gone[^<]*<\/style>/, '') +
+    '</svg>'
+  );
+}
 
 /** The effects of the moment, none of which a still picture shows. */
 const NOTHING_PASSING = {
@@ -246,10 +297,23 @@ function makeStillMark(context, trail = TRAIL) {
 function write(frame, width, height, context, style) {
   // the body first: writing it is what settles which shapes are shared
   const body = context.body();
+  return compose(frame, width, height, style, context.defs(), body);
+}
+
+/**
+ * @param {string} frame The root's own attributes.
+ * @param {number} width The picture's width, in its own units.
+ * @param {number} height
+ * @param {string} style A style element, or nothing.
+ * @param {string} defs What the body refers to.
+ * @param {string} body All that is painted.
+ * @return {string} An SVG document.
+ */
+function compose(frame, width, height, style, defs, body) {
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"` +
     ` ${frame} ${ROOT_ATTRIBUTES}>` +
-    `${style}<defs>${context.defs()}</defs>${body}</svg>`
+    `${style}<defs>${defs}</defs>${body}</svg>`
   );
 }
 
@@ -368,13 +432,176 @@ function paintStageDots(context, dots) {
 }
 
 /**
+ * What of the painter's `SCENERY` a cover shows, from all of it down to the
+ * pool's light alone: a cover takes what room the stage's own picture
+ * leaves, and shows the most of these that fits. What goes first is what
+ * is least missed for the letters it takes.
+ * @const {!Array<!Array<string>>}
+ */
+const COVER_PARTS = [
+  'motes',
+  'school',
+  'rays',
+  'bloom',
+  'sky',
+  'surface',
+  'weeds',
+].reduce(
+  (levels, gone) => [
+    ...levels,
+    levels[levels.length - 1].filter(p => p !== gone),
+  ],
+  [SCENERY],
+);
+
+/**
+ * Paints a cover for the stage's picture: over the whole of it, the pool as
+ * a plain picture shows it a moment on. Sand lies over the den again (the
+ * pool as it is under the den, copied); the water stands up to the wave as
+ * the tide has it (the still water, copied, between the wave and where the
+ * stage's picture cuts it off); every creature the stage lifted out is
+ * stamped where the painter puts it then, from the drawing the den's atlas
+ * is stamped from; the painter paints what of its scenery there is room
+ * for, the pool's light always; and where the first dot is, the colour that
+ * says a cover lies there.
+ * @param {!Session} session
+ * @param {!Object} options As `poolPicture` takes them, `covered` given.
+ * @param {{density: number, growth: number}} detail As the picture under it
+ *     was painted.
+ * @param {{context: !SvgContext, scene: !Object, den: !Den}} stage The
+ *     picture under it, already written.
+ * @param {?Array<string>} parts The parts of the painter's `SCENERY` to
+ *     show; null for the barest cover, which leaves the creatures out too.
+ * @return {string} The cover: a group, with the definitions it needs.
+ */
+function paintCover(session, options, detail, stage, parts) {
+  const {width, height, covered, isCalm = false} = options;
+  const state = session.state;
+  const isReef = sim.habOf(state) === 'reef';
+  const time = options.time + covered.lead;
+  const clock = (options.clock ?? state.tideT) + covered.lead;
+  // the water as high as the stage's shader has it then
+  const tideLevel = tideLevelAt(clock, isReef);
+  const context = stage.context.sequel();
+  const still = [];
+  const stamp = (draw, keyOf, low) =>
+    parts === null ? () => {} : makeStamp(draw, keyOf, low, false, null, still);
+  const stampResident = stamp(
+    putResident,
+    (form, isAwake) => 'r-' + form + (isAwake ? '' : '-z'),
+    0,
+  );
+  const unit = unitOf(width, height);
+  /** Runs the wave's line, left to right, through every other point of
+   * those the painter cuts the water along. */
+  const alongWave = () => {
+    for (let x = 0; x <= width + 24; x += 24) {
+      context.lineTo(x, waveYOf(height, tideLevel, x, time));
+    }
+  };
+  // where the stage's picture cuts its still water off
+  const foot = isReef ? BAND.foot.reef : BAND.foot.tide;
+  const shown = SCENERY.filter(part => (parts ?? ['light']).includes(part));
+  /** Copies a group of the stage's picture, within the path so far. */
+  const copyWithin = id => {
+    context.clip();
+    context.copy(id);
+    context.restore();
+  };
+  const view = {
+    ...NOTHING_PASSING,
+    W: width,
+    H: height,
+    scene: stage.scene,
+    // the pool's clock is what the painter lights the pool by
+    st: {...state, tideT: clock},
+    session: isCalm ? NOBODY_PASSING : session,
+    tideLevel,
+    things: [],
+    seen: {...state.counts},
+    born: {},
+    hearts: [],
+    sparks: [],
+    ripples: [],
+    floats: [],
+    moved: {},
+    density: detail.density,
+    put: stamp(put, (id, isContent) => id + (isContent ? '' : '-sad'), 0.3),
+    // an egg is in the picture under the cover, and shows from there
+    putResident: (c, form, ...rest) => {
+      if (R.stageOf(form) !== 0) {
+        stampResident(c, form, ...rest);
+      }
+    },
+    molts: [],
+    wants: options.wants,
+    putWants: stamp(
+      (c, eats, x, y, scale) => wantsBubble(c, eats, x, y, scale, unit),
+      eats => 'w-' + eats,
+      1,
+    ),
+    putGlow: stamp(readyGlow, id => 'g-' + id, 1),
+    without: SCENERY.filter(part => !shown.includes(part)),
+    stills: name => {
+      if (name === 'sky' && shown.includes('sky')) {
+        // the sky's things reach no lower than the stage's picture shows
+        // sky: its water lies over them there, and here lies under them
+        context.save();
+        context.beginPath();
+        context.rect(0, 0, width, foot);
+        context.clip();
+      } else if (name === 'under') {
+        if (shown.includes('sky')) {
+          context.restore();
+        }
+        // the water between the wave and where the picture cuts it off,
+        // over the sky's things
+        context.save();
+        context.beginPath();
+        context.moveTo(0, foot);
+        alongWave();
+        context.lineTo(width, foot);
+        context.closePath();
+        copyWithin(UNDER_ID);
+        // the pool as it lies under the den
+        const {left, right} = stage.den;
+        context.save();
+        context.beginPath();
+        context.rect(left, DEN_TOP, right - left, height - DEN_TOP);
+        copyWithin(POOL_ID);
+      } else if (name === 'fore') {
+        // the rock walls again, over all that passes behind them
+        context.copy(FRONT_ID);
+      }
+    },
+  };
+  paintPool(context, view, time, sim.rates(state));
+  // over everything, the pool's light too, so that it keeps its colour
+  const at = dotAt(0);
+  const side = STAGE_DOT + 2 * COVERED_MARGIN;
+  context.fillStyle = hex(COVERED);
+  context.fillRect(at.x - side / 2, at.y - side / 2, side, side);
+  const body = context.body();
+  const defs = context.defs();
+  return (
+    coverHider(covered.seconds).group +
+    (defs === '' ? '' : `<defs>${defs}</defs>`) +
+    body +
+    '</g>'
+  );
+}
+
+/**
  * Paints the pool once, at one level of detail.
  * @param {!Session} session
  * @param {!Object} options As `poolPicture` takes them.
  * @param {{density: number, growth: number}} detail How much of the crowd to
  *     draw (1 for all the web page would), and how overgrown the scene is.
- * @return {?string} An SVG document; null for a stage whose creatures the
- *     den cannot carry.
+ * @return {?{source: string, coveredBy: ?function(?Array<string>): string}}
+ *     An SVG document and, for a stage's picture that is to have a cover,
+ *     what makes the same document with one that shows such parts of the
+ *     painter's `SCENERY` (`paintCover`); null for a stage whose creatures
+ *     the den cannot carry.
  */
 function paintPicture(session, options, detail) {
   const {
@@ -412,6 +639,14 @@ function paintPicture(session, options, detail) {
     // the painter rebuilds a scene that is not the pool's own; this one is
     scene.level = state.level;
     scene.hab = state.hab;
+    if (lift) {
+      // the stage's still water in a group of its own, for a cover to copy
+      const under = context.layer();
+      under.open(` id="${UNDER_ID}"`);
+      under.drawImage(scene.under);
+      under.close();
+      scene.under = under;
+    }
     const view = {
       ...NOTHING_PASSING,
       W: width,
@@ -476,22 +711,30 @@ function paintPicture(session, options, detail) {
       view.front = isStart =>
         isStart ? context.open(` id="${FRONT_ID}"`) : context.close();
     }
+    if (lift) {
+      // the whole pool in a group too: a cover copies what lies under the den
+      context.open(` id="${POOL_ID}"`);
+    }
     paintPool(context, view, time, sim.rates(state));
-    return {context, lift};
+    if (lift) {
+      context.close();
+    }
+    return {context, lift, scene};
   };
   // the stage's is the pool at low tide (the reef's water stands at one
   // height); any other, as its tide stands, or as it is told to
   const lowLevel = isReef ? REEF_LEVEL : 0;
-  const {context, lift} = paintAt(
+  const {context, lift, scene} = paintAt(
     isStage ? lowLevel : (options.tideLevel ?? tideLevelOf(state)),
   );
+  let den = null;
   if (lift) {
     // the same pool at high tide says how much higher each creature stands
     // then; on the reef, none does
     const rises = isReef
       ? lift.puts.map(() => 0)
       : risesOf(lift.puts, paintAt(1).lift.puts);
-    const den = layDen([...lift.kinds.values()], lift.puts.length);
+    den = layDen([...lift.kinds.values()], lift.puts.length);
     if (rises === null || den === null) {
       // creatures the tide does not pair, or too many of them, or of their
       // kinds, for the den
@@ -516,7 +759,27 @@ function paintPicture(session, options, detail) {
   }
   // it fills whatever frame it is put in, and keeps the pool's floor in it
   const frame = 'preserveAspectRatio="xMidYMax slice"';
-  return write(frame, width, height, context, isStill ? '' : MOTION_STYLE);
+  // the body first: writing it is what settles which shapes are shared
+  const body = context.body();
+  const defs = context.defs();
+  const style = isStill ? '' : MOTION_STYLE;
+  const stage = {context, scene, den};
+  return {
+    source: compose(frame, width, height, style, defs, body),
+    // the stage's own picture, letter for letter, and the cover after it
+    coveredBy:
+      den === null || !options.covered
+        ? null
+        : parts =>
+            compose(
+              frame,
+              width,
+              height,
+              coverHider(options.covered.seconds).style,
+              defs,
+              body + paintCover(session, options, detail, stage, parts),
+            ),
+  };
 }
 
 /** From the whole picture down to a sketch of it. */
@@ -536,6 +799,7 @@ const DETAILS = [
  *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
  *     isStaging: (boolean|undefined),
  *     staged: ({cover: number}|undefined), clock: (number|undefined),
+ *     covered: ({seconds: number, lead: number, limit: number}|undefined),
  *     wants: (?string|undefined), tideLevel: (number|undefined),
  *     without: (!Array<string>|undefined)}} options
  *     The picture's size in its own units, the moment it shows and moves on
@@ -549,7 +813,13 @@ const DETAILS = [
  *     carried in a den for the GPU to draw (stage.js); then `staged`, if
  *     given, is told the cover its shader is to declare for them
  *     (`coverOf`), and `clock` is the pool's clock its dots say (the
- *     pool's own, if not given). `wants` is the kind whose want is shown
+ *     pool's own, if not given); and `covered`, if given, lays a cover over
+ *     it that hides itself after `seconds`: the pool as a plain picture
+ *     shows it `lead` seconds after the picture's own moment, as much of it
+ *     as keeps the whole within `limit` characters (`paintCover`), for a
+ *     picture that shows before its shader draws. The stage's own picture
+ *     under it is what it is without one (`uncovered`), no plainer for the
+ *     cover. `wants` is the kind whose want is shown
  *     (null for none; the hungriest, if not given). For a picture to set
  *     beside the stage's: `tideLevel` is how high the water stands (as the
  *     tide is, if not given), and `without` lists parts of the painter's
@@ -564,13 +834,27 @@ export function poolPicture(session, options) {
     const painted = paintPicture(session, options, detail);
     if (painted !== null) {
       picture = painted;
-      if (painted.length <= options.limit) {
+      if (painted.source.length <= options.limit) {
         break;
       }
     }
   }
-  // a stage none of whose pictures the den can carry is drawn as it stands
-  return picture ?? poolPicture(session, {...options, isStaging: false});
+  if (picture === null) {
+    // a stage none of whose pictures the den can carry is drawn as it stands
+    return poolPicture(session, {...options, isStaging: false});
+  }
+  if (picture.coveredBy === null) {
+    return picture.source;
+  }
+  // the fullest cover that fits; the barest, where none does
+  let covered = '';
+  for (const parts of [...COVER_PARTS, null]) {
+    covered = picture.coveredBy(parts);
+    if (covered.length <= options.covered.limit) {
+      break;
+    }
+  }
+  return covered;
 }
 
 /**

@@ -17,6 +17,11 @@
  *   quarter round, to pack the closer), on black, and beside it the same
  *   on white, which together tell how see-through each of its points is.
  *
+ * A picture that starts the stage carries a cover besides, drawn over all
+ * of it: the pool as a plain picture shows it, which hides itself after a
+ * few seconds (pool_picture.js). Until a shader first draws, the app shows
+ * the picture alone, and the den would show.
+ *
  * The picture is painted without the pool's light. The shader
  * (stage_shader.ts) reads the dots back, runs the two clocks on from them,
  * and from those lights the pool, draws the water up to where the tide
@@ -167,6 +172,19 @@ export const MOST_KINDS = 64;
 /** The first dot's colour, which tells the shader it reads the dots right;
  * the last dot is it again, which tells it the grid is whole. */
 export const KNOWN = [37, 200, 113];
+
+/**
+ * The colour a picture that starts the stage shows where its first dot is,
+ * for as long as its cover lies over it (pool_picture.js): the shader then
+ * shows the picture as it is, and takes it for no misreading. A dull stone
+ * on the sand, far from `KNOWN` and from the colours the shader's own dot
+ * says a misreading in.
+ */
+export const COVERED = [118, 106, 92];
+
+/** How much wider all round than a dot the cover's own mark is: it has no
+ * dot beside it to be told from, and is read the surer for it. */
+export const COVERED_MARGIN = 1;
 
 /** How many dots the header takes, each kind, and each creature. */
 export const HEADER_DOTS = 9;

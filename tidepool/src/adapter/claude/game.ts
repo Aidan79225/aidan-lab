@@ -236,13 +236,31 @@ function pictureTime(ms: number): number {
 const STAGE_AWAY_MS = 3000;
 
 /**
- * How long the stage starts on a plain still picture of the pool, its
- * creatures in it, before its own picture. Until a shader first draws, the
- * app shows the picture under it as it is, which for the stage's own is the
- * pool with nobody in it and the den at its foot; once one draws, a new
- * picture under it leaves the last frame up until the next.
+ * How long the picture the stage starts on covers itself, in seconds. Until
+ * a shader first draws, the app shows the picture under it as it is, which
+ * for the stage's own is the pool with nobody in it and the den at its
+ * foot: so a picture that starts a shader (the first, one come back to, one
+ * for another shader file) carries a cover over all of it, the pool as a
+ * plain picture shows it, which hides itself after this long
+ * (pool_picture.js). It is the same picture before and after, so the shader
+ * goes on from the cover without starting over. Once a shader draws, a new
+ * picture under it leaves the last frame up until the next, and needs none.
+ * No picture follows a start sooner than `STAGE_FEWEST_MS`, which is longer.
  */
-const STAGE_WARM_MS = 5000;
+const STAGE_COVER_S = 3;
+
+/**
+ * What the stage's picture is painted under where it starts a shader: the
+ * cover's seconds; how far on from the picture's own moment the cover shows
+ * the pool, which is where the shader, begun as far behind the picture as
+ * the picture is painted ahead, has it as the cover goes; and the most
+ * characters the app takes an Svg's source in, cover and all.
+ */
+const STAGE_COVERED = {
+  seconds: STAGE_COVER_S,
+  lead: STAGE_COVER_S - STAGE_AHEAD_MS / 1000,
+  limit: 131072,
+};
 
 /** A mark of something just done, where it is in the pane's picture. */
 type Effect = {
@@ -379,14 +397,9 @@ export class Game {
   private stageDriftAt = -Infinity;
   /** When the stage was last asked for its picture. */
   private stageAskedAt = -Infinity;
-  /** The plain picture the stage starts on, since when, the cover the
-   * shader it starts declares, and whether its warm-up is over. */
-  private stageWarm: {
-    source: string;
-    since: number;
-    cover: number;
-    isOver: boolean;
-  } | null = null;
+  /** What the shader that plays the stage declares its creatures cover
+   * (one of `COVERS`, which says which file it is), once one plays. */
+  private stagePlays: number | null = null;
   // the pane's pool: the picture in each of its two places, and which of
   // them holds the pool as it looks now
   private shown: [Shown | null, Shown | null] = [null, null];
@@ -1151,8 +1164,8 @@ export class Game {
    * The pool as it lies behind the conversation at `now`: one still picture
    * for each moment a backdrop is drawn, so that drawn ten times a second it
    * moves. Its painter is handed the time wrapped (`pictureTime`), as the
-   * stage's warm-up is, which is this picture: once in that span its scenery
-   * skips, where the pane's, handed the whole time, does not.
+   * stage's is, whose cover shows this picture: once in that span its
+   * scenery skips, where the pane's, handed the whole time, does not.
    */
   backdropPicture(now: number): string {
     const at = Math.floor(now / BACKDROP_FRAME_MS) * BACKDROP_FRAME_MS;
@@ -1182,7 +1195,10 @@ export class Game {
    * frame (stage.js), and without its light, its tide or its drifting
    * scenery, which the GPU draws from the clock. The same picture as long as
    * its creatures look the same: it is painted anew for them, for a clock
-   * that has come apart from the GPU's, and once in a long while.
+   * that has come apart from the GPU's, and once in a long while. A picture
+   * that starts a shader (the first, one come back to after a while unasked,
+   * one whose creatures cover more than the shader playing declares) lies
+   * under a cover that hides itself (`STAGE_COVER_S`); any other has none.
    */
   stagePicture(now: number): string {
     const sinceAsked = now - this.stageAskedAt;
@@ -1252,13 +1268,25 @@ export class Game {
       this.stageDriftAt = now;
     }
     const staged = {cover: COVERS[0] ?? 2};
-    const source: string = poolPicture(this.session, {
-      ...STAGE_PICTURE,
-      time: pictureTime(now + STAGE_AHEAD_MS),
-      clock: clock + STAGE_AHEAD_MS / 1000,
-      wants: wants === '' ? null : wants,
-      staged,
-    });
+    const paint = (isCovered: boolean): string =>
+      poolPicture(this.session, {
+        ...STAGE_PICTURE,
+        time: pictureTime(now + STAGE_AHEAD_MS),
+        clock: clock + STAGE_AHEAD_MS / 1000,
+        wants: wants === '' ? null : wants,
+        staged,
+        covered: isCovered ? STAGE_COVERED : undefined,
+      });
+    const isStart = kept === null || isBack || this.stagePlays === null;
+    let source = paint(isStart);
+    if (isStart || staged.cover > (this.stagePlays ?? 0)) {
+      if (!isStart) {
+        // its creatures have come to cover more than the shader playing
+        // declares: another file plays it, which starts as the first did
+        source = paint(true);
+      }
+      this.stagePlays = staged.cover;
+    }
     this.stage = {
       cast,
       wants,
@@ -1273,86 +1301,29 @@ export class Game {
   }
 
   /**
-   * What the stage shows at `now`: for a few seconds after it starts (and
-   * again when it is come back to), a plain still picture of the pool with
-   * its creatures in it, which the shader shows as it is while it warms up;
-   * then its own picture (`stagePicture`). And the cover the shader is to
-   * declare for its creatures, which says which file plays it: one shader
-   * plays from the warm-up on, so it is the one its first picture needs, and
-   * a picture that needs more starts another, warming up again. And whether
-   * the pool is in bloom, which no picture of the stage's shows: its shader
-   * is told.
+   * What the stage shows at `now`: its one picture (`stagePicture`), which
+   * where it starts, and again when it is come back to, lies for a few
+   * seconds under its own cover, the pool with its creatures in it, and
+   * goes on as the same picture after. And the cover the shader is to
+   * declare for its creatures, which says which file plays it: the one its
+   * first picture needs, which plays on until a picture needs more; that
+   * one starts another, under a cover as the first. And whether the pool is
+   * in bloom, which no picture of the stage's shows: its shader is told.
    */
   stageScene(now: number): {
     source: string;
-    isWarming: boolean;
     cover: number;
     isBlooming: boolean;
   } {
     const isBlooming = this.session.state.bloom >= 1;
-    const isBack = now - this.stageAskedAt > STAGE_AWAY_MS;
-    let warm = this.stageWarm;
-    // a clock set back moves the warm-up back with it: what of it has
-    // passed stays passed
-    if (warm !== null && now < this.stageAskedAt) {
-      warm.since -= this.stageAskedAt - now;
-    }
-    if (isBack || warm === null) {
+    if (now - this.stageAskedAt > STAGE_AWAY_MS) {
+      // the app has started its GPU over: the stage starts from the pool
+      // as it is now
       this.leaveStage();
-      // the stage's picture as it would be now says what its shader needs
-      this.stagePicture(now);
-      warm = this.warmUp(now, this.stage?.cover);
-    }
-    if (now - warm.since < STAGE_WARM_MS) {
-      this.stageAskedAt = now;
-      return {
-        source: warm.source,
-        isWarming: true,
-        cover: warm.cover,
-        isBlooming,
-      };
-    }
-    if (!warm.isOver) {
-      // the picture painted as it began may be out of date: the shader
-      // starts on one painted now
-      warm.isOver = true;
-      this.stage = null;
-      this.stageWaiting = null;
     }
     const source = this.stagePicture(now);
-    const needed = this.stage?.cover ?? warm.cover;
-    if (needed > warm.cover) {
-      // its creatures have come to cover more than this shader declares
-      warm = this.warmUp(now, needed);
-      return {
-        source: warm.source,
-        isWarming: true,
-        cover: warm.cover,
-        isBlooming,
-      };
-    }
-    return {source, isWarming: false, cover: warm.cover, isBlooming};
-  }
-
-  /**
-   * Starts the stage's warm-up at `now`, on a plain still picture of the
-   * pool, under a shader that declares `cover`.
-   */
-  private warmUp(
-    now: number,
-    cover = COVERS[COVERS.length - 1] ?? 2,
-  ): {source: string; since: number; cover: number; isOver: boolean} {
-    const warm = {
-      isOver: false,
-      source: poolPicture(this.session, {
-        ...BACKDROP_PICTURE,
-        time: pictureTime(now),
-      }),
-      since: now,
-      cover,
-    };
-    this.stageWarm = warm;
-    return warm;
+    const cover = this.stagePlays ?? COVERS[COVERS.length - 1] ?? 2;
+    return {source, cover, isBlooming};
   }
 
   /**
@@ -1362,7 +1333,7 @@ export class Game {
   leaveStage(): void {
     this.stage = null;
     this.stageWaiting = null;
-    this.stageWarm = null;
+    this.stagePlays = null;
   }
 
   /** A creature's small portrait, as the web page's shop shows it. */

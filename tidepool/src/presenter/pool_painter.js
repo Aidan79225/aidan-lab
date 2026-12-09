@@ -550,7 +550,7 @@ function paintResidents(c, view, tm, at) {
       // about goes with it, across and up and down, and never turns
       const said = {x: motion.x, y: motion.y};
       view.putGlow(c, 'ready', x, middle, scale, 1, tm, 0, 1, false, 1, said);
-    } else if (isReady || isEgg) {
+    } else if ((isReady || isEgg) && !view.stills) {
       const strength = isReady
         ? READY_GLOW + READY_PULSE * Math.sin(tm * 2.2)
         : 0.25 * warmth;
@@ -565,14 +565,14 @@ function paintResidents(c, view, tm, at) {
     }
     const mood = isAsleep ? 0 : 1;
     put(c, resident.form, x, y, scale, dir, tm, a, mood, !isSwimmer, 1, motion);
-    if (isEgg && warmth >= 0.5) {
+    if (isEgg && warmth >= 0.5 && !view.stills) {
       c.save();
       c.translate(x, y);
       c.scale(scale, scale);
       RA.drawEggCracks(c, tm, a, warmth);
       c.restore();
     }
-    if (isAsleep) {
+    if (isAsleep && !view.stills) {
       // a few z's drift up over a sleeper
       c.fillStyle = 'rgba(255,255,255,0.85)';
       for (let i = 0; i < 3; i++) {
@@ -594,6 +594,10 @@ function paintResidents(c, view, tm, at) {
 // water layer is cut off at, straight across, in place of the moving wave. `wants`, given, is the kind whose
 // want is shown (null for none) in place of the hungriest; `putWants`, given, stands in for `wantsBubble` as
 // `put` does for art.js's own, and is told how the bubble goes: across with its host, and its own nod.
+// `stills`, given, makes a picture to lay over another that already holds all that stays still: the painter
+// then draws only its `SCENERY` and, through `put`, the creatures. In place of each still layer it calls
+// `stills` with its name, 'sky', 'under' (before the water is cut at the wave) or 'fore', and it leaves out
+// its own marks on a creature: a snail's trail, an egg's glow and cracks, a walker's glow, a sleeper's z's.
 function paintPool(c, view, tm, r) {
   const {
     W,
@@ -656,7 +660,10 @@ function paintPool(c, view, tm, r) {
     }
     seen[sp.id] = n;
   }
-  c.drawImage(scene.sky, 0, 0, W, H);
+  const stills = view.stills;
+  const still = (name, layer) =>
+    stills ? stills(name) : c.drawImage(layer, 0, 0, W, H);
+  still('sky', scene.sky);
   if (shows('sky')) {
     // the sun crosses the sky by day and sinks, large and orange, at dusk;
     // unseen, it goes back as the night lifts, and rises as the day ends
@@ -796,6 +803,9 @@ function paintPool(c, view, tm, r) {
     }
   }
 
+  if (stills) {
+    stills('under');
+  }
   c.save();
   c.beginPath();
   c.moveTo(0, H);
@@ -810,7 +820,9 @@ function paintPool(c, view, tm, r) {
   c.lineTo(W, H);
   c.closePath();
   c.clip();
-  c.drawImage(scene.under, 0, 0, W, H);
+  if (!stills) {
+    c.drawImage(scene.under, 0, 0, W, H);
+  }
 
   if (shows('rays')) {
     // light: shafts from the surface, a moving net of caustics on the sand
@@ -1131,7 +1143,7 @@ function paintPool(c, view, tm, r) {
   c.lineCap = 'round';
   c.lineWidth = 3 * u;
   for (const f of floor) {
-    if (f[0] === 'snail') {
+    if (f[0] === 'snail' && !stills) {
       // a snail leaves a damp trail behind it
       const back = f[4] > 0 ? -1 : 1;
       const g = c.createLinearGradient(f[1], 0, f[1] + back * 46 * u, 0);
@@ -1681,7 +1693,7 @@ function paintPool(c, view, tm, r) {
   if (view.front) {
     view.front(true);
   }
-  c.drawImage(scene.fore, 0, 0, W, H);
+  still('fore', scene.fore);
   if (shows('weeds')) {
     // nearest of all: dark weed in the bottom corners, out of focus
     c.fillStyle = 'rgba(6,42,58,0.86)';

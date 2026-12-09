@@ -1,12 +1,15 @@
 // Written by tools/stage_shaders.js from stage_shader.ts, declaring a cover
 // of 1: change that file and run the tool again.
 /**
- * @fileoverview The stage's shader, over a still picture of the pool. For its
- * first few seconds (game.ts, while `warm` is 1) that is a plain picture with
- * its creatures in it and no den, which it shows as it is; then the stage's
- * own, which leaves out of it every creature and all that moves by the
- * clock (stage.js lays its den out; the numbers here are the same, and a
- * test holds them to it). The den, at the picture's foot, carries the pool's
+ * @fileoverview The stage's shader, over a still picture of the pool: the
+ * stage's own, which leaves out of it every creature and all that moves by
+ * the clock (stage.js lays its den out; the numbers here are the same, and
+ * a test holds them to it). A picture that starts the stage lies for its
+ * first few seconds under a cover of its own, the pool as a plain picture
+ * shows it (pool_picture.js), which this shows as it is: where the first
+ * dot is, the cover says so in its colour (`COVERED_R`). The cover hides
+ * itself, and the same picture then shows its den. The den, at the
+ * picture's foot, carries the pool's
  * foreground drawn small on black and on white, dots that say where each
  * creature stood and how it moves and what the pool's clock and the
  * painter's were, and each kind of creature's one drawing in an atlas on
@@ -49,7 +52,7 @@
  * Where it draws no creature on the stage's own picture, a dot by the
  * window's left edge, halfway up, says why in its colour (see
  * `FIRST_WRONG`). Where the shader does not play, the picture shows as it
- * is: while it warms up the pool with its creatures in it, after that the
+ * is: under its cover the pool with its creatures in it, after that the
  * pool with nobody in it and the den at its foot.
  */
 
@@ -90,15 +93,10 @@ import {
 } from 'claude-code/shader';
 import type {Buffer, Spot} from 'claude-code/shader';
 
-/** 1 while the stage starts on a plain picture of the pool (game.ts). That
- * picture carries no den, so its dots do not read and it shows as it is;
- * `warm` only keeps the dot that says so away. The app eases it, so all else
- * goes by the dots of the picture under it, which change with it at once:
- * the dot shows only where `warm` is wholly 0. `bloom` is 1 while the pool
- * is in bloom, which no picture of the stage's shows: the app eases it too,
- * and the bloom's gold and its lights are drawn here as strong as it says,
- * so they fade in and out. */
-const {warm, bloom} = values({warm: [0, 1], bloom: [0, 1]});
+/** 1 while the pool is in bloom, which no picture of the stage's shows:
+ * the app eases it, and the bloom's gold and its lights are drawn here as
+ * strong as it says, so they fade in and out. */
+const {bloom} = values({bloom: [0, 1]});
 
 /** The picture's own size, in its units. */
 const WIDTH = 800;
@@ -123,6 +121,15 @@ const FRONT_SCALE = 0.075;
 const KNOWN_R = 37;
 const KNOWN_G = 200;
 const KNOWN_B = 113;
+
+/** The colour that lies where the first dot is while the picture's cover
+ * is over it, as bytes, and how near it the colour read must be, the three
+ * lanes' distances summed: the cover's mark is wider than a dot and has no
+ * other beside it, and a picture taken for covered only shows as it is. */
+const COVERED_R = 118;
+const COVERED_G = 106;
+const COVERED_B = 92;
+const COVERED_NEAR = 12;
 
 /** How many dots the header takes, each kind, and each creature. */
 const HEADER_DOTS = 9;
@@ -1024,11 +1031,13 @@ const SIGNAL_SIZE = 9;
 /** Why the dots are not read, as the dot's colour says: red, its first dot
  * is not the known colour; orange, it says more creatures or kinds than
  * there can be; purple, the last dot is not the known colour; blue, the
- * window is too narrow to show the whole den. */
+ * window is too narrow to show the whole den. And no dot at all: the
+ * picture's cover lies over it, and nothing is amiss. */
 const FIRST_WRONG = 1;
 const COUNTS_WRONG = 2;
 const LAST_WRONG = 3;
 const CROPPED = 4;
+const COVERED = 5;
 
 /** The pool's light (pool_painter.js, after the foreground): its edges
  * darken toward a colour, from a ring about a point a little below the
@@ -1259,6 +1268,20 @@ const isKnown = (index: number): number => {
     : 0;
 };
 
+/**
+ * @return 1 if the first dot's place shows the colour of a picture's cover,
+ *     else 0.
+ */
+const isCovered = (): number => {
+  const c = dotColor(0);
+  return abs(c.r * 255 - COVERED_R) +
+    abs(c.g * 255 - COVERED_G) +
+    abs(c.b * 255 - COVERED_B) <
+    COVERED_NEAR
+    ? 1
+    : 0;
+};
+
 /** @return The top 12 bits of a whole number. */
 const highOf = (whole: number): number => floor(whole / (HALF_WHOLE + 1));
 
@@ -1435,11 +1458,12 @@ const told: Buffer = buffer(
           wholeAt(3) / FINE >= pictureOf(vec2(0, 0)).x &&
           wholeAt(4) / FINE <= pictureOf(vec2(1, 0)).x;
         // why the dots are not read, if they are not: the first is not
-        // the known colour, the counts are past the most, the last is not
-        // the known colour, or the window crops the den
+        // the known colour (the picture's cover lies over it, or it is
+        // misread), the counts are past the most, the last is not the
+        // known colour, or the window crops the den
         let wrong = 0;
         if (isKnown(0) < 0.5) {
-          wrong = FIRST_WRONG;
+          wrong = isCovered() > 0.5 ? COVERED : FIRST_WRONG;
         } else if (
           creatures > MOST_CREATURES + 0.5 ||
           kinds > MOST_KINDS + 0.5
@@ -2149,8 +2173,8 @@ const pool = picture(p => {
   const middle = vec2(SIGNAL_IN, size.y * 0.5);
   const head = told.at(vec2(MOST_CREATURES, 0));
   if (
-    warm < 0.01 &&
     head.y < 0.5 &&
+    head.z < COVERED - 0.5 &&
     length(vec2(point - middle)) < SIGNAL_SIZE
   ) {
     if (head.z > CROPPED - 0.5) {
@@ -2165,8 +2189,8 @@ const pool = picture(p => {
     return vec4(0.85, 0.1, 0.1, 1);
   }
   if (head.y < 0.5) {
-    // no den to read: a plain picture, lit as it is and whole, shows as it
-    // is
+    // no den to read: a picture under its cover, lit as it is and whole,
+    // shows as it is, and so does one misread
     return scene.sample(p.uv);
   }
   const edges = told.at(vec2(MOST_CREATURES, 1));

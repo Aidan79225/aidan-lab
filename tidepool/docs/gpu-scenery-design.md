@@ -421,3 +421,141 @@ After the last review:
 - The classic backdrop and the phone's keep the wrapped time (so that the
   warm-up picture and the classic backdrop are one picture): their scenery
   skips once in 68 minutes, which the pane's does not.
+
+## 9. The picture that covers itself (0.5.1)
+
+This overrides what sections 2, 7 and 8 say of a warm-up. There is none:
+no plain picture first, no second picture, no `warm` value.
+
+What was wrong: each time a session's backdrop showed again (the first
+time, back after three seconds away, a larger shader file), the stage
+handed a plain still picture for five seconds and then its own, which
+started the shader over once more. The pool stood frozen five seconds,
+hitched, and only then moved. The plain picture was there because until a
+shader first draws the app shows the Svg under it alone, and the stage's
+own picture alone is an empty, unlit pool with the den at its foot.
+
+What was measured in the app, with a probe mod: an Svg under a Shader
+animates itself. A group with a CSS animation
+(`@keyframes gone{to{visibility:hidden}}`,
+`animation:gone 0s linear 4s forwards`) and one with a SMIL
+`<set attributeName="visibility" to="hidden" begin="4s" fill="freeze"/>`
+both vanished after four seconds, and the shader saw the change: it
+samples the picture as it then is. Headless Chromium does the same with
+the stage's picture, inline and as an image (the first dot's place reads
+118, 106, 92 until three seconds, then 37, 200, 113).
+
+So a picture that starts a shader is one picture from the start:
+
+- It is the stage's own picture, letter for letter (`uncovered` gives it
+  back; a test holds it), with two things added: a `<style>` with the rule
+  above, and last in it one group, `pool-cover`, which carries that rule's
+  class and the SMIL `<set>` as a second means. The group is drawn over the
+  whole 800 by 500 and hides itself after `STAGE_COVER_S`, three seconds.
+- While the cover is there the picture looks as the plain picture does.
+  Where the shader reads the first dot (`KNOWN`), the cover shows `COVERED`
+  (118, 106, 92: a dull stone five units square on the sand, drawn over the
+  pool's light so that it keeps its colour). Reading it, `told` says the
+  picture is not read and why (`COVERED`, 5): the pool's pass returns the
+  scene as it is, every pass of shapes hides, and no dot of misreading is
+  drawn. A first dot that is neither colour is a misreading as before.
+- When the cover goes, the next frame reads the den and draws. Nothing is
+  loaded, and the shader's `time` runs on.
+- A picture painted later for a changed pool, a clock adrift or the hour
+  gone by has no cover: a shader is drawing, and its last frame stays up
+  until it draws the new picture. No picture follows a start sooner than
+  `STAGE_FEWEST_MS`, five seconds, so none comes while the cover shows. A
+  picture whose creatures cover more than the playing file declares starts
+  another file, and is painted under a cover as a first one is.
+
+What the cover is made of, and what it costs. It is painted after the
+stage's own picture is written, in a context of its own (`sequel`: ids go
+on, definitions are its own, in a `<defs>` inside the group), so that the
+picture under it does not change by a letter.
+
+- The sand over the den: the whole pool, which the stage's picture now
+  keeps in one group (`pool-all`), copied within the den's box. It is
+  exactly what lies under the den, an egg or a trail included.
+- The water between the picture's straight cut and the wave: the still
+  water layer (`pool-under`), copied within that band, at the level the
+  shader has the tide at then (`tideLevelAt`, eased).
+- Every creature: the painter itself is run once more (`view.stills`: it
+  draws none of the still layers and none of its own marks on a creature,
+  and hands every creature to `put`), and each is a `<use>` of its kind's
+  drawing, the very definition the den's atlas is stamped from, placed as
+  the plain picture places it. No black or white ground comes along, since
+  the atlas is not what is copied. A want's bubble and a swimmer's ready
+  glow are stamped as the stage stamps them. An egg, a sleeper's z's and a
+  snail's trail show from the picture under the cover.
+- The rock walls again (`pool-front`), over what passes behind them.
+- The painter's own scenery, in the same run: the hour's light always
+  (edges, dusk, night with its stars, moon and glow), and as room allows
+  the weed, the surface, the sky, a bloom, the shafts and lines of light,
+  the far school, the specks and bubbles, dropped in that order from the
+  last (`COVER_PARTS`). The sky's things are cut off at the foot of the
+  band, and the band's water lies over them below the wave.
+- If not even the light, the sand, the water and the creatures fit, the
+  creatures are left out (`null`, the barest cover): with the stage's own
+  picture at its 120,000 the cover has 11,072 characters left.
+
+The stage's detail is never lowered for the cover: the stage's picture is
+chosen first, by its own limit, and the cover takes what is left of
+131,072. Measured (stage / cover / all, characters; day at low tide, then
+the worst hour):
+
+| Pool               | Day                        | Worst                                      |
+| ------------------ | -------------------------- | ------------------------------------------ |
+| owner's (12 kinds) | 73,364 / 15,775 / 89,139   | night in bloom: 73,364 / 27,065 / 100,429  |
+| fullest tide pool  | 104,342 / 24,160 / 128,502 | rain: 104,342 / 26,718 / 131,060           |
+| fullest reef       | 103,378 / 21,576 / 124,954 | night in bloom: 103,378 / 26,242 / 129,620 |
+
+By day and in rain everything fits, and at every hour in the owner's
+pool. At dusk and by night the fullest tide pool leaves out the specks and
+bubbles, the far school and the shafts and lines of light (the night's own
+lights take about 8,000 characters), and in a bloom the bloom too; the
+fullest reef leaves out the specks and bubbles by night, and the school
+and the shafts as well in a bloom.
+
+The moment the cover shows. The picture's dots say the pool's clock and
+the painter's a second on from `now` (`STAGE_AHEAD_MS`), as before: the
+shader's `time` starts at its first draw, some while after the picture is
+handed over. The cover shows the pool `lead` = `STAGE_COVER_S` less that
+second = two seconds on from the dots' moment: where the shader, started a
+second after the picture, has the pool at the instant the cover goes. A
+shader that starts sooner or later than that makes the creatures skip by
+that much of their motion as the cover goes, a second or so. `played`
+counts from the paint as it did, so the drift rule is unchanged.
+
+What does not change: the cover tiers and the file choice, the away rule,
+drift, the damping of wants and meals, the sixty minutes. The classic
+backdrop, the pane and the web page are what they were: the painter's new
+option is off unless given, and the stage's own picture differs from
+0.5.0's only by the two groups that name what the cover copies (the
+emulator's frames over it are the same to the byte).
+
+Where the app plays no shader, the cover goes all the same and leaves the
+den showing, as the stage's picture always did there; `/tidepool backdrop
+classic` is for that, and its text now says "a few seconds after it
+appears".
+
+Not known, to be looked at in the app:
+
+1. Whether the app holds a heavy scene's animation still before the
+   cover's three seconds are up (the app's guide for mods: a scene too heavy "is held still
+   after a few seconds"). The probe's picture was small. The cover's
+   animation changes nothing between frames, so it should cost nothing;
+   if the cover were ever held, the pool would stay still under it until
+   the next picture.
+2. How long a shader takes to draw first on a session switch. If it is
+   over three seconds the den shows until it does; `STAGE_COVER_S` is the
+   one number to raise (and `STAGE_FEWEST_MS` with it, which must stay
+   longer).
+3. Coming back to a machine that slept, the first picture may be painted
+   before time passes for the pool again; the pool's clock then turns out
+   apart, and one more picture, with no cover, follows five seconds on.
+
+The emulator: `tools/shader_cpu/pictures.js --cover 1` paints the stage's
+picture under its cover and the plain picture of the cover's moment
+(`<pool>_plain_cover.svg`); `render.js` draws a picture at its first
+instant, the cover on, and with `--uncovered` as it is once the cover has
+gone.

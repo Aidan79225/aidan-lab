@@ -222,10 +222,22 @@ takes in a bubble left to fade.
   picture, so that the meals of a while make one; an egg's cracks wait for
   the next picture, or for the egg to hatch. Until a shader first draws, the app shows
   the picture under it alone, which for the stage's own would be the pool
-  with nobody in it and the den at its foot; so the stage starts (and starts
-  again when it is switched to, or come back to) on a plain still picture of
-  the pool, its creatures in it, which the shader shows as it is for five
-  seconds while it warms up. The shader lights each creature as the
+  with nobody in it and the den at its foot; so the picture the stage starts
+  on (and starts again on when it is switched to, or come back to) covers
+  itself: drawn last in it, over all of it, is the pool as a plain still
+  picture shows it, its creatures in it and lit for the hour, in a group
+  that hides itself after three seconds. The shader shows a covered picture
+  as it is (the cover says so in a colour where the first dot is), and the
+  moment the cover goes it reads the dots and draws: it is one picture from
+  the start, so nothing is loaded twice and the shader never starts over.
+  The cover reuses what the picture already holds (each kind's drawing, the
+  still water, the rock walls, the sand under the den) and takes what room
+  the stage's own picture leaves of the 131,072 characters an Svg may run
+  to: always the sand, the water up to the wave, every creature and the
+  hour's light; then as much of the sky, the weed, the surface, the shafts
+  of light, the far school, the specks and the bubbles as fits. A picture
+  painted later, for a changed pool, has no cover: the shader's last frame
+  stays up until it draws the new one. The shader lights each creature as the
   pool's light falls where it is. Each kind's drawing is kept in
   the den in proportion to the largest it is drawn, as large as the den has
   room for (packed close, some turned a quarter round: in a full pool about
@@ -242,14 +254,16 @@ takes in a bubble left to fade.
   (`stage_shader.ts` is the source; `npm run shaders` writes the other two
   from it), and the stage plays the least its creatures' boxes fit in: a
   pool begun is drawn about twice as sharp as a full one. When a growing
-  pool comes to need more, the stage warms up again under the larger.
+  pool comes to need more, the larger starts on a picture under a cover, as
+  the first did.
 - Where it draws no creature, a dot by the left edge of the window, halfway
   up, says why: red or purple, it read the dots wrong; orange, they say more
   creatures than there can be; blue, the window is narrower than 1.2 to 1,
   which crops the den. Where no shader plays at all (under Reduce Motion, on a
   GPU the app finds too slow, or once the app has stopped the shader for
   flashing or running slowly, until Claude restarts), the picture shows as
-  it is: the pool with nobody in it, lit as at midday with the tide out
+  it is: for its first three seconds the pool under its cover, and then,
+  the cover gone all the same, the pool with nobody in it, lit as at midday with the tide out
   whatever the hour, without its sun, its wave or its weed, and the den at
   its foot. No hook can
   tell which the person got, so `/tidepool backdrop classic` goes back to the

@@ -335,20 +335,19 @@ export const register: Register = on => {
       // moves by the clock, every creature carried in a den at its foot,
       // which the GPU draws where each is at every frame, with the light
       // of the day and the tide. The picture stays as long as its
-      // creatures look the same; it starts, for a few seconds, on a plain
-      // picture of the pool, which the shader shows as it is: until a
-      // shader first draws, the app shows the picture under it alone. Where
-      // the app plays no shader (Reduce Motion, a GPU too slow), it shows
-      // the pool with nobody in it, as at midday with the tide out whatever
-      // the hour, which no hook can tell:
+      // creatures look the same. Where it starts it covers itself for a
+      // few seconds with the pool as a plain picture shows it, which the
+      // shader shows as it is: until a shader first draws, the app shows
+      // the picture under it alone. Where the app plays no shader (Reduce
+      // Motion, a GPU too slow), the cover goes all the same and leaves the
+      // pool with nobody in it and the den at its foot, as at midday with
+      // the tide out whatever the hour, which no hook can tell:
       // `/tidepool backdrop classic` is for that. The bloom is no part of
       // the picture: the shader is told of it.
       // The shader file is the one that declares the least the creatures
       // cover (tools/stage_shaders.js): the app draws the sharper for it.
-      const {source, isWarming, cover, isBlooming} = game.stageScene(
-        Date.now(),
-      );
-      const values = {warm: isWarming ? 1 : 0, bloom: isBlooming ? 1 : 0};
+      const {source, cover, isBlooming} = game.stageScene(Date.now());
+      const values = {bloom: isBlooming ? 1 : 0};
       const svg = <Svg source={source} alt={alt} />;
       if (cover <= 0.5) {
         return (

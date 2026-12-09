@@ -21,7 +21,12 @@
  * bloom. --limit is how many characters a plain picture may take, the
  * backdrop's own 100000 unless given: the fullest reef's does not fit in
  * that and is painted thinner, so to see every creature the stage draws
- * beside the painter's, give it more. The pools: new (empty), owner (a
+ * beside the painter's, give it more. --cover 1 paints the stage's picture
+ * as game.ts starts the stage on it, under a cover that hides itself, and
+ * writes <pool>_plain_cover.svg besides: the plain picture of the moment
+ * the cover shows, to set beside it (render.js draws a picture at its
+ * first instant, the cover on; its --uncovered draws it with the cover
+ * gone). The pools: new (empty), owner (a
  * pool some way on), nest (the same with residents: one that swims and one
  * that walks, each ready to molt, one asleep and an egg, and a kind gone
  * hungry), tide and reef (the fullest of each). --pools new,reef writes
@@ -44,6 +49,11 @@ import {OUT} from './render.js';
 /** The backdrop's picture and the stage's, as game.ts asks for them. */
 const PLAIN = {...PICTURE, isCalm: true, isStill: true, limit: 100000};
 const STAGE = {...PLAIN, isStaging: true, limit: 120000};
+
+/** The cover game.ts starts the stage under: how long it lasts, how far on
+ * from the picture's own moment it shows the pool, and the most characters
+ * the picture may take with it. */
+const COVERED = {seconds: 3, lead: 2, limit: 131072};
 
 /** How many of each kind the pool some way on holds, from the first kind
  * its shore has to the last. */
@@ -166,6 +176,7 @@ function main() {
     ahead: '0',
     without: '',
     bloom: '0',
+    cover: '0',
     limit: String(PLAIN.limit),
     pools: Object.keys(POOLS).join(','),
   });
@@ -173,6 +184,8 @@ function main() {
   const time = Number(given.time);
   const tideT = Number(given.tideT);
   const isBlooming = given.bloom === '1' || given.bloom === 'true';
+  const isCovered = given.cover === '1' || given.cover === 'true';
+  const stage = isCovered ? {...STAGE, covered: COVERED} : STAGE;
   const plain = {
     ...PLAIN,
     limit: Number(given.limit),
@@ -184,8 +197,15 @@ function main() {
       throw new Error(`--pools ${pool}: not one of ${Object.keys(POOLS)}`);
     }
     const files = [
-      [`${pool}_stage.svg`, pictureOf(pool, STAGE, time, tideT, isBlooming)],
+      [`${pool}_stage.svg`, pictureOf(pool, stage, time, tideT, isBlooming)],
     ];
+    if (isCovered) {
+      const lead = COVERED.lead;
+      files.push([
+        `${pool}_plain_cover.svg`,
+        pictureOf(pool, plain, time + lead, tideT + lead, isBlooming),
+      ]);
+    }
     for (const ahead of listOf(given.ahead)) {
       const later = Number(ahead);
       files.push([

@@ -526,26 +526,27 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   const ui = await backdropOn($, 'desktop');
   const svg = async () =>
     String((await ui.find({type: 'Svg'}))?.props.source ?? '');
-  // the stage starts on a plain picture, which its shader shows as it is
-  // while it warms up: the app shows the picture under it alone till then.
-  // The shader is told whether the pool is in bloom from the first
-  const warming = await ui.find({type: 'Shader'});
+  // the stage starts on its own picture, den and all, under a cover that
+  // hides itself: the app shows the picture under a shader alone until the
+  // shader first draws. The shader is told whether the pool is in bloom
+  // from the first, and nothing else
+  const started = await ui.find({type: 'Shader'});
   // a pool this small plays the file that declares least
-  expect(warming?.props.module).toBe(
+  expect(started?.props.module).toBe(
     'src/adapter/claude/stage_shader_cover_0_5.ts',
   );
-  expect(warming?.props.values).toEqual({warm: 1, bloom: 0});
-  const plainFirst = await svg();
-  expect(plainFirst.startsWith('<svg')).toBe(true);
-  expect(plainFirst.includes('#25c871')).toBe(false);
-  expect(plainFirst.includes('<style>')).toBe(false);
-  // it holds still while the shader warms up: a new one starts it over.
-  // What follows it, the stage's own picture, is game.ts's (stage.test.ts)
+  expect(started?.props.values).toEqual({bloom: 0});
+  const first = await svg();
+  expect(first.startsWith('<svg')).toBe(true);
+  expect(first.includes('fill="#25c871"')).toBe(true);
+  expect(first.includes('<g id="pool-cover" class="c">')).toBe(true);
+  expect(first.length).toBeLessThanOrEqual(131072);
+  // it is the one picture from then on: a new one would start the shader
+  // over (how long it holds is game.ts's: stage.test.ts)
   await new Promise(resolve => setTimeout(resolve, 120));
   await clock.advance(100);
-  expect(await svg()).toBe(plainFirst);
+  expect(await svg()).toBe(first);
   expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({
-    warm: 1,
     bloom: 0,
   });
   // classic: ten still pictures a second, with no shader
@@ -569,50 +570,30 @@ test('on the desktop the backdrop is the stage, and /tidepool backdrop switches 
   // with no word, the other one: the stage again
   const smooth = await $.command.run({command: 'tidepool', args: 'backdrop'});
   expect(String(smooth.text)).toContain('Desktop backdrop: smooth');
-  // it starts afresh, on a plain picture again
+  // it starts afresh, under a cover again
   const again = await ui.find({type: 'Shader'});
   expect(String(again?.props.module)).toContain('stage_shader');
-  expect(again?.props.values).toEqual({warm: 1, bloom: 0});
-  expect((await svg()).startsWith('<svg')).toBe(true);
+  expect(again?.props.values).toEqual({bloom: 0});
+  expect((await svg()).includes('<g id="pool-cover" class="c">')).toBe(true);
   expect(kept).toEqual(['classic', 'smooth']);
 });
 
-const WARM_UP = {timeoutMs: 20000};
-test(
-  'the stage tells its shader of a bloom, and when its warm-up is over',
-  WARM_UP,
-  async ($, on) => {
-    // a pool in bloom, every mouth fed
-    const st = sim.newState(Date.now());
-    Object.assign(st.counts, {algae: 10, barnacle: 2});
-    st.bloom = 1;
-    st.last = Date.now();
-    const clock = await startWith($, on, {
-      save: {st, lang: 'en', by: 'closed', passing: null},
-    });
-    const ui = await backdropOn($, 'desktop');
-    const values = async () => (await ui.find({type: 'Shader'}))?.props.values;
-    const svg = async () =>
-      String((await ui.find({type: 'Svg'}))?.props.source ?? '');
-    // no picture of the stage's shows the bloom: its shader is told
-    expect(await values()).toEqual({warm: 1, bloom: 1});
-    const plain = await svg();
-    expect(plain.includes('#25c871')).toBe(false);
-    // the warm-up lasts five seconds of the wall's clock, which no test can
-    // move: they are waited out, the stage drawn on the way (unasked for
-    // three seconds it would take itself to have been away)
-    const until = Date.now() + 5300;
-    while (Date.now() < until) {
-      await new Promise(resolve => setTimeout(resolve, 250));
-      await clock.advance(100);
-    }
-    // the shader is told to draw, over the stage's own picture
-    expect(await values()).toEqual({warm: 0, bloom: 1});
-    const own = await svg();
-    expect(own).not.toBe(plain);
-    expect(own.includes('fill="#25c871"')).toBe(true);
-  },
-);
+test('the stage tells its shader of a bloom', async ($, on) => {
+  // a pool in bloom, every mouth fed
+  const st = sim.newState(Date.now());
+  Object.assign(st.counts, {algae: 10, barnacle: 2});
+  st.bloom = 1;
+  st.last = Date.now();
+  await startWith($, on, {
+    save: {st, lang: 'en', by: 'closed', passing: null},
+  });
+  const ui = await backdropOn($, 'desktop');
+  // the stage's own picture shows no bloom (the cover it starts under
+  // does): its shader is told
+  expect((await ui.find({type: 'Shader'}))?.props.values).toEqual({bloom: 1});
+  const source = String((await ui.find({type: 'Svg'}))?.props.source ?? '');
+  expect(source.includes('fill="#25c871"')).toBe(true);
+});
 
 test('a backdrop chosen before is the one a new session shows', async ($, on) => {
   await startWith($, on, {backdrop: 'classic'});

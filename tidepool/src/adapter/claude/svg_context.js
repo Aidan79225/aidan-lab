@@ -376,6 +376,18 @@ class SvgDocument {
   }
 
   /**
+   * @return {!SvgDocument} A blank one for a picture that goes inside this
+   *     one, once this one is written: its ids go on from this one's, it
+   *     knows the drawings this one keeps, and its definitions are its own.
+   */
+  sequel() {
+    const next = new SvgDocument();
+    next.ids = this.ids;
+    next.kept = new Set(this.kept);
+    return next;
+  }
+
+  /**
    * @param {string} prefix
    * @return {string} An id nothing else in the picture has.
    */
@@ -420,6 +432,16 @@ export class SvgContext {
   /** @return {!SvgContext} A blank layer whose marks join this picture. */
   layer() {
     return new SvgContext(this.doc);
+  }
+
+  /**
+   * @return {!SvgContext} A blank context for a picture to lay inside this
+   *     one, which must have been written first (`body`): it may stamp what
+   *     this one keeps and copy its groups, and what it defines is its own
+   *     (`defs`), so that this picture stays letter for letter as it was.
+   */
+  sequel() {
+    return new SvgContext(this.doc.sequel());
   }
 
   /** @return {string} What has been painted, without the enclosing svg. */

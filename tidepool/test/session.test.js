@@ -12,6 +12,7 @@ import {
   poolPicture,
   residentIcon,
   spotsIn,
+  uncovered,
   wantsIn,
 } from '../src/adapter/claude/pool_picture.js';
 import {SvgContext} from '../src/adapter/claude/svg_context.js';
@@ -1026,6 +1027,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
     KNOWN_R: STAGE.KNOWN[0],
     KNOWN_G: STAGE.KNOWN[1],
     KNOWN_B: STAGE.KNOWN[2],
+    COVERED_R: STAGE.COVERED[0],
+    COVERED_G: STAGE.COVERED[1],
+    COVERED_B: STAGE.COVERED[2],
     HEADER_DOTS: STAGE.HEADER_DOTS,
     KIND_DOTS: STAGE.KIND_DOTS,
     CREATURE_DOTS: STAGE.CREATURE_DOTS,
@@ -2029,7 +2033,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       '// far off: a little boat on the horizon, gulls overhead by day',
       "c.lineCap = 'round';",
       'c.drawImage(scene.under, 0, 0, W, H);',
-      'c.drawImage(scene.fore, 0, 0, W, H);',
+      "still('fore', scene.fore);",
       "if (shows('weeds')) {",
       "if (shows('light')) {",
       'if (night > 0.01) {',
@@ -2912,6 +2916,266 @@ const fresh = () => new Session(sim.newState(0), seeded());
       );
       assert.ok(bubble !== undefined, 'the bubble nods');
       assert.strictEqual(bubble.flags, 0);
+    }
+  }
+
+  // a picture that starts the stage covers itself: over the stage's own
+  // picture, which is letter for letter what it is without one, lies the
+  // pool as a plain picture shows it a moment on, in a group that hides
+  // itself. The shader tells it by the colour where the first dot is
+  {
+    const covering = {seconds: 3, lead: 2, limit: 131072};
+    const H = STAGE.PICTURE.height;
+    const fullest = hab => {
+      const state = sim.newState(0);
+      state.hab = hab;
+      state.level = 30;
+      for (const species of sim.speciesOf(state)) {
+        state.counts[species.id] = SHOWN[species.id];
+      }
+      return state;
+    };
+    // a pool some way on, with a resident about and ready, one asleep and
+    // an egg
+    const some = () => {
+      const state = sim.newState(0);
+      state.level = 12;
+      sim.speciesOf(state).forEach((species, i) => {
+        state.counts[species.id] = [14, 9, 7, 6, 5, 4, 4, 3, 2, 2][i] ?? 1;
+      });
+      const grown = R.FORMS.filter(form => form.stage > 0 && form.stage < 4);
+      const swimmer = grown.find(form => form.swim);
+      const ready = {uid: 1, form: swimmer.id, growth: 0, diet: 'algae'};
+      ready.growth = R.need(ready);
+      state.res = {
+        list: [
+          ready,
+          {uid: 2, form: swimmer.id, growth: 0, diet: 'none'},
+          {uid: 3, form: R.FORMS.find(f => f.stage === 0).id, growth: 0},
+        ],
+      };
+      return state;
+    };
+    const hider =
+      '<g id="pool-cover" class="c"><set attributeName="visibility"' +
+      ' to="hidden" begin="3s" fill="freeze"/>';
+    const style =
+      '<style>@keyframes gone{to{visibility:hidden}} ' +
+      '.c{animation:gone 0s linear 3s forwards}</style>';
+    const at = STAGE.dotAt(0);
+    const side = STAGE.DOT + 2 * STAGE.COVERED_MARGIN;
+    const mark =
+      `<path d="M${at.x - side / 2} ${at.y - side / 2}h${side}v${side}h-${side}z"` +
+      ` fill="${STAGE.hex(STAGE.COVERED)}"/>`;
+    // the cover's colour is far from the known one and from the four the
+    // shader's own dot says a misreading in
+    for (const other of [
+      STAGE.KNOWN,
+      [0.2, 0.45, 0.95].map(lane => lane * 255),
+      [0.85, 0.2, 0.85].map(lane => lane * 255),
+      [0.95, 0.6, 0.1].map(lane => lane * 255),
+      [0.85, 0.1, 0.1].map(lane => lane * 255),
+    ]) {
+      const apart = other.reduce(
+        (sum, lane, i) => sum + Math.abs(lane - STAGE.COVERED[i]),
+        0,
+      );
+      assert.ok(apart > 150, "the cover's colour is like no other");
+    }
+    for (const lanes of [
+      'vec4(0.2, 0.45, 0.95, 1)',
+      'vec4(0.85, 0.2, 0.85, 1)',
+      'vec4(0.95, 0.6, 0.1, 1)',
+      'vec4(0.85, 0.1, 0.1, 1)',
+    ]) {
+      assert.ok(shader.includes(`return ${lanes};`), lanes);
+    }
+    // the shader: a covered picture is no misreading, shows as it is with
+    // every pass of shapes hidden, and has no dot; `warm` is gone
+    for (const part of [
+      'const {bloom} = values({bloom: [0, 1]});',
+      'const c = dotColor(0);',
+      'abs(c.b * 255 - COVERED_B) <',
+      'wrong = isCovered() > 0.5 ? COVERED : FIRST_WRONG;',
+      'return vec4(creatures, wrong > 0.5 ? 0 : 1, wrong, wholeAt(5) / FINE);',
+      'head.z < COVERED - 0.5 &&',
+    ]) {
+      assert.ok(shader.includes(part), 'the shader: ' + part);
+    }
+    assert.ok(constant('COVERED') > constant('CROPPED'));
+    assert.ok(!/\bwarm\b/.test(code), 'no warm value');
+    const poolPass = /const pool = picture\(p => \{[\s\S]*?\n\}\);/.exec(
+      shader,
+    )[0];
+    assert.ok(
+      /if \(head\.y < 0\.5\) \{\s*(?:\/\/.*\s*)*return scene\.sample\(p\.uv\);/.test(
+        poolPass,
+      ),
+      'a picture not read shows as it is',
+    );
+    const hidden = shader.match(
+      /const head = told\.at\(vec2\(MOST_CREATURES, 0\)\);\s*(?:const [^;]*;\s*)*if \(head\.y < 0\.5[^)]*\) \{\s*return \{hide: true\};/g,
+    );
+    assert.strictEqual(
+      hidden.length,
+      shader.match(/= shapes\(/g).length,
+      'every pass of shapes hides while the dots do not read',
+    );
+    const usesOf = text =>
+      text.match(/<use href="#(?!pool-)[^"]*"[^>]*\/>/g) ?? [];
+    const tally = uses => {
+      const counts = new Map();
+      for (const use of uses) {
+        counts.set(use, (counts.get(use) ?? 0) + 1);
+      }
+      return counts;
+    };
+    const pools = [
+      ['some', some],
+      ['tide', () => fullest('tide')],
+      ['reef', () => fullest('reef')],
+    ];
+    const hours = [
+      [30, 0],
+      [62, 0],
+      [80, 0],
+      [110, 0],
+      [215, 0],
+      [300, 0],
+      [300, 1],
+    ];
+    for (const [name, make] of pools) {
+      for (const [tideT, bloom] of hours) {
+        const where = `${name} at ${tideT}`;
+        const state = make();
+        state.tideT = tideT;
+        state.bloom = bloom;
+        const session = new Session(state, () => 0.5);
+        const isReef = sim.habOf(state) === 'reef';
+        const options = {...staging, time: 1234.5};
+        const own = poolPicture(session, options);
+        const covered = poolPicture(session, {...options, covered: covering});
+        assert.ok(own.length <= staging.limit, where + ': its own fits');
+        assert.ok(covered.length <= covering.limit, where + ': it fits');
+        assert.ok(!/NaN|undefined|Infinity/.test(covered), where);
+        // the stage's own part, letter for letter
+        assert.ok(uncovered(covered) === own, where + ': the same under');
+        assert.ok(uncovered(own) === own);
+        assert.ok(!own.includes('<style>') && !own.includes('pool-cover'));
+        const tail = '</svg>'.length;
+        assert.ok(
+          covered
+            .slice(0, own.length - tail + style.length)
+            .replace(style, '') === own.slice(0, -tail),
+          where + ': the cover comes last',
+        );
+        assert.ok(covered.includes('>' + style + '<defs>'), where + ': style');
+        const cover = covered.slice(own.length - tail + style.length, -tail);
+        assert.ok(cover.startsWith(hider), where + ': it hides itself');
+        // where the shader reads the first dot, the cover's colour, over
+        // all else
+        assert.ok(cover.endsWith(mark + '</g>'), where + ': its mark');
+        assert.ok(side > STAGE.DOT && side < 2 * STAGE.DOT + 1);
+        // sand over the den: the pool as it lies under it, copied within
+        // the den's box; the water up to the wave; the walls over all
+        const stage = STAGE.readStage(dotsOf(own));
+        const {left, right} = stage.den;
+        const box = `M${left} ${STAGE.DEN_TOP}h${right - left}v${H - STAGE.DEN_TOP}h-${right - left}z`;
+        const boxed = new RegExp(
+          `<clipPath id="(c[0-9a-z]+)"><path d="${box}"/></clipPath>`,
+        ).exec(cover);
+        assert.ok(boxed !== null, where + ": the den's box");
+        assert.ok(
+          cover.includes(
+            `<g clip-path="url(#${boxed[1]})"><use href="#pool-all"/></g>`,
+          ),
+          where + ': sand over the den',
+        );
+        for (const id of ['pool-all', 'pool-under', 'pool-front']) {
+          assert.strictEqual(own.split(`<g id="${id}">`).length, 2, id);
+          assert.strictEqual(cover.split(`<use href="#${id}"/>`).length, 2, id);
+        }
+        const foot = STAGE.BAND.foot[isReef ? 'reef' : 'tide'];
+        const level = STAGE.tideLevelAt(tideT + covering.lead, isReef);
+        const wave = surfaceYOf(H, level);
+        const band = new RegExp(
+          `<clipPath id="(c[0-9a-z]+)"><path d="M0 ${foot}[vV](-?[0-9.]+)[^"]*z"/></clipPath>`,
+        ).exec(cover);
+        assert.ok(band !== null, where + ': the band of water');
+        const first = Number(band[2]);
+        const top = /V/.test(band[0]) ? first : foot + first;
+        assert.ok(Math.abs(top - wave) <= 6, where + ': up to the wave');
+        assert.ok(
+          cover.includes(
+            `<g clip-path="url(#${band[1]})"><use href="#pool-under"/></g>`,
+          ),
+          where + ': the water up to the wave',
+        );
+        // the pool's light of that hour, always
+        assert.ok(cover.includes('stop-color="#041e2e52"'), where + ': edges');
+        const {night} = lightOf(tideT + covering.lead);
+        assert.strictEqual(
+          cover.includes(`fill="#08103e`),
+          night > 0.01,
+          where + ': the night',
+        );
+        // every creature the stage lifted, stamped where the plain
+        // picture of that moment draws it, from the drawing the den's
+        // atlas is stamped from; an egg is in the picture under it
+        const later = make();
+        later.tideT = tideT + covering.lead;
+        later.bloom = bloom;
+        const plain = poolPicture(new Session(later, () => 0.5), {
+          ...STAGE.PICTURE,
+          isCalm: true,
+          isStill: true,
+          time: options.time + covering.lead,
+          tideLevel: level,
+          limit: 4000000,
+        });
+        const stamped = usesOf(cover);
+        assert.strictEqual(
+          stamped.length,
+          stage.creatures.length,
+          where + ': every creature',
+        );
+        const drawn = tally(usesOf(plain));
+        // (the plain picture draws a want's bubble and a glow itself)
+        const own2 = use => /href="#[wg]-/.test(use);
+        for (const [use, count] of tally(stamped)) {
+          if (!own2(use)) {
+            assert.ok((drawn.get(use) ?? 0) >= count, where + ': ' + use);
+          }
+          const key = /href="#([^"]*)"/.exec(use)[1];
+          assert.ok(own.includes(`<g id="${key}">`), where + ': kept ' + key);
+        }
+        assert.ok(stamped.filter(own2).length <= 2, where);
+        assert.ok(!cover.includes('<text'), where + ': no z');
+        // the cover takes the room that is left, and no more: with less,
+        // it shows less of the scenery, and with next to none, the sand,
+        // the water, the light and its mark alone
+        const less = poolPicture(session, {
+          ...options,
+          covered: {...covering, limit: own.length + 14000},
+        });
+        assert.ok(uncovered(less) === own, where + ': under less');
+        assert.ok(less.endsWith(mark + '</g></svg>'), where);
+        const least = poolPicture(session, {
+          ...options,
+          covered: {...covering, limit: own.length},
+        });
+        assert.ok(uncovered(least) === own, where + ': under least');
+        assert.ok(least.endsWith(mark + '</g></svg>'), where);
+        // (by night the light alone, with its stars and glowing specks,
+        // may leave the creatures no room in so little)
+        assert.ok(least.length <= less.length, where);
+        assert.ok(less.length <= covered.length, where);
+        assert.ok(least.length < covered.length, where);
+        assert.strictEqual(usesOf(least.slice(own.length)).length, 0);
+        assert.ok(least.includes('<use href="#pool-all"/>'), where);
+        assert.ok(least.length - own.length < 12000, where + ': bare');
+        assert.ok(less.length <= own.length + 14000, where + ': within less');
+      }
     }
   }
 }
