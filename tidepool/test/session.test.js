@@ -2923,7 +2923,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
   // own picture, which is letter for letter what it is without one, lies
   // the pool as a plain picture shows it a moment on, in a plain group
   // that nothing in the picture hides (the game takes it off). The shader
-  // tells it by the colour where the first dot is
+  // tells it by the colour where the first dot is. (The painter takes any
+  // lead, and is held to one here; the game's own is none, the picture
+  // being painted for the moment its cover comes off: stage.test.ts)
   {
     const covering = {lead: 2, limit: 131072};
     const H = STAGE.PICTURE.height;

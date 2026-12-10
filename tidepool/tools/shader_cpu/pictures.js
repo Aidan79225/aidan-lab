@@ -51,9 +51,10 @@ const PLAIN = {...PICTURE, isCalm: true, isStill: true, limit: 100000};
 const STAGE = {...PLAIN, isStaging: true, limit: 120000};
 
 /** The cover game.ts starts the stage under: how far on from the picture's
- * own moment it shows the pool, and the most characters the picture may
+ * own moment it shows the pool (no way: the picture is painted for the
+ * moment its cover comes off), and the most characters the picture may
  * take with it. */
-const COVERED = {lead: 2, limit: 131072};
+const COVERED = {lead: 0, limit: 131072};
 
 /** How many of each kind the pool some way on holds, from the first kind
  * its shore has to the last. */

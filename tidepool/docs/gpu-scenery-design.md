@@ -269,7 +269,9 @@ change of wants alone waits 10 s, not 1.5 s. castKey gains it and
 `pearls > 0`.
 
 The clock, precisely: poolClock(now) = tideT + max(0, now - lastTick) / 1000.
-The clock dot is (poolClock(now) + STAGE_AHEAD_MS / 1000) mod 360. The stage
+The clock dot is (poolClock(now) + STAGE_AHEAD_MS / 1000) mod 360 (for a
+picture with no cover; since 0.5.3 one under a cover says `STAGE_COVER_S`
+on, section 9). The stage
 keeps the unwrapped clock it was painted for and `played`, the sum of
 clamp(now - last asked, 0, STAGE_AWAY_MS) over its calls; drift is
 |poolClock(now) - clock0 - played / 1000|, zero while the game ticks, and
@@ -422,7 +424,7 @@ After the last review:
   warm-up picture and the classic backdrop are one picture): their scenery
   skips once in 68 minutes, which the pane's does not.
 
-## 9. The picture under a cover (0.5.1, changed in 0.5.2)
+## 9. The picture under a cover (0.5.1, changed in 0.5.2 and 0.5.3)
 
 This overrides what sections 2, 7 and 8 say of a warm-up. There is none:
 no plain picture first, no second picture, no `warm` value.
@@ -451,15 +453,39 @@ wrong: the Claude process kept the CPU busy (a picture that animates
 itself is drawn afresh for the shader all the time), the cover did not
 go, and the pool stood frozen under it. As of 0.5.2 the picture holds
 nothing that moves, no `<style>`, no `class`, no `<set>`, and the game
-takes the cover off: once `STAGE_COVER_S`, three seconds, have gone by
-since a covered picture was painted, the stage hands `uncovered` of it, a
-second source, letter for letter the picture under the cover. The shader
-file and its values are the same, so the shader does not start over; a
-new source under a running shader was seen to swap smoothly. A clock set
-back counts the time from where it then is, and a cover once off stays
-off. Tests hold the moment, the letters, that no covered source holds
-anything that moves, and the unchanged file and bloom, at a first start,
-one come back to and one for a larger file.
+takes the cover off: once `STAGE_COVER_S` (three seconds in 0.5.2, 2.2
+since 0.5.3) have gone by since a covered picture was painted, the stage
+hands `uncovered` of it, a second source, letter for letter the picture
+under the cover. A clock set back counts the time from where it then is,
+and a cover once off stays off. Tests hold the moment, the letters, that
+no covered source holds anything that moves, and the unchanged file and
+bloom, at a first start, one come back to and one for a larger file.
+
+What 0.5.2 had wrong, measured in the desktop app with a probe mod for
+0.5.3:
+
+- A new Svg source under a running Shader makes the shader start over:
+  its `time` goes back to 0, though the file and its values are the same.
+  The swap itself is quick. 0.5.2 said here that the shader does not start
+  over and that its `time` runs on; it does not.
+- After the backdrop is shown again (a session switched back to), the app
+  takes a fixed time before a Shader first draws, between 1.5 and 2.0
+  seconds, whatever the shader's size or the picture's weight. Until then
+  the Svg shows alone. A probe's picture changed 1 s or 1.5 s after it
+  came showed bare before the shader drew; one changed 2 s or 2.5 s after
+  did not. (The stage's own cover of 2.2 s has yet to be watched in the
+  app.)
+- A picture's own CSS or SMIL animation is not played in time under a
+  Shader: nothing may be animated in the picture, as 0.5.2 has it.
+
+So in 0.5.2 the creatures jumped back about two seconds of their motion as
+the cover went, and the pool ran two seconds behind after: the dots said
+the paint's moment and a second, the cover showed it and three, and the
+shader, started over at the swap three seconds after the paint, counted on
+from the dots' moment. 0.5.3 sets `STAGE_COVER_S` to 2.2, just past the
+app's own time, so that the still pause after a session switch is as short
+as the app allows, and paints a covered picture for the moment its cover
+comes off (see "The moment the cover shows" below).
 
 So a picture that starts a shader is the same picture from the start:
 
@@ -474,13 +500,15 @@ So a picture that starts a shader is the same picture from the start:
   scene as it is, every pass of shapes hides, and no dot of misreading is
   drawn. A first dot that is neither colour is a misreading as before.
 - When the cover is taken off, the shader reads the den and draws. It is
-  the same file with the same values, and its `time` runs on.
+  the same file with the same values, but it starts over on the new
+  source: its `time` is 0 at that moment.
 - A picture painted later for a changed pool, a clock adrift or the hour
   gone by has no cover: a shader is drawing, and its last frame stays up
   until it draws the new picture. No picture follows a start sooner than
-  `STAGE_FEWEST_MS`, five seconds, so none comes while the cover shows. A
-  picture whose creatures cover more than the playing file declares starts
-  another file, and is painted under a cover as a first one is.
+  `STAGE_FEWEST_MS`, five seconds, so none comes while the cover shows
+  (it must stay longer than `STAGE_COVER_S`). A picture whose creatures
+  cover more than the playing file declares starts another file, and is
+  painted under a cover as a first one is.
 
 What the cover is made of, and what it costs. It is painted after the
 stage's own picture is written, in a context of its own (`sequel`: ids go
@@ -543,15 +571,27 @@ lights take about 8,000 characters), and in a bloom the bloom too; the
 fullest reef leaves out the specks and bubbles by night, and the school
 and the shafts as well in a bloom.
 
-The moment the cover shows. The picture's dots say the pool's clock and
-the painter's a second on from `now` (`STAGE_AHEAD_MS`), as before: the
-shader's `time` starts at its first draw, some while after the picture is
-handed over. The cover shows the pool `lead` = `STAGE_COVER_S` less that
-second = two seconds on from the dots' moment: where the shader, started a
-second after the picture, has the pool at the instant the cover is taken off. A
-shader that starts sooner or later than that makes the creatures skip by
-that much of their motion as the cover goes, a second or so. `played`
-counts from the paint as it did, so the drift rule is unchanged.
+The moment the cover shows (0.5.3). A shader counts its `time` from 0 on
+each new source, so a picture's dots say the moment its shader starts over
+on it. For a picture under a cover that is the moment the cover is taken
+off: its dots say the pool's clock and the painter's `STAGE_COVER_S` on
+from `now`, and the cover shows that very moment (`lead` 0; the painter's
+option still takes any lead). The pool stands still under the cover as it
+will be when the cover goes, and goes on from there with no skip. A
+picture with no cover, painted later under a shader that is drawing, says
+a second on from `now` (`STAGE_AHEAD_MS`) as before. That second is an
+allowance kept from 0.5.0, not a measured time: the swap was seen to be
+quick, and how quick was not timed. If the shader starts over at once, a
+later picture shows the pool up to a second ahead until the next start
+under a cover, and the count of drift does not see it (it counts from the
+paint); the number to lower is `STAGE_AHEAD_MS`, once the swap is timed in
+the app. A clock set back while a cover shows lets the cover go later than
+the moment its dots say, by no more than its own length. `played` counts
+from the paint and
+`clock` is the pool's at the paint, as they were: a shader that shows the
+paint's clock and `STAGE_COVER_S` at the uncover and counts on from there
+shows the paint's clock and the time played, so a pool that just plays on
+is nought adrift, and the drift rule is unchanged.
 
 What does not change: the cover tiers and the file choice, the away rule,
 drift, the damping of wants and meals, the sixty minutes. The classic
@@ -571,10 +611,13 @@ Not known, to be looked at in the app:
    the cover's going, and the animation kept the CPU busy (the probe's
    picture was small). The picture no longer animates itself; the game
    takes the cover off, as said above.
-2. How long a shader takes to draw first on a session switch. If it is
-   over three seconds the den shows until it does; `STAGE_COVER_S` is the
-   one number to raise (and `STAGE_FEWEST_MS` with it, which must stay
-   longer).
+2. Answered in 0.5.3: a shader takes between 1.5 and 2 seconds to draw
+   first on a session switch, the same whatever its size or the picture's
+   weight. `STAGE_COVER_S` is 2.2, just past it; were the app to take
+   longer the den would show until it draws, and that is the one number to
+   raise (`STAGE_FEWEST_MS` must stay longer).
+3. How long after a new source is handed under a running shader the shader
+   starts over on it (quick, not timed): `STAGE_AHEAD_MS` allows a second.
 
 Coming back to a machine that slept, the stage is asked for before time
 passes for the pool again (ten times a second against once). A start

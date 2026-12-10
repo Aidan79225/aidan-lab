@@ -190,8 +190,14 @@ const STAGE_PICTURE = {...BACKDROP_PICTURE, limit: 120000, isStaging: true};
  * fewer alone, as after a meal, minutes, so that the meals of a while make
  * one picture), no sooner than a while after the last one. The tide, the
  * bloom and the light of the day make none: the GPU draws them from the
- * clock. Each picture is painted as the pool will be a moment on, when it
- * shows.
+ * clock. A new picture under a running shader sets the shader's `time`
+ * back to nought (measured in the desktop app), so each picture is painted
+ * for the moment its shader starts over on it: one under a cover for the
+ * moment its cover comes off (`STAGE_COVER_S`), one with no cover for a
+ * moment after it is handed over (`STAGE_AHEAD_MS`). That moment is an
+ * allowance kept from before, not a measured time: the swap was seen to be
+ * quick and how quick was not timed, so a picture with no cover may show
+ * the pool up to this far ahead, which the count of drift does not see.
  */
 const STAGE_SETTLE_MS = 1500;
 const STAGE_WANTS_MS = 10000;
@@ -245,30 +251,42 @@ const STAGE_AWAY_MS = 3000;
  * a plain picture shows it (pool_picture.js). After this long the stage
  * takes the cover off: it hands the same picture without it (`uncovered`:
  * a second source, letter for letter the picture under the cover), played
- * by the same shader file with the same values, so the shader goes on
- * without starting over; a new source under a running shader was seen to
- * swap smoothly. The picture holds nothing that moves: one that hid its
- * own cover, by a style's rule and a timed change, was seen in the desktop
- * app (at 90 to 130 KB) to keep the CPU busy and not to uncover, the pool
- * frozen under it. A clock set back counts the time from where it then is,
- * so the cover comes off that long after at the latest; once off it stays
+ * by the same shader file with the same values. The swap is quick, but the
+ * shader starts over on the new source all the same, its `time` at nought
+ * again (measured in the desktop app): so a covered picture says, in its
+ * dots, the pool's clock and the painter's as they are when the cover
+ * comes off, this long after the paint, and its cover shows that very
+ * moment. The creatures stand still under the cover and go on from where
+ * they stood.
+ *
+ * Why 2.2: once a backdrop shows again, the app takes between a second and
+ * a half and two seconds before a shader first draws, whatever the
+ * shader's size or the picture's weight (timed with a probe mod): a
+ * picture changed 1 s or 1.5 s after it came showed bare before the shader
+ * drew, and one changed 2 s or 2.5 s after did not. This is just past that
+ * time, so the still pause is as short as the app allows; the stage's own
+ * cover of this length has yet to be watched in the app.
+ *
+ * The picture holds nothing that moves: one that hid its own cover, by a
+ * style's rule and a timed change, was seen in the desktop app (at 90 to
+ * 130 KB) to keep the CPU busy and not to uncover, the pool frozen under
+ * it. A clock set back counts the time from where it then is, so the cover
+ * comes off that long after at the latest, and may then go later than the
+ * moment its dots say, by no more than its own length; once off it stays
  * off. Once a shader draws, a new picture under it leaves the last frame
  * up until the next, and needs no cover. No picture follows a start sooner
- * than `STAGE_FEWEST_MS`, which is longer.
+ * than `STAGE_FEWEST_MS`, which must stay longer than this.
  */
-const STAGE_COVER_S = 3;
+const STAGE_COVER_S = 2.2;
 
 /**
  * What the stage's picture is painted under where it starts a shader: how
  * far on from the picture's own moment the cover shows the pool, which is
- * where the shader, begun as far behind the picture as the picture is
- * painted ahead, has it as the cover goes; and the most characters the app
- * takes an Svg's source in, cover and all.
+ * no way at all, since the picture's own moment is the one the cover comes
+ * off at, where the shader starts over and counts on from; and the most
+ * characters the app takes an Svg's source in, cover and all.
  */
-const STAGE_COVERED = {
-  lead: STAGE_COVER_S - STAGE_AHEAD_MS / 1000,
-  limit: 131072,
-};
+const STAGE_COVERED = {lead: 0, limit: 131072};
 
 /** A mark of something just done, where it is in the pane's picture. */
 type Effect = {
@@ -1208,7 +1226,9 @@ export class Game {
    * one whose creatures cover more than the shader playing declares) lies
    * under a cover, and is handed with the cover taken off, otherwise the
    * same, once `STAGE_COVER_S` have gone by since it was painted; any
-   * other has none.
+   * other has none. A picture says the moment its shader starts over on
+   * it: under a cover the one the cover comes off at, else a moment on
+   * from the paint (`STAGE_AHEAD_MS`).
    */
   stagePicture(now: number): string {
     const sinceAsked = now - this.stageAskedAt;
@@ -1228,13 +1248,16 @@ export class Game {
     const clock = this.poolClock(now);
     let isAdrift = false;
     if (kept !== null) {
-      // its shader has played on for as long as it has been asked for
+      // its shader has shown the pool's clock run on from the paint for as
+      // long as it has been asked for: started over as the cover went, it
+      // counts from the moment the picture says, which is that one
       kept.played += Math.min(Math.max(sinceAsked, 0), STAGE_AWAY_MS);
       // a clock set back counts from where it now is
       kept.since = Math.min(kept.since, now);
       if (now - kept.since >= STAGE_COVER_S * 1000) {
         // the cover's time is over: the same picture without it (one with
-        // none is as it was)
+        // none is as it was). The shader starts over on it, at the moment
+        // its dots say
         kept.source = uncovered(kept.source);
       }
       this.stageDriftAt = Math.min(this.stageDriftAt, now);
@@ -1291,15 +1314,20 @@ export class Game {
       this.stageDriftAt = now;
     }
     const staged = {cover: COVERS[0] ?? 2};
-    const paint = (isCovered: boolean): string =>
-      poolPicture(this.session, {
+    // the moment a picture says is the one its shader starts over at:
+    // where the cover is taken off, or, for a bare one, the moment allowed
+    // for the swap after it is handed (not measured)
+    const paint = (isCovered: boolean): string => {
+      const ahead = isCovered ? STAGE_COVER_S * 1000 : STAGE_AHEAD_MS;
+      return poolPicture(this.session, {
         ...STAGE_PICTURE,
-        time: pictureTime(now + STAGE_AHEAD_MS),
-        clock: clock + STAGE_AHEAD_MS / 1000,
+        time: pictureTime(now + ahead),
+        clock: clock + ahead / 1000,
         wants: wants === '' ? null : wants,
         staged,
         covered: isCovered ? STAGE_COVERED : undefined,
       });
+    };
     const isStart = kept === null || isBack || this.stagePlays === null;
     let source = paint(isStart);
     if (isStart || staged.cover > (this.stagePlays ?? 0)) {
@@ -1325,14 +1353,15 @@ export class Game {
 
   /**
    * What the stage shows at `now`: its one picture (`stagePicture`), which
-   * where it starts, and again when it is come back to, lies for a few
-   * seconds under its own cover, the pool with its creatures in it, and
+   * where it starts, and again when it is come back to, lies for a couple
+   * of seconds under its own cover, the pool with its creatures in it, and
    * goes on as the same picture after, handed without the cover once its
-   * time is over (`STAGE_COVER_S`). And the cover the shader is to
-   * declare for its creatures, which says which file plays it: the one its
-   * first picture needs, which plays on until a picture needs more; that
-   * one starts another, under a cover as the first. And whether the pool is
-   * in bloom, which no picture of the stage's shows: its shader is told.
+   * time is over (`STAGE_COVER_S`), where its shader starts over on it.
+   * And the cover the shader is to declare for its creatures, which says
+   * which file plays it: the one its first picture needs, which plays on
+   * until a picture needs more; that one starts another, under a cover as
+   * the first. And whether the pool is in bloom, which no picture of the
+   * stage's shows: its shader is told.
    */
   stageScene(now: number): {
     source: string;

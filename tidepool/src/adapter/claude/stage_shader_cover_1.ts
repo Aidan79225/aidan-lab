@@ -7,13 +7,13 @@
  * a test holds them to it). A picture that starts the stage lies for its
  * first few seconds under a cover of its own, the pool as a plain picture
  * shows it (pool_picture.js), which this shows as it is: where the first
- * dot is, the cover says so in its colour (`COVERED_R`). The cover hides
- * itself, and the same picture then shows its den. The den, at the
- * picture's foot, carries the pool's
- * foreground drawn small on black and on white, dots that say where each
- * creature stood and how it moves and what the pool's clock and the
- * painter's were, and each kind of creature's one drawing in an atlas on
- * black and on white.
+ * dot is, the cover says so in its colour (`COVERED_R`). The game takes
+ * the cover off (game.ts), handing the same picture without it, and this
+ * starts over on that one and shows its den's creatures. The den, at the
+ * picture's foot, carries the pool's foreground drawn small on black and
+ * on white, dots that say where each creature stood and how it moves and
+ * what the pool's clock and the painter's were, and each kind of
+ * creature's one drawing in an atlas on black and on white.
  *
  * Every frame, the two clocks are run on from the dots by the seconds since
  * the picture came. From the pool's clock, as the painter has them: how far

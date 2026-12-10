@@ -227,13 +227,18 @@ takes in a bubble left to fade.
   under a cover: drawn last in it, over all of it, is the pool as a plain
   still picture shows it, its creatures in it and lit for the hour, in a
   plain group. The shader shows a covered picture as it is (the cover says
-  so in a colour where the first dot is). After three seconds the game
+  so in a colour where the first dot is). After 2.2 seconds the game
   swaps the picture for the same one without its cover, letter for letter,
-  and the shader reads the dots and draws: its file and values stay as they
-  are, so it never starts over, and it was seen to take the new source up
-  smoothly. The picture holds nothing that moves, no style, class or timed
-  change: one that hid its own cover was seen in the desktop app (at 90 to
-  130 KB) to keep the CPU busy and not to uncover, the pool frozen under it.
+  and the shader reads the dots and draws. Its file and values stay as they
+  are and the swap is quick, but the shader starts over on a new picture
+  all the same, its clock at nought: so the dots of a covered picture say
+  the pool's clock as it is when the cover comes off, and the cover shows
+  that very moment, and the creatures go on from where they stood. (The app
+  takes between a second and a half and two seconds to draw a shader first
+  once a backdrop shows again; the cover lasts just past that.) The picture
+  holds nothing that moves, no style, class or timed change: one that hid
+  its own cover was seen in the desktop app (at 90 to 130 KB) to keep the
+  CPU busy and not to uncover, the pool frozen under it.
   The cover reuses what the picture already holds (each kind's drawing, the
   still water, the rock walls, the sand under the den) and takes what room
   the stage's own picture leaves of the 131,072 characters an Svg may run
@@ -266,7 +271,7 @@ takes in a bubble left to fade.
   which crops the den. Where no shader plays at all (under Reduce Motion, on a
   GPU the app finds too slow, or once the app has stopped the shader for
   flashing or running slowly, until Claude restarts), the picture shows as
-  it is: for its first three seconds the pool under its cover, and then,
+  it is: for its first two seconds or so the pool under its cover, and then,
   the cover taken off all the same, the pool with nobody in it, lit as at midday
   with the tide out whatever the hour, without its sun, its wave or its
   weed, and the den at its foot. No hook can tell which the person got, so
