@@ -29,8 +29,9 @@ import {extentOf} from '../src/adapter/claude/extent.js';
 import {
   SCENERY,
   SHOWN,
-  lightOf,
+  skyOf,
   surfaceYOf,
+  tideLevelOf,
   wantsOf,
 } from '../src/presenter/pool_painter.js';
 import {rnd, sandMarks, unitOf} from '../src/presenter/art.js';
@@ -41,8 +42,14 @@ import {
   isHourlyDue,
   withBackup,
 } from '../src/application/backups.js';
-import {decodeSave, encodeSave, restoreState} from '../src/application/save.js';
+import {
+  decodeSave,
+  encodeSave,
+  restoreState,
+  secondsAway,
+} from '../src/application/save.js';
 import {Session} from '../src/application/session.js';
+import * as clock from '../src/domain/clock.js';
 import * as R from '../src/domain/residents.js';
 import * as sim from '../src/domain/sim.js';
 import {
@@ -50,9 +57,13 @@ import {
   presentForms,
   presentPearls,
 } from '../src/presenter/book.js';
-import {presentHud} from '../src/presenter/hud.js';
+import {presentHud, presentSpan} from '../src/presenter/hud.js';
 import {moltNews, presentNest, readyNews} from '../src/presenter/nest.js';
-import {presentNextStep, spendings} from '../src/presenter/next_step.js';
+import {
+  bestSpending,
+  presentNextStep,
+  spendings,
+} from '../src/presenter/next_step.js';
 import * as RA from '../src/presenter/resident_art.js';
 import {TEXT} from '../src/presenter/text.js';
 import {presentTimeAway} from '../src/presenter/time_away.js';
@@ -64,6 +75,15 @@ const seeded = () => {
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 };
 const fresh = () => new Session(sim.newState(0), seeded());
+const TIDE_MS = clock.TIDE_S * 1000;
+/** The moment so far through a tide (0 low water, 0.5 high), some tides on. */
+const tideAt = (phi, tides = 0) => (tides + phi) * TIDE_MS;
+/**
+ * A moment at an hour of the player's clock, in a zone so many minutes east
+ * of UTC, on a day some days after the first of 2027.
+ */
+const hourAt = (hour, zone = 0, days = 0) =>
+  Date.UTC(2027, 0, 1 + days) + (hour * 60 - zone) * 60000;
 
 // buying: a quote is what a purchase then costs, and a milestone is told
 {
@@ -77,10 +97,11 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.strictEqual(session.buy('crab', 1).count, 0, 'crabs are still locked');
 }
 
-// time passing: bubbles come at high tide, visitors once the pool is lively
+// time passing: bubbles come, the tide comes in, visitors once the pool is lively
 {
   const session = fresh();
   session.state.counts.algae = 20;
+  session.keepTime(tideAt(1 / 3) - 100e3, 0);
   const seen = new Set();
   for (let i = 0; i < 600; i++) {
     for (const event of session.advance(0.5)) {
@@ -658,15 +679,20 @@ const fresh = () => new Session(sim.newState(0), seeded());
   // but for the last figure of a colour (the shader's formulas are held to
   // the painter's below)
   {
-    const moment = 1e-6;
-    const before = lightOf(3 * STAGE.DAY - moment);
-    const after = lightOf(3 * STAGE.DAY + moment);
-    assert.ok(before.dusk < 1e-4 && after.dusk === 0, 'the dawn is over');
-    assert.ok(lightOf(0.96 * STAGE.DAY).dusk > 0.99, 'which was warm');
-    assert.ok(before.night < 1e-4 && after.night === 0, 'and the night');
-    const across = tideT => {
+    // a thousandth of a second, which a moment in milliseconds still tells
+    const moment = 1e-3 / 3600;
+    const starts = clock.DAY_STARTS_H;
+    const skyAt = hour => skyOf(clock.momentAt({hour, phi: 0}));
+    const before = skyAt(starts - moment);
+    const after = skyAt(starts + moment);
+    assert.ok(before.dusk < 1e-4 && after.dusk < 1e-4, 'the dawn is over');
+    assert.ok(skyAt(clock.LIGHT_HOURS.dawnAt).dusk > 0.99, 'which was warm');
+    assert.ok(before.night < 1e-4 && after.night < 1e-4, 'and the night');
+    assert.ok(Math.abs(before.sun.across - after.sun.across) < 1e-4);
+    assert.ok(before.sun.up > 0.999 && after.sun.up === 1, 'the sun is up');
+    const across = hour => {
       const session = new Session(sim.newState(0), () => 0.5);
-      session.state.tideT = tideT;
+      Object.assign(session.state, clock.momentAt({hour, phi: 0}));
       return poolPicture(session, {
         ...STAGE.PICTURE,
         isStill: true,
@@ -683,14 +709,14 @@ const fresh = () => new Session(sim.newState(0), seeded());
         numbers: plain.match(parts).map(Number),
       };
     };
-    const early = read(across(3 * STAGE.DAY - moment));
-    const late = read(across(3 * STAGE.DAY + moment));
+    const early = read(across(starts - moment));
+    const late = read(across(starts + moment));
     assert.strictEqual(late.drawn, early.drawn, 'across the end of a day');
     early.numbers.forEach((number, i) => {
       assert.ok(Math.abs(number - late.numbers[i]) <= 1.01, 'by a figure');
     });
     // (the sun is in both: a night's picture is another)
-    const night = read(across(3 * STAGE.DAY - 0.2 * STAGE.DAY));
+    const night = read(across(1));
     assert.notStrictEqual(night.drawn, late.drawn, 'the sun is up');
     assert.ok(late.drawn.includes('<radialGradient'), 'with its glow');
   }
@@ -703,7 +729,8 @@ const fresh = () => new Session(sim.newState(0), seeded());
     }
     const session = new Session(state, () => 0.5);
     const at = 1234.5;
-    state.tideT = 77.25;
+    const moment = clock.momentAt({hour: 14.5, phi: 0.3});
+    Object.assign(state, moment);
     const picture = poolPicture(session, {...staging, time: at});
     assert.ok(picture.length <= 120000, hab + ' fits');
     assert.ok(!/NaN|undefined|Infinity/.test(picture));
@@ -719,23 +746,47 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(STAGE.ALWAYS_SHOWN.right <= STAGE.PICTURE.width);
     assert.ok(den.left >= STAGE.ALWAYS_SHOWN.left, hab + ' left');
     assert.ok(den.right <= STAGE.ALWAYS_SHOWN.right, hab + ' right');
-    // the pool's clock and the painter's, and which pool it is, read back
-    assert.ok(Math.abs(stage.clock - 77.25) < STAGE.DAY / 2 ** 24, 'clock');
+    // where in the player's day and in the sea's tide the pool is, the
+    // painter's clock, and which pool it is, read back: the day to five
+    // thousandths of a second, the tide to three
+    assert.ok(Math.abs(stage.day - 8.5 * 3600) < STAGE.DAY / 2 ** 24, 'day');
+    assert.ok(
+      Math.abs(stage.sea - 0.3 * STAGE.TIDE_S) < STAGE.TIDE_S / 2 ** 24,
+      'sea',
+    );
+    assert.ok(STAGE.DAY / 2 ** 24 < 0.0052 && STAGE.TIDE_S / 2 ** 24 < 0.0027);
     assert.ok(Math.abs(stage.time - at) < STAGE.TM_SPAN / 2 ** 24, 'time');
     assert.strictEqual(stage.isReef, hab === 'reef');
-    // a clock given says the dot in place of the pool's own, and both dots
-    // wrap: a day, and the painter's span
+    // a moment given says the dots in place of the pool's own, and the
+    // painter's wraps to its span
+    const given = clock.momentAt({hour: 22.25, phi: 0.8});
     const wrapped = STAGE.readStage(
       dotsOf(
         poolPicture(session, {
           ...staging,
           time: at + 3 * STAGE.TM_SPAN,
-          clock: 2 * STAGE.DAY + 300.5,
+          at: given.wall,
+          zone: given.zone,
         }),
       ),
     );
-    assert.ok(Math.abs(wrapped.clock - 300.5) < 1e-4, 'a clock given');
+    assert.ok(Math.abs(wrapped.day - 16.25 * 3600) < 0.01, 'a moment given');
+    assert.ok(Math.abs(wrapped.sea - 0.8 * STAGE.TIDE_S) < 0.01, 'its tide');
     assert.ok(Math.abs(wrapped.time - at) < 1e-3, 'time wraps');
+    // a clock an hour further east is an hour later in the day, on the
+    // same sea; and the dots wrap, a day and a tide
+    const east = STAGE.readStage(
+      dotsOf(
+        poolPicture(session, {
+          ...staging,
+          time: at,
+          at: given.wall + 3 * STAGE.TIDE_S * 1000,
+          zone: given.zone + 60 - (3 * STAGE.TIDE_S) / 60 + 2 * 1440,
+        }),
+      ),
+    );
+    assert.ok(Math.abs(east.day - 17.25 * 3600) < 0.01, 'an hour east');
+    assert.ok(Math.abs(east.sea - 0.8 * STAGE.TIDE_S) < 0.01, 'the same sea');
     // how much higher each stands at high tide: on the reef none does, its
     // water standing at one height; in the tide pool one that floats rises
     // with the whole tide, one rooted or on the sand not at all, and the
@@ -983,7 +1034,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
   assert.ok(!turnedDen.cells[1].turned);
   assert.strictEqual(turnedDen.cells[0].scale, turnedDen.cells[1].scale);
   const turnedBack = STAGE.readStage(
-    STAGE.stageDots(turnedDen, [], {clock: 0, time: 0, isReef: false}),
+    STAGE.stageDots(turnedDen, [], {day: 0, sea: 0, time: 0, isReef: false}),
   );
   turnedDen.cells.forEach((cell, i) => {
     const back = turnedBack.den.cells[i];
@@ -1046,9 +1097,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
     TWO_THIRDS_WHOLE: 2 ** 16 - 1,
     THIRD_WHOLE: 2 ** 8 - 1,
     DAY: STAGE.DAY,
-    TIDE_PERIOD: sim.TIDE_PERIOD,
-    TIDE_HIGH_FROM: sim.TIDE_HIGH_FROM,
-    TIDE_EASE: STAGE.TIDE.ease,
+    TIDE_S: STAGE.TIDE_S,
     REEF_LEVEL: STAGE.REEF_LEVEL,
     TM_SPAN: STAGE.TM_SPAN,
     BAND_TOP: STAGE.BAND.top,
@@ -1098,44 +1147,72 @@ const fresh = () => new Session(sim.newState(0), seeded());
   }
   assert.strictEqual(SPANS.angle[1], 2 * Math.PI);
 
-  // the shader's clocks are the pool's and the painter's: a day and a
-  // tide as sim.js has them, the light of the day as the painter's
-  // `lightOf` has it, the tide eased as stage.js eases it
-  const simSource = readFileSync(
-    new URL('../src/domain/sim.js', import.meta.url),
-    'utf8',
-  );
-  assert.ok(simSource.includes(`const DAY = ${STAGE.DAY};`), 'a day');
-  assert.strictEqual(STAGE.DAY % sim.TIDE_PERIOD, 0, 'a day is whole tides');
-  assert.deepStrictEqual(STAGE.TIDE, {
-    period: sim.TIDE_PERIOD,
-    highFrom: sim.TIDE_HIGH_FROM,
-    ease: 4,
-  });
-  assert.ok(STAGE.TIDE.ease < sim.TIDE_PERIOD - sim.TIDE_HIGH_FROM);
+  // the shader's clocks are clock.js's: the player's day and the sea's
+  // tide, the hours the light keeps as shares of the day, and when in the
+  // tide the shower passes and its rainbow stands. The shader may import
+  // nothing, so it holds its own copy of each number, written whole
+  assert.strictEqual(STAGE.DAY, clock.DAY_S);
+  assert.strictEqual(STAGE.TIDE_S, clock.TIDE_S);
+  assert.strictEqual(STAGE.HEADER_DOTS, 10);
+  {
+    const hours = clock.LIGHT_HOURS;
+    const kept = {
+      NIGHT_FROM: clock.shareOfHour(hours.nightFrom),
+      NIGHT_FULL: clock.shareOfHour(hours.nightFull),
+      NIGHT_UNTIL: clock.shareOfHour(hours.nightUntil),
+      DUSK_AT: clock.shareOfHour(hours.duskAt),
+      DUSK_REACH: hours.duskReach / 24,
+      DAWN_AT: clock.shareOfHour(hours.dawnAt),
+      DAWN_REACH: hours.dawnReach / 24,
+      SUN_UNTIL: clock.shareOfHour(hours.sunGone),
+      SUN_FADES: clock.shareOfHour(hours.sunFades),
+      SUN_GONE: clock.shareOfHour(hours.sunGone),
+      SUN_BACK: clock.shareOfHour(hours.sunBack),
+      RAIN_FROM: clock.RAIN[0],
+      RAIN_FULL: clock.RAIN[1],
+      RAIN_EASING: clock.RAIN[2],
+      RAIN_UNTIL: clock.RAIN[3],
+      BOW_COMES: clock.BOW[0],
+      BOW_FULL: clock.BOW[1],
+      BOW_GOES: clock.BOW[2],
+      BOW_GONE: clock.BOW[3],
+    };
+    for (const [name, value] of Object.entries(kept)) {
+      assert.strictEqual(constant(name), value, name);
+    }
+  }
   for (const part of [
-    `const dayP = (tideT % ${STAGE.DAY}) / ${STAGE.DAY};`,
-    'const ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));',
-    `const night = ramp(${constant('NIGHT_FROM')}, ${constant('NIGHT_FULL')}, dayP) - ramp(${constant('NIGHT_UNTIL')}, 1, dayP);`,
-    `Math.max(0, 1 - Math.abs(dayP - ${constant('DUSK_AT')}) / ${constant('DUSK_REACH')}) +`,
-    `Math.max(0, 1 - Math.max((${constant('DAWN_AT')} - dayP) / ${constant('DAWN_REACH')}, (dayP - ${constant('DAWN_AT')}) / (1 - ${constant('DAWN_AT')})));`,
     `const surfaceYOf = (H, tideLevel) => H * (${constant('SURFACE_LOW')} - ${constant('SURFACE_TIDE')} * tideLevel);`,
     `return ${STAGE.REEF_LEVEL};`,
   ]) {
     assert.ok(painter.includes(part), 'the painter keeps time so: ' + part);
   }
   for (const part of [
-    'const clock = painted + time;',
-    'const dayP = mod(clock, DAY) / DAY;',
+    'const painted = valueOf(wholeAt(6), 0, DAY, WHOLE);',
+    'const day = painted + time;',
+    'const dayP = mod(day, DAY) / DAY;',
     'clamp((x - a) / (b - a), 0, 1);',
     'ramp(NIGHT_FROM, NIGHT_FULL, dayP) - ramp(NIGHT_UNTIL, 1, dayP);',
     'max(0, 1 - abs(dayP - DUSK_AT) / DUSK_REACH) +',
-    '(DAWN_AT - dayP) / DAWN_REACH,',
-    '(dayP - DAWN_AT) / (1 - DAWN_AT),',
+    'max((DAWN_AT - dayP) / DAWN_REACH, (dayP - DAWN_AT) / (1 - DAWN_AT)),',
     'min(1, dayP / SUN_UNTIL) - ramp(NIGHT_UNTIL, SUN_BACK, dayP);',
-    'const into = mod(clock, TIDE_PERIOD);',
-    '? smoothstep(TIDE_HIGH_FROM, TIDE_HIGH_FROM + TIDE_EASE, into)',
-    ': 1 - smoothstep(0, TIDE_EASE, into);',
+    '1 - ramp(SUN_FADES, SUN_GONE, dayP) + ramp(SUN_BACK, 1, dayP);',
+    'const seaT = valueOf(wholeAt(9), 0, TIDE_S, WHOLE) + time;',
+    'const phi = mod(seaT, TIDE_S) / TIDE_S;',
+    'const tide = 0.5 - 0.5 * cos(TURN * phi);',
+    'const level = wholeAt(8) > 0.5 ? REEF_LEVEL : tide;',
+    'min(ramp(RAIN_FROM, RAIN_FULL, phi), 1 - ramp(RAIN_EASING, RAIN_UNTIL, phi));',
+    'min(ramp(BOW_COMES, BOW_FULL, phi), 1 - ramp(BOW_GOES, BOW_GONE, phi));',
+    'const rain = rainOf(phi) * (1 - night);',
+    'const bow = bowOf(phi) * (1 - night);',
+    'VEIL_ALPHA * rain,',
+    'return vec4(painted, tm, rain, bow);',
+    'return vec4(level, dusk, night, dayP);',
+    'const passing = told.at(vec2(MOST_CREATURES, 2));',
+    'const rain = passing.z;',
+    'const bow = passing.w;',
+    'const rain = told.at(vec2(MOST_CREATURES, 2)).z;',
+    '): number => low + ((high - low) * whole) / most;',
     'surfaceAt(level) +',
     'sin(x * WAVE_ACROSS_0 + tm * WAVE_RATE_0) * WAVE_HEIGHT_0 +',
     'sin(x * WAVE_ACROSS_1 + tm * WAVE_RATE_1) * WAVE_HEIGHT_1',
@@ -1143,36 +1220,168 @@ const fresh = () => new Session(sim.newState(0), seeded());
   ]) {
     assert.ok(shader.includes(part), 'the shader keeps time so: ' + part);
   }
-  // the tide on the stage: the painter's own height but for the few
-  // seconds after it steps, through which it is eased; the reef's never
-  // moves
+  // the shower and the rainbow are worked out once, where the night is
+  // known, and read from there
+  assert.strictEqual(shader.split('rainOf(').length, 2);
+  assert.strictEqual(shader.split('bowOf(').length, 2);
+  // the tide on the stage is the sea's own height, as the painter has it;
+  // the reef's never moves
   {
-    const {period, highFrom, ease} = STAGE.TIDE;
-    for (let clock = 0; clock < 2 * STAGE.DAY; clock += 0.5) {
-      const state = sim.newState(0);
-      state.tideT = clock;
-      const into = clock % period;
-      const level = STAGE.tideLevelAt(clock, false);
-      const isSettled =
-        (into >= ease && into < highFrom) || into >= highFrom + ease;
-      if (isSettled) {
-        assert.strictEqual(level, sim.isHighTide(state) ? 1 : 0, 'at ' + clock);
-      } else {
-        assert.ok(level >= 0 && level <= 1);
-      }
-      assert.strictEqual(STAGE.tideLevelAt(clock, true), STAGE.REEF_LEVEL);
+    const seconds = STAGE.TIDE_S;
+    for (let into = -seconds; into < 2 * seconds; into += 149) {
+      const wall = into * 1000;
+      assert.strictEqual(
+        STAGE.tideLevelAt(clock.sea(wall), false),
+        tideLevelOf({hab: 'tide', wall}),
+        'at ' + into,
+      );
+      assert.strictEqual(STAGE.tideLevelAt(into, true), STAGE.REEF_LEVEL);
+      assert.strictEqual(tideLevelOf({hab: 'reef', wall}), STAGE.REEF_LEVEL);
     }
-    assert.strictEqual(STAGE.tideLevelAt(highFrom, false), 0, 'it starts');
-    assert.strictEqual(STAGE.tideLevelAt(highFrom + ease / 2, false), 0.5);
-    assert.strictEqual(STAGE.tideLevelAt(highFrom + ease, false), 1);
-    assert.strictEqual(STAGE.tideLevelAt(period, false), 1, 'and falls');
-    assert.strictEqual(STAGE.tideLevelAt(period + ease / 2, false), 0.5);
-    assert.strictEqual(STAGE.tideLevelAt(-period + ease, false), 0);
-    assert.ok(STAGE.tideLevelAt(highFrom + 1, false) < 0.25, 'gently');
-    // dusk and night, where the painter has them
-    assert.deepStrictEqual(lightOf(0), {dayP: 0, dusk: 0, night: 0});
-    assert.ok(lightOf(0.56 * STAGE.DAY).dusk > 0.99);
-    assert.strictEqual(lightOf(0.75 * STAGE.DAY).night, 1);
+    assert.strictEqual(STAGE.tideLevelAt(0, false), 0, 'low water');
+    assert.ok(Math.abs(STAGE.tideLevelAt(seconds / 4, false) - 0.5) < 1e-12);
+    assert.strictEqual(STAGE.tideLevelAt(seconds / 2, false), 1, 'high');
+    assert.ok(Math.abs(STAGE.tideLevelAt(seconds * 0.75, false) - 0.5) < 1e-12);
+  }
+  // the shader's arithmetic in the 32-bit numbers a GPU keeps, its own
+  // constants read from its text, run on from the dots of a thousand
+  // moments by up to an hour and a little (a picture is up no longer:
+  // game.ts's `STAGE_LONGEST_MS`), against what clock.js and the painter
+  // make of the moment itself: the day's and the tide's seconds, the
+  // light, the sun, the water's height, the shower and the rainbow
+  {
+    const f = Math.fround;
+    const k = name => f(constant(name));
+    const most = f(2 ** 24 - 1);
+    const valueOf = (whole, high) => f(f(f(high) * f(whole)) / most);
+    const modOf = (x, y) => f(x - f(y * Math.floor(f(x / y))));
+    const rampOf = (a, b, x) =>
+      f(Math.min(1, Math.max(0, f(f(x - a) / f(b - a)))));
+    const shaderAt = (dots, time, isReef) => {
+      const day = f(valueOf(dots[6], k('DAY')) + f(time));
+      const dayP = f(modOf(day, k('DAY')) / k('DAY'));
+      const night = f(
+        rampOf(k('NIGHT_FROM'), k('NIGHT_FULL'), dayP) -
+          rampOf(k('NIGHT_UNTIL'), 1, dayP),
+      );
+      const dusk = f(
+        f(
+          Math.max(
+            0,
+            f(1 - f(Math.abs(f(dayP - k('DUSK_AT'))) / k('DUSK_REACH'))),
+          ),
+        ) +
+          f(
+            Math.max(
+              0,
+              f(
+                1 -
+                  Math.max(
+                    f(f(k('DAWN_AT') - dayP) / k('DAWN_REACH')),
+                    f(f(dayP - k('DAWN_AT')) / f(1 - k('DAWN_AT'))),
+                  ),
+              ),
+            ),
+          ),
+      );
+      const seaT = f(valueOf(dots[9], k('TIDE_S')) + f(time));
+      const phi = f(modOf(seaT, k('TIDE_S')) / k('TIDE_S'));
+      const tide = f(0.5 - f(0.5 * f(Math.cos(f(k('TURN') * phi)))));
+      const passing = (a, b, c, d) =>
+        f(
+          f(Math.min(rampOf(k(a), k(b), phi), f(1 - rampOf(k(c), k(d), phi)))) *
+            f(1 - night),
+        );
+      return {
+        day,
+        seaT,
+        night,
+        dusk,
+        level: isReef ? k('REEF_LEVEL') : tide,
+        rain: passing('RAIN_FROM', 'RAIN_FULL', 'RAIN_EASING', 'RAIN_UNTIL'),
+        bow: passing('BOW_COMES', 'BOW_FULL', 'BOW_GOES', 'BOW_GONE'),
+        across: f(
+          f(Math.min(1, f(dayP / k('SUN_UNTIL')))) -
+            rampOf(k('NIGHT_UNTIL'), k('SUN_BACK'), dayP),
+        ),
+        up: f(
+          f(1 - rampOf(k('SUN_FADES'), k('SUN_GONE'), dayP)) +
+            rampOf(k('SUN_BACK'), 1, dayP),
+        ),
+      };
+    };
+    const den = {cells: [], left: 0, right: 0, whiteOffset: 0};
+    const worst = {day: 0, sea: 0, light: 0, sun: 0, level: 0, passing: 0};
+    const apart = (a, b, span) => {
+      const d = Math.abs(a - b) % span;
+      return Math.min(d, span - d);
+    };
+    for (let i = 0; i < 1000; i++) {
+      // ten years of moments, in every zone, each looked at as it is
+      // painted, an hour and a minute on, and at a moment between; some
+      // set where the light and the shower turn
+      const isReef = i % 7 === 0;
+      let moment = {
+        wall: 1.7e12 + rnd(i * 3.7) * 3.15e11,
+        zone: Math.round(rnd(i * 1.3 + 5) * 26 * 4 - 12 * 4) * 15,
+      };
+      if (i % 3 === 1) {
+        moment = clock.momentAt({
+          hour: [4.5, 5.25, 5.5, 6, 17.5, 17.75, 18, 18.5, 19.25][i % 9],
+          phi: [...clock.RAIN, ...clock.BOW, 0, 0.5][i % 10],
+        });
+        moment.wall += (rnd(i * 9.1) - 0.5) * 600000;
+      }
+      const dots = STAGE.stageDots(den, [], {
+        day: clock.dayS(moment.wall, moment.zone),
+        sea: clock.sea(moment.wall),
+        time: 0,
+        isReef,
+      });
+      for (const time of [0, 3660, rnd(i * 2.9 + 1) * 3700]) {
+        const got = shaderAt(dots, time, isReef);
+        const wall = moment.wall + time * 1000;
+        const seconds = clock.dayS(wall, moment.zone);
+        const sky = skyOf({wall, zone: moment.zone});
+        const sun = clock.sunAt(seconds);
+        const level = tideLevelOf({hab: isReef ? 'reef' : 'tide', wall});
+        worst.day = Math.max(worst.day, apart(got.day, seconds, STAGE.DAY));
+        worst.sea = Math.max(
+          worst.sea,
+          apart(got.seaT, clock.sea(wall), STAGE.TIDE_S),
+        );
+        worst.light = Math.max(
+          worst.light,
+          Math.abs(got.night - sky.night),
+          Math.abs(got.dusk - sky.dusk),
+        );
+        // (as the day turns the sun is back where it rises either way)
+        worst.sun = Math.max(
+          worst.sun,
+          apart(got.across, sun.across, 1) < 1e-4
+            ? 0
+            : Math.abs(got.across - sun.across),
+          Math.abs(got.up - sun.up),
+        );
+        worst.level = Math.max(worst.level, Math.abs(got.level - level));
+        worst.passing = Math.max(
+          worst.passing,
+          Math.abs(got.rain - sky.rain),
+          Math.abs(got.bow - sky.bow),
+        );
+      }
+    }
+    // the clocks to a fiftieth of a second, the light and the water to a
+    // hundred-thousandth of their range, the shower to a ten-thousandth
+    assert.ok(worst.day < 0.02, 'the day: ' + worst.day);
+    assert.ok(worst.sea < 0.01, 'the sea: ' + worst.sea);
+    assert.ok(worst.light < 1e-5, 'the light: ' + worst.light);
+    assert.ok(worst.sun < 1e-5, 'the sun: ' + worst.sun);
+    assert.ok(worst.level < 1e-5, 'the water: ' + worst.level);
+    assert.ok(worst.passing < 1e-4, 'the shower: ' + worst.passing);
+    if (process.env.STAGE_PRECISION) {
+      console.log('stage precision', worst);
+    }
   }
 
   // the band the water's edge moves in holds the wave at every tide, and
@@ -1586,7 +1795,6 @@ const fresh = () => new Session(sim.newState(0), seeded());
       `[0, 'rgba(255,255,255,${k('LINE_ALPHA')})', ${2 * k('LINE_HALF')}],`,
       `[${k('UNDERLINE_DOWN')}, 'rgba(255,255,255,${k('UNDERLINE_ALPHA')})', ${2 * k('UNDERLINE_HALF')}],`,
       'c.lineTo(x, waveY(x, tm) + pass[0]);',
-      `const rain = Math.min(ramp(${k('RAIN_FROM')}, ${k('RAIN_FULL')}, dayP), 1 - ramp(${k('RAIN_EASING')}, ${k('RAIN_UNTIL')}, dayP));`,
       'c.strokeStyle = `rgba(255,255,255,${' + k('RING_ALPHA') + ' * rain})`;',
       `c.lineWidth = ${2 * k('RING_HALF')};`,
       `for (let i = 0; i < ${k('RINGS')}; i++) {`,
@@ -1664,8 +1872,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       'point = vec2(x, waveAt(x, now.x) + own.y);',
       '(1 - LINE_ALPHA * coverOf(abs(off.y) - LINE_HALF)) *',
       'coverOf(abs(off.y - UNDERLINE_DOWN) - UNDERLINE_HALF));',
-      'ramp(RAIN_FROM, RAIN_FULL, dayP),',
-      '1 - ramp(RAIN_EASING, RAIN_UNTIL, dayP),',
+      'const rain = told.at(vec2(MOST_CREATURES, 2)).z;',
       'if (rain <= 0.01) {',
       'const turn = tm * RING_RATE + scatterOf(ring);',
       'const x = scatterOf((floor(turn) + 1) * RINGS + ring) * WIDTH;',
@@ -2024,7 +2231,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
     from = 0;
     for (const part of [
       "if (shows('sky')) {",
-      'const sunK = Math.min(',
+      'const sunK = sun.across;',
       'if (bow > 0.01) {',
       '// clouds that drift, grey when it rains',
       'if (rain > 0.01) {',
@@ -2060,10 +2267,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
     const bowRows = rowsOf('BOW');
     for (const part of [
       // the sun
-      `const sunK = Math.min(1, dayP / ${k('SUN_UNTIL')}) - ramp(${k('NIGHT_UNTIL')}, ${k('SUN_BACK')}, dayP);`,
       `const sunX = W * (${k('SUN_FROM')} + ${k('SUN_ACROSS')} * sunK);`,
       `const sunY = H * (${k('SUN_DOWN')} - Math.sin(sunK * Math.PI) * ${k('SUN_CLIMB')});`,
-      `const sunUp = 1 - ramp(${k('SUN_FADES')}, ${k('SUN_GONE')}, dayP) + ramp(${k('SUN_BACK')}, 1, dayP);`,
+      'const sunUp = sun.up;',
       'if (sunUp > 0.01) {',
       'const low = 1 - Math.sin(sunK * Math.PI);',
       `const sr = (${per(k('SUN_SIZE'))} + low * ${per(k('SUN_LARGER'))}) * u;`,
@@ -2081,7 +2287,6 @@ const fresh = () => new Session(sim.newState(0), seeded());
         ')},${sunUp})`;',
       'c.arc(sunX, sunY, sr, 0, 7);',
       // the rainbow
-      `const bow = Math.min(ramp(${k('BOW_COMES')}, ${k('BOW_FULL')}, dayP), 1 - ramp(${k('BOW_GOES')}, ${k('BOW_GONE')}, dayP));`,
       ...bowRows.map(row => `'${row.join()}',`),
       `c.lineWidth = ${per(2 * k('BOW_HALF'))} * u;`,
       'c.strokeStyle = `rgba(${col},${' + `${k('BOW_ALPHA')} * bow` + '})`;',
@@ -2260,8 +2465,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       'color = vec3(255, green, floor(SUN_B - low * SUN_B_LESS + 0.5));',
       'alpha = sunUp;',
       // the rainbow
-      'ramp(BOW_COMES, BOW_FULL, dayP),',
-      '1 - ramp(BOW_GOES, BOW_GONE, dayP),',
+      'const bow = passing.w;',
       'if (bow <= 0.01) {',
       '(PI - 2 * BOW_START)) /',
       'const r = BOW_SIZE - band * 2 * BOW_HALF + own.x;',
@@ -2280,7 +2484,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       'color = vec3(shade, shade, min(255, shade + CLOUD_BLUER));',
       'alpha = CLOUD_ALPHA;',
       // the rain: its veil in the pool's pass, and under it by mixing
-      'VEIL_ALPHA * rainOf(dayP),',
+      'VEIL_ALPHA * rain,',
       'vec3(VEIL_R, VEIL_G, VEIL_B) / 255,',
       'edges.z * (s.y < WALL_TOP - WALL_EDGE_HALF ? 1 : shown),',
       'let veiled = VEIL_ALPHA * rain;',
@@ -2539,7 +2743,8 @@ const fresh = () => new Session(sim.newState(0), seeded());
     assert.ok(k('MOON_Y') > k('MOON_SIZE'));
 
     // and these passes too say honestly how much they can cover. The sky:
-    // through a day of either pool, the most at once of the sun's glow
+    // through a day of either pool at every height of its water, and in
+    // its shower and under its rainbow, the most at once of the sun's glow
     // (its parts, as far as the picture's top and the lowest the wave
     // goes), the sun, the rainbow, the clouds, the streaks, the boat and
     // the gulls
@@ -2607,46 +2812,49 @@ const fresh = () => new Session(sim.newState(0), seeded());
         (k('GULL_HALF') + pad);
     }
     let skyArea = 0;
+    // the tide at low water and at each step through its shower and its
+    // rainbow, which is where the most is drawn; the day, every two minutes
+    const tides = [0];
+    for (let phi = clock.RAIN[0]; phi <= clock.BOW[3]; phi += 0.0005) {
+      tides.push(phi);
+    }
     for (const isReef of [false, true]) {
-      for (let clock = 0; clock < STAGE.DAY; clock += 0.25) {
-        const dayP = clock / STAGE.DAY;
-        const level = STAGE.tideLevelAt(clock, isReef);
-        const top = H * (k('SURFACE_LOW') - k('SURFACE_TIDE') * level);
-        let area = cloudsArea + boatArea + gullsArea;
-        const sunUp =
-          1 -
-          rampOf(k('SUN_FADES'), k('SUN_GONE'), dayP) +
-          rampOf(k('SUN_BACK'), 1, dayP);
-        if (sunUp > 0.01) {
-          const sunK =
-            Math.min(1, dayP / k('SUN_UNTIL')) -
-            rampOf(k('NIGHT_UNTIL'), k('SUN_BACK'), dayP);
-          const low = 1 - Math.sin(sunK * Math.PI);
-          const sr = k('SUN_SIZE') + low * k('SUN_LARGER');
-          const sun = [
-            W * (k('SUN_FROM') + k('SUN_ACROSS') * sunK),
-            H * (k('SUN_DOWN') - Math.sin(sunK * Math.PI) * k('SUN_CLIMB')),
-          ];
-          const parts = k('SUN_PARTS');
-          const rim = (sr * k('SUN_GLOW_TO')) / Math.cos(Math.PI / parts);
-          const glow = Array.from({length: parts}, (_, i) => [
-            sun[0] + Math.cos((i * 2 * Math.PI) / parts) * rim,
-            sun[1] + Math.sin((i * 2 * Math.PI) / parts) * rim,
-          ]);
-          area +=
-            areaOf(cutAt(cutAt(glow, 0, true), top + swellHigh, false)) +
-            (2 * (sr + pad)) ** 2;
+      for (const phi of tides) {
+        for (let seconds = 0; seconds < STAGE.DAY; seconds += 120) {
+          const dayP = seconds / STAGE.DAY;
+          const daylight = 1 - clock.lightAt(seconds).night;
+          const level = STAGE.tideLevelAt(phi * STAGE.TIDE_S, isReef);
+          const top = H * (k('SURFACE_LOW') - k('SURFACE_TIDE') * level);
+          let area = cloudsArea + boatArea + gullsArea;
+          const sunUp =
+            1 -
+            rampOf(k('SUN_FADES'), k('SUN_GONE'), dayP) +
+            rampOf(k('SUN_BACK'), 1, dayP);
+          if (sunUp > 0.01) {
+            const sunK =
+              Math.min(1, dayP / k('SUN_UNTIL')) -
+              rampOf(k('NIGHT_UNTIL'), k('SUN_BACK'), dayP);
+            const low = 1 - Math.sin(sunK * Math.PI);
+            const sr = k('SUN_SIZE') + low * k('SUN_LARGER');
+            const sun = [
+              W * (k('SUN_FROM') + k('SUN_ACROSS') * sunK),
+              H * (k('SUN_DOWN') - Math.sin(sunK * Math.PI) * k('SUN_CLIMB')),
+            ];
+            const parts = k('SUN_PARTS');
+            const rim = (sr * k('SUN_GLOW_TO')) / Math.cos(Math.PI / parts);
+            const glow = Array.from({length: parts}, (_, i) => [
+              sun[0] + Math.cos((i * 2 * Math.PI) / parts) * rim,
+              sun[1] + Math.sin((i * 2 * Math.PI) / parts) * rim,
+            ]);
+            area +=
+              areaOf(cutAt(cutAt(glow, 0, true), top + swellHigh, false)) +
+              (2 * (sr + pad)) ** 2;
+          }
+          const bow = clock.bowAt(phi) * daylight;
+          const rain = clock.rainAt(phi) * daylight;
+          area += (bow > 0.01 ? bowArea : 0) + (rain > 0.01 ? streaksArea : 0);
+          skyArea = Math.max(skyArea, area);
         }
-        const bow = Math.min(
-          rampOf(k('BOW_COMES'), k('BOW_FULL'), dayP),
-          1 - rampOf(k('BOW_GOES'), k('BOW_GONE'), dayP),
-        );
-        const rain = Math.min(
-          rampOf(k('RAIN_FROM'), k('RAIN_FULL'), dayP),
-          1 - rampOf(k('RAIN_EASING'), k('RAIN_UNTIL'), dayP),
-        );
-        area += (bow > 0.01 ? bowArea : 0) + (rain > 0.01 ? streaksArea : 0);
-        skyArea = Math.max(skyArea, area);
       }
     }
     honest('SKY_COVER', skyArea);
@@ -2728,23 +2936,25 @@ const fresh = () => new Session(sim.newState(0), seeded());
     honest('DARK_COVER', darkArea);
   }
 
-  // the pool's clock is said in the dots, and an egg stays in the pool,
+  // the pool's moment is said in the dots, and an egg stays in the pool,
   // where its cracks are painted over it
   {
     const session = fresh();
     Object.assign(session.state.counts, {algae: 9, crab: 4});
-    session.state.tideT = 0.6 * 360 + 5 * 360;
+    const evening = clock.momentAt({hour: 20.4, phi: 0.6});
+    Object.assign(session.state, evening);
     session.state.res = {
       list: [{uid: 1, form: R.FORMS.find(f => f.stage === 0).id, growth: 0}],
     };
     const staged = poolPicture(session, {...staging, time: 50});
     const read = STAGE.readStage(dotsOf(staged));
-    assert.ok(Math.abs(read.clock - 0.6 * 360) < 1e-4, String(read.clock));
+    assert.ok(Math.abs(read.day - 14.4 * 3600) < 0.01, String(read.day));
+    assert.ok(Math.abs(read.sea - 0.6 * STAGE.TIDE_S) < 0.01, String(read.sea));
     // the egg is not one of the creatures the stage carries: the same pool
     // without it carries as many, in as many kinds
     const without = fresh();
     Object.assign(without.state.counts, {algae: 9, crab: 4});
-    without.state.tideT = session.state.tideT;
+    Object.assign(without.state, evening);
     const bare = STAGE.readStage(
       dotsOf(poolPicture(without, {...staging, time: 50})),
     );
@@ -2754,10 +2964,11 @@ const fresh = () => new Session(sim.newState(0), seeded());
 
   // the stage's picture does not depend on the clock: the same pool at low
   // tide and high, by day and by night, in rain, in bloom or not, is the
-  // same picture but for the dot that says its clock; and at another
-  // moment, the same but for its dots, which say where each creature is
+  // same picture but for the dots that say its day and its tide; and at
+  // another moment, the same but for its dots, which say where each
+  // creature is
   {
-    const DOTS_BEFORE_CLOCK = 6;
+    const CLOCK_DOTS = [6, 7, 9];
     const dotPath = index => {
       const {x, y} = STAGE.dotAt(index);
       const side = STAGE.DOT;
@@ -2771,21 +2982,20 @@ const fresh = () => new Session(sim.newState(0), seeded());
           '(?: fill="#[0-9a-f]+")?/>',
         'g',
       );
-      const clock = dotPath(DOTS_BEFORE_CLOCK);
-      const time = dotPath(DOTS_BEFORE_CLOCK + 1);
+      const clocks = CLOCK_DOTS.map(dotPath);
       let gone = 0;
       const rest = svg.replace(dot, found => {
-        if (isEvery || found.startsWith(clock) || found.startsWith(time)) {
+        if (isEvery || clocks.some(path => found.startsWith(path))) {
           gone++;
           return '';
         }
         return found;
       });
-      assert.ok(gone >= 2, 'the dots are found');
+      assert.ok(gone >= CLOCK_DOTS.length, 'the dots are found');
       return rest;
     };
     for (const hab of ['tide', 'reef']) {
-      const pool = (tideT, bloom) => {
+      const pool = (when, bloom) => {
         const state = sim.newState(0);
         state.hab = hab;
         state.level = 12;
@@ -2812,11 +3022,13 @@ const fresh = () => new Session(sim.newState(0), seeded());
             {uid: 3, form: R.FORMS.find(f => f.stage === 0).id, growth: 0},
           ],
         };
-        state.tideT = tideT;
+        Object.assign(state, clock.momentAt(when));
         state.bloom = bloom;
         return new Session(state, () => 0.5);
       };
-      const first = poolPicture(pool(10, 0), {...staging, time: 700});
+      const morning = {hour: 9, phi: 0.05};
+      const night = {hour: 23, phi: 0.5};
+      const first = poolPicture(pool(morning, 0), {...staging, time: 700});
       assert.ok(STAGE.readStage(dotsOf(first)) !== null, hab);
       // its still water is cut straight at the foot of the band the GPU
       // draws the wave in, once
@@ -2834,40 +3046,41 @@ const fresh = () => new Session(sim.newState(0), seeded());
         );
       }
       // low tide by day; high tide; rain; the rainbow; dusk; night, in bloom
-      for (const [tideT, bloom] of [
-        [75, 0],
-        [100, 0],
-        [150, 1],
-        [201, 0],
-        [270, 1],
-        [345, 0],
+      for (const [when, bloom] of [
+        [{hour: 12, phi: 0}, 0],
+        [{hour: 12, phi: 0.5}, 0],
+        [{hour: 12, phi: 0.216}, 1],
+        [{hour: 12, phi: 0.243}, 0],
+        [{hour: 18, phi: 0.9}, 1],
+        [night, 1],
+        [{hour: 5.5, phi: 0.3}, 0],
       ]) {
-        const other = poolPicture(pool(tideT, bloom), {...staging, time: 700});
+        const other = poolPicture(pool(when, bloom), {...staging, time: 700});
         assert.strictEqual(
           without(other, false),
           without(first, false),
-          `${hab} at ${tideT}`,
+          `${hab} at ${when.hour} and ${when.phi}`,
         );
-        assert.notStrictEqual(other, first, 'its clock is said');
+        assert.notStrictEqual(other, first, 'its moment is said');
       }
       // (a snail's trail stays in the picture, where the snail was when it
       // was painted, and the moment moves it; so it does an egg nearly out,
       // which rocks, an egg's cracks, and the glow of an egg or of a
       // sleeper that is ready, which pulses: this pool's egg is cold and
       // its ready ones are about)
-      const snailless = (tideT, bloom, time) => {
-        const session = pool(tideT, bloom);
+      const snailless = (when, bloom, time) => {
+        const session = pool(when, bloom);
         session.state.counts.snail = 0;
         return poolPicture(session, {...staging, time});
       };
-      const early = snailless(10, 0, 700);
-      const later = snailless(270, 1, 1900.25);
+      const early = snailless(morning, 0, 700);
+      const later = snailless(night, 1, 1900.25);
       assert.notStrictEqual(without(later, false), without(early, false));
       assert.strictEqual(without(later, true), without(early, true), hab);
       // all that moves by the clock is left out of it, and so the painter
       // told to leave all of that out paints the same whatever the clock
-      const bare = tideT => {
-        const session = pool(tideT, tideT > 200 ? 1 : 0);
+      const bare = when => {
+        const session = pool(when, when === night ? 1 : 0);
         return poolPicture(session, {
           ...staging,
           isStaging: false,
@@ -2876,13 +3089,17 @@ const fresh = () => new Session(sim.newState(0), seeded());
           without: SCENERY,
         });
       };
-      assert.strictEqual(bare(270), bare(10), hab + ' without its scenery');
-      const lit = poolPicture(pool(270, 1), {
+      assert.strictEqual(
+        bare(night),
+        bare(morning),
+        hab + ' without its scenery',
+      );
+      const lit = poolPicture(pool(night, 1), {
         ...staging,
         isStaging: false,
         time: 700,
       });
-      assert.ok(lit.length > bare(270).length, 'and with it, more');
+      assert.ok(lit.length > bare(night).length, 'and with it, more');
       // the bubble of what a kind wants and the glow of each resident that
       // is ready and about are creatures of their own kinds: with a hungry
       // kind there is one more, and with its residents ready, two more
@@ -3043,20 +3260,28 @@ const fresh = () => new Session(sim.newState(0), seeded());
       ['tide', () => fullest('tide')],
       ['reef', () => fullest('reef')],
     ];
+    // by day at low water, on the rising tide and in its shower, at high
+    // water, at dusk, and by night, in bloom or not
     const hours = [
-      [30, 0],
-      [62, 0],
-      [80, 0],
-      [110, 0],
-      [215, 0],
-      [300, 0],
-      [300, 1],
+      [{hour: 10, phi: 0.05}, 0],
+      [{hour: 10, phi: 0.3}, 0],
+      [{hour: 12, phi: 0.216}, 0],
+      [{hour: 12, phi: 0.5}, 0],
+      [{hour: 18, phi: 0.7}, 0],
+      [{hour: 23, phi: 0.1}, 0],
+      [{hour: 23, phi: 0.5}, 1],
     ];
     for (const [name, make] of pools) {
-      for (const [tideT, bloom] of hours) {
-        const where = `${name} at ${tideT}`;
+      for (const [when, bloom] of hours) {
+        const where = `${name} at ${when.hour} and ${when.phi}`;
         const state = make();
-        state.tideT = tideT;
+        const moment = clock.momentAt(when);
+        Object.assign(state, moment);
+        // the moment the cover shows
+        const shown = {
+          wall: moment.wall + covering.lead * 1000,
+          zone: moment.zone,
+        };
         state.bloom = bloom;
         const session = new Session(state, () => 0.5);
         const isReef = sim.habOf(state) === 'reef';
@@ -3106,7 +3331,8 @@ const fresh = () => new Session(sim.newState(0), seeded());
           assert.strictEqual(cover.split(`<use href="#${id}"/>`).length, 2, id);
         }
         const foot = STAGE.BAND.foot[isReef ? 'reef' : 'tide'];
-        const level = STAGE.tideLevelAt(tideT + covering.lead, isReef);
+        const level = STAGE.tideLevelAt(clock.sea(shown.wall), isReef);
+        assert.strictEqual(level, tideLevelOf({...state, ...shown}), where);
         const wave = surfaceYOf(H, level);
         const band = new RegExp(
           `<clipPath id="(c[0-9a-z]+)"><path d="M0 ${foot}[vV](-?[0-9.]+)[^"]*z"/></clipPath>`,
@@ -3123,7 +3349,9 @@ const fresh = () => new Session(sim.newState(0), seeded());
         );
         // the pool's light of that hour, always
         assert.ok(cover.includes('stop-color="#041e2e52"'), where + ': edges');
-        const {night} = lightOf(tideT + covering.lead);
+        const {night, rain} = skyOf(shown);
+        assert.strictEqual(night > 0.01, when.hour >= 18, where);
+        assert.strictEqual(rain > 0.01, when.phi === 0.216, where);
         assert.strictEqual(
           cover.includes(`fill="#08103e`),
           night > 0.01,
@@ -3133,7 +3361,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
         // picture of that moment draws it, from the drawing the den's
         // atlas is stamped from; an egg is in the picture under it
         const later = make();
-        later.tideT = tideT + covering.lead;
+        Object.assign(later, shown);
         later.bloom = bloom;
         const plain = poolPicture(new Session(later, () => 0.5), {
           ...STAGE.PICTURE,
@@ -3199,6 +3427,47 @@ const fresh = () => new Session(sim.newState(0), seeded());
         assert.ok(less.length <= own.length + 14000, where + ': within less');
       }
     }
+    // a moment given, and not the pool's own, is the one the cover is lit
+    // and levelled for, as its dots say it: a pool at noon and low water,
+    // painted for eleven at night and high water, and the other way round
+    {
+      const noon = clock.momentAt({hour: 12, phi: 0});
+      const late = clock.momentAt({hour: 23, phi: 0.5});
+      const waveOf = cover => {
+        const [, way, first] =
+          /<clipPath id="c[0-9a-z]+"><path d="M0 156([vV])(-?[0-9.]+)/.exec(
+            cover,
+          );
+        return way === 'V' ? Number(first) : 156 + Number(first);
+      };
+      const coverAt = (own, given) => {
+        const state = some();
+        Object.assign(state, own);
+        const options = {
+          ...staging,
+          time: 1234.5,
+          at: given.wall,
+          zone: given.zone,
+        };
+        const session = new Session(state, () => 0.5);
+        const bare = poolPicture(session, options);
+        const covered = poolPicture(session, {...options, covered: covering});
+        assert.ok(uncovered(covered) === bare);
+        const said = STAGE.readStage(dotsOf(bare));
+        const seconds = clock.dayS(given.wall, given.zone);
+        assert.ok(Math.abs(said.day - seconds) < 0.01);
+        assert.ok(Math.abs(said.sea - clock.sea(given.wall)) < 0.01);
+        return covered.slice(bare.length - '</svg>'.length);
+      };
+      const byNight = coverAt(noon, late);
+      const byDay = coverAt(late, noon);
+      assert.ok(byNight.includes('fill="#08103e'), 'night, as given');
+      assert.ok(!byDay.includes('fill="#08103e'), 'day, as given');
+      // the water a tide's rise higher at high water than at low
+      assert.ok(STAGE.BAND.foot.tide === 156);
+      const rise = waveOf(byDay) - waveOf(byNight);
+      assert.ok(Math.abs(rise - 0.12 * STAGE.PICTURE.height) < 8, String(rise));
+    }
     // a full pool with residents by night leaves a cover little room, and
     // still its creatures stand in it: the scenery goes first and the
     // night's glowing specks, then the smallest of the creatures, a part
@@ -3215,7 +3484,7 @@ const fresh = () => new Session(sim.newState(0), seeded());
       for (const count of [2, R.SLOTS_MAX]) {
         const where = `${hab} with ${count} residents by night`;
         const state = fullest(hab);
-        state.tideT = 300;
+        Object.assign(state, clock.momentAt({hour: 23, phi: 0}));
         state.res = {
           list: Array.from({length: count}, (unused, i) => ({
             uid: i + 1,
@@ -3437,7 +3706,6 @@ const fresh = () => new Session(sim.newState(0), seeded());
   // and a stirred pool does bring its bubble sooner
   const bubbleAfter = stirs => {
     const tide = new Session(sim.newState(0), () => 0.5);
-    tide.state.tideT = sim.TIDE_HIGH_FROM;
     tide.bringBack({drifts: [], visitor: null, driftIn: 20, visitIn: 999});
     tide.stir(stirs);
     let seconds = 0;
@@ -4187,10 +4455,17 @@ const pass = (session, seconds) => {
   const session = nesting();
   session.state.counts.algae = 10;
   pass(session, 1);
+  session.keepTime(hourAt(12), 0);
   const cast = castKey(session);
   const picture = pictureKey(session, true);
   session.state.bloom = 1;
-  session.state.tideT += 200;
+  assert.ok(!sim.isHighTide(session.state) && !session.isNight());
+  let nightAndHigh = hourAt(23);
+  while (!sim.isHighTide({...session.state, wall: nightAndHigh})) {
+    nightAndHigh += 864e5;
+  }
+  session.keepTime(nightAndHigh, 0);
+  assert.ok(sim.isHighTide(session.state) && session.isNight());
   assert.notStrictEqual(pictureKey(session, true), picture);
   assert.strictEqual(castKey(session), cast, 'the bloom, the tide, the night');
   // the first pearl brings the oyster, which is in the picture; more do not
@@ -4361,6 +4636,687 @@ const pass = (session, seconds) => {
     RA.drawMoltShell(strict(), 1, 0.4, stage, 0.5);
   }
   RA.drawEggCracks(strict(), 1, 0.4, 0.8);
+}
+
+// the pool keeps the player's time: whoever runs it lets time pass and then hands the moment in
+{
+  const session = new Session(sim.newState(hourAt(9)), seeded());
+  session.state.counts.algae = 10;
+  assert.strictEqual(session.state.zone, 0);
+  // run by itself, a pool's moment moves with the time that passes
+  session.advance(2.5);
+  assert.strictEqual(session.state.wall, hourAt(9) + 2500);
+  // handed the moment, it is there, in the player's zone: the wall is `now`, not `now` and the step
+  session.keepTime(hourAt(9) + 2600, 480);
+  assert.strictEqual(session.state.wall, hourAt(9) + 2600);
+  assert.strictEqual(session.state.zone, 480);
+  session.advance(0.5);
+  session.keepTime(hourAt(9) + 3100, 480);
+  assert.strictEqual(session.state.wall, hourAt(9) + 3100);
+  // time away ends exactly as far on as it was long, paid or not, short or long
+  for (const seconds of [0, 12.5, 59, 60, 3600, 5 * 86400]) {
+    for (const lives of [0, 10]) {
+      const away = new Session(sim.newState(hourAt(9)), seeded());
+      away.state.counts.algae = lives;
+      away.welcomeBack(seconds);
+      assert.strictEqual(away.state.wall, hourAt(9) + seconds * 1000);
+    }
+  }
+  const back = new Session(sim.newState(hourAt(9)), seeded());
+  back.welcomeBack(-50);
+  assert.strictEqual(back.state.wall, hourAt(9), 'a clock set back');
+}
+
+// the jellyfish is in the lot only by real night, half past six in the evening to a quarter past five
+// by the player's own clock: when the pool looks dark and when it may come are one rule
+{
+  /** Everybody who can be drawn at an hour of the player's clock. */
+  const lotAt = (hour, zone = 0, at = hourAt(hour, zone)) => {
+    const ids = new Set();
+    for (let lot = 0; lot < 1; lot += 1 / 512) {
+      const session = new Session(sim.newState(0), () => lot);
+      session.keepTime(at, zone);
+      assert.strictEqual(
+        session.isNight(),
+        clock.isNight(clock.dayS(at, zone)),
+      );
+      ids.add(session.callVisitor().id);
+    }
+    return ids;
+  };
+  const everybody = sim.VISITORS.map(v => v.id);
+  const byDay = everybody.filter(id => id !== 'jelly');
+  assert.deepStrictEqual([...lotAt(12)].sort(), [...byDay].sort());
+  assert.ok(!lotAt(18 + 29 / 60).has('jelly'));
+  assert.ok(lotAt(18 + 31 / 60).has('jelly'));
+  assert.deepStrictEqual([...lotAt(23)].sort(), [...everybody].sort());
+  assert.ok(lotAt(0).has('jelly'));
+  assert.ok(lotAt(5 + 14 / 60).has('jelly'));
+  assert.ok(!lotAt(5 + 16 / 60).has('jelly'));
+  assert.ok(!lotAt(9).has('jelly'));
+  // by the player's clock, not UTC's: the same hours in Taipei and in New York
+  for (const zone of [480, -300, 345]) {
+    assert.ok(!lotAt(18 + 29 / 60, zone).has('jelly'), 'evening in ' + zone);
+    assert.ok(lotAt(18 + 31 / 60, zone).has('jelly'), 'night in ' + zone);
+    assert.ok(!lotAt(5 + 16 / 60, zone).has('jelly'), 'morning in ' + zone);
+  }
+  // and the same moment is night for one player and day for another
+  assert.ok(!lotAt(0, 0, hourAt(12)).has('jelly'));
+  assert.ok(lotAt(0, 600, hourAt(12)).has('jelly'));
+  // nobody comes during time away, night or not
+  const away = new Session(sim.newState(hourAt(20)), () => 0.8);
+  away.state.counts.algae = 20;
+  away.welcomeBack(4 * 3600);
+  assert.ok(away.isNight());
+  assert.strictEqual(away.visitor, null);
+  assert.deepStrictEqual(away.state.visits, {});
+}
+
+// bubbles come in all waters, thinner off the good time, and over a whole tide as many as when they
+// came in the good time only
+{
+  /** The bubbles of one tide on a shore, counted in its good time and out. */
+  const bubbles = (hab, from) => {
+    const session = new Session(sim.newState(tideAt(from, 3)), () => 0.5);
+    session.state.hab = hab;
+    const count = {good: 0, other: 0};
+    for (let s = 0; s < clock.TIDE_S; s++) {
+      const isGood = sim.isHighTide(session.state);
+      for (const event of session.advance(1)) {
+        if (event.type === 'driftSpawned') {
+          count[isGood ? 'good' : 'other']++;
+        }
+      }
+    }
+    return count;
+  };
+  // the pool: one every 10 seconds at high water and every 20 otherwise, where it was every 5 at high
+  // water only
+  const pool = bubbles('tide', 2 / 3);
+  assert.ok(Math.abs(pool.other - (clock.TIDE_S * 2) / 3 / 20) <= 2, 'low');
+  assert.ok(Math.abs(pool.good - clock.TIDE_S / 3 / 10) <= 2, 'high');
+  assert.ok(Math.abs(pool.good + pool.other - clock.TIDE_S / 3 / 5) <= 2);
+  // the reef: every 30 seconds in its good time and every 75 out of it, where it was every 20 in its
+  // good time only
+  const reef = bubbles('reef', 0.725);
+  assert.ok(Math.abs(reef.other - (clock.TIDE_S * 0.55) / 75) <= 2, 'off');
+  assert.ok(Math.abs(reef.good - (clock.TIDE_S * 0.45) / 30) <= 2, 'on');
+  const before = (clock.TIDE_S * 0.45) / 20;
+  assert.ok(Math.abs(reef.good + reef.other - before) / before < 0.01);
+  // at low water there is a bubble within moments of sitting down, as at high
+  for (const phi of [0, 0.5]) {
+    const session = new Session(sim.newState(tideAt(phi)), () => 0.5);
+    const types = [];
+    for (let s = 0; s < 3; s++) {
+      types.push(...session.advance(1).map(event => event.type));
+    }
+    assert.ok(types.includes('driftSpawned'), 'at ' + phi);
+    // and it is worth what the rules say at that moment
+    const worth = sim.driftValue(session.state);
+    assert.strictEqual(session.collectDrift(session.drifts[0]), worth);
+  }
+}
+
+// the tide coming in is told when it turns while somebody watches, on either shore: not at the start
+// of a sitting in high water, nor on a return to one
+{
+  const peaks = (session, seconds) =>
+    pass(session, seconds).filter(event => event.type === 'peak').length;
+  for (const [hab, from, until] of [
+    ['tide', 1 / 3, 2 / 3],
+    ['reef', 0.275, 0.725],
+  ]) {
+    const sitting = phi => {
+      const session = new Session(sim.newState(tideAt(phi, 8)), seeded());
+      session.state.hab = hab;
+      session.adopt(session.state);
+      return session;
+    };
+    // it turns while the pool is watched: told once, and not as it goes out
+    const watched = sitting(from - 5 / clock.TIDE_S);
+    assert.strictEqual(peaks(watched, 4), 0, hab);
+    assert.strictEqual(peaks(watched, 4), 1, hab);
+    assert.strictEqual(peaks(watched, 60), 0, hab);
+    const ebb = sitting(until - 5 / clock.TIDE_S);
+    assert.strictEqual(peaks(ebb, 60), 0, hab + ' going out');
+    // a sitting begun in the good time has not seen it come
+    assert.strictEqual(peaks(sitting((from + until) / 2), 5), 0, hab);
+    // nor has one come back to it, after time away
+    const back = sitting(from - 0.1);
+    back.welcomeBack(0.2 * clock.TIDE_S);
+    assert.ok(sim.isHighTide(back.state));
+    assert.strictEqual(peaks(back, 5), 0, hab + ' on return');
+    // nor one whose clock was moved on a minute or more with nobody watching
+    const moved = sitting(from - 0.1);
+    moved.keepTime(tideAt(from + 0.1, 8), 0);
+    assert.ok(sim.isHighTide(moved.state));
+    assert.strictEqual(peaks(moved, 5), 0, hab + ' on a moved clock');
+    // a step of the clock shorter than that is watched: the turn in it is told
+    const stepped = sitting(from - 20 / clock.TIDE_S);
+    stepped.keepTime(tideAt(from, 8) + 20e3, 0);
+    assert.ok(sim.isHighTide(stepped.state));
+    assert.strictEqual(peaks(stepped, 1), 1, hab + ' in a step');
+    // and gone out and come in again unseen, it is the next turn that is told
+    const twice = sitting(from + 0.01);
+    twice.keepTime(tideAt(from - 0.01, 9), 0);
+    assert.strictEqual(peaks(twice, 5), 0);
+    twice.keepTime(tideAt(from, 9) - 2000, 0);
+    assert.strictEqual(peaks(twice, 5), 1);
+  }
+}
+
+// a save from before the pool kept real time keeps all it held: its old clock goes, its tides stand,
+// its deeds of counting tides are the same deeds under their new names, and a note says so once
+{
+  const before = nesting();
+  Object.assign(before.state.counts, {algae: 40, barnacle: 9});
+  Object.assign(before.state, {
+    n: 1234,
+    life: 5e6,
+    level: 3,
+    care: 2,
+    shells: 7,
+    pearls: 12,
+    spent: 3,
+    up: {tide: 1},
+    best: {algae: 40, barnacle: 9, goby: 1},
+    tides: 77,
+    taps: 5,
+    driftsHit: 6,
+    blooms: 1,
+    springs: 1,
+    allTime: 9e6,
+    visits: {hermit: 2},
+    decor: [{id: 'carpet', x: 0.5, y: 0.5, f: 0}],
+  });
+  pass(before, 2);
+  assert.strictEqual(before.residents().length, 1, 'with a resident');
+  const leftAt = hourAt(9);
+  const now = leftAt + 3 * 86400e3;
+  // the shape of a save of those days: a tide clock in seconds, and no moment
+  const old = JSON.parse(JSON.stringify(before.state));
+  for (const key of ['wall', 'zone', 'tideN']) {
+    delete old[key];
+  }
+  old.tideT = 4321.5;
+  old.last = leftAt;
+  // the deeds as they were named then: ten tides and fifty seen, not yet two hundred
+  old.ach = {tides_10: true, tides_50: true, bloom_1: true};
+  const asStored = JSON.stringify(old);
+  const state = restoreState(old, now);
+  assert.strictEqual(JSON.stringify(old), asStored, 'what was stored stays');
+  assert.ok(!('tideT' in state));
+  for (const key of [
+    'n',
+    'life',
+    'counts',
+    'level',
+    'care',
+    'shells',
+    'pearls',
+    'spent',
+    'up',
+    'best',
+    'tides',
+    'taps',
+    'driftsHit',
+    'blooms',
+    'springs',
+    'allTime',
+    'visits',
+    'decor',
+    'res',
+    'last',
+  ]) {
+    assert.deepStrictEqual(state[key], old[key], key);
+  }
+  // the deeds: earned then, earned now, each once
+  assert.deepStrictEqual(Object.keys(state.ach).sort(), [
+    'bloom_1',
+    'tides_14',
+    'tides_2',
+  ]);
+  assert.strictEqual(sim.achCount(state), sim.achCount(old));
+  assert.strictEqual(sim.rates(state).achMult, sim.rates(old).achMult);
+  // it is at the moment it was left, and no high water of before is counted
+  assert.strictEqual(state.wall, leftAt);
+  assert.strictEqual(state.zone, 0);
+  assert.strictEqual(state.tideN, clock.highsBegun(now));
+  assert.deepStrictEqual(state.notes, ['noteRealTime']);
+  const session = new Session(state, seeded());
+  session.welcomeBack(secondsAway(state, now));
+  session.keepTime(now, 480);
+  assert.strictEqual(state.wall, now);
+  assert.strictEqual(state.tides, 77, 'nothing for the three days away');
+  // the note waits on a title screen, and is told once
+  const title = session.advance(1, {encounters: false});
+  assert.ok(!typesOf(title).includes('note'));
+  assert.deepStrictEqual(state.notes, ['noteRealTime']);
+  const told = [...title, ...pass(session, 3)];
+  assert.deepStrictEqual(
+    told.filter(event => event.type === 'note'),
+    [{type: 'note', id: 'noteRealTime'}],
+  );
+  assert.ok(TEXT.en.noteRealTime && TEXT.zh.noteRealTime);
+  assert.ok(!('notes' in state));
+  assert.ok(!typesOf(pass(session, 3)).includes('note'));
+  // old counts stand: 77 tides seen is past the month's deed, which was not earned at 200; the two
+  // earned before are not earned again
+  const deeds = told
+    .filter(event => event.type === 'achievement')
+    .map(event => event.achievement.id)
+    .filter(id => id.startsWith('tides_'));
+  assert.deepStrictEqual(deeds, ['tides_60']);
+  // saved as it now is and read back, it is a save of these days: nothing to tell, nothing renamed
+  const saved = JSON.parse(JSON.stringify(state));
+  const again = restoreState(saved, now + 1000);
+  assert.ok(!('notes' in again));
+  assert.deepStrictEqual(again.ach, state.ach);
+  assert.strictEqual(again.tides, 77);
+  assert.strictEqual(again.tideN, state.tideN);
+  assert.strictEqual(again.zone, 480);
+  // a session begun before the change keeps what it does not know and saves its own tide clock beside
+  // it: that goes, and is nothing to tell of a second time
+  const byOld = restoreState({...saved, tideT: 0}, now + 1000);
+  assert.ok(!('tideT' in byOld));
+  assert.ok(!('notes' in byOld));
+  assert.strictEqual(byOld.tideN, state.tideN);
+  // an old save whose moment is ahead of the clock, which has been set back since, is counted no tide
+  // for the way between
+  {
+    const ahead = restoreState({...old, last: now + 30 * 3600e3}, now);
+    const back = new Session(ahead, seeded());
+    back.welcomeBack(secondsAway(ahead, now));
+    back.keepTime(now, 0);
+    assert.strictEqual(ahead.tides, 77);
+    back.keepTime(now + 30 * 3600e3, 0);
+    assert.strictEqual(ahead.tides, 77);
+  }
+  // all three deeds earned then are all three now
+  const all = restoreState(
+    {...old, ach: {tides_10: true, tides_50: true, tides_200: true}},
+    now,
+  );
+  assert.deepStrictEqual(Object.keys(all.ach).sort(), [
+    'tides_14',
+    'tides_2',
+    'tides_60',
+  ]);
+  const earned = sim.checkAchievements(all).filter(a => a.kind === 'tides');
+  assert.strictEqual(earned.length, 0, 'none of them twice');
+  // a save read twice before it is told has one note, not two
+  const twice = restoreState(
+    {...saved, notes: ['noteRealTime'], tideT: 5},
+    now,
+  );
+  assert.deepStrictEqual(twice.notes, ['noteRealTime']);
+  // and a spring tide ridden before the note was told does not lose it
+  assert.ok(sim.KEPT.includes('notes'));
+}
+
+// a save of these days is at the moment it was left, and is counted the high waters begun while away
+{
+  const leftAt = tideAt(0.1, 5000);
+  const session = new Session(sim.newState(leftAt), seeded());
+  session.state.counts.algae = 10;
+  pass(session, 5);
+  session.keepTime(leftAt + 5000, -300);
+  session.state.last = leftAt + 5000;
+  const saved = JSON.parse(JSON.stringify(session.state));
+  assert.ok(!('tideT' in saved));
+  const now = leftAt + 3 * TIDE_MS + 5000;
+  const state = restoreState(saved, now);
+  assert.ok(!('notes' in state));
+  assert.strictEqual(state.wall, leftAt + 5000);
+  assert.strictEqual(state.zone, -300);
+  assert.strictEqual(state.tides, 0);
+  const back = new Session(state, seeded());
+  const away = back.welcomeBack(secondsAway(state, now));
+  assert.strictEqual(state.wall, now);
+  assert.strictEqual(state.tides, 3);
+  // which is all the tide did meanwhile: time away pays the still rate, whatever the water
+  assert.strictEqual(away.gained, 20 * sim.OFFLINE_CAP * 0.5);
+  back.keepTime(now, -300);
+  assert.strictEqual(state.tides, 3);
+}
+
+// the painter lights the pool by the player's own clock, at the hours clock.js keeps, and draws the sea
+// as high as it stands
+{
+  const poolAt = (hour, phi = 0) => ({
+    ...sim.newState(0),
+    ...clock.momentAt({hour, phi}),
+  });
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  // the hour, how far into night, how much of dusk's or dawn's warmth
+  for (const [hour, night, dusk] of [
+    [6, 0, 0],
+    [12, 0, 0],
+    [16.75, 0, 0],
+    [17.75, 0, 0.8],
+    [18, 1 / 6, 1],
+    [18.5, 0.5, 0.6],
+    [19.25, 1, 0],
+    [21, 1, 0],
+    [2, 1, 0],
+    [4.5, 1, 0],
+    [5.25, 0.5, 0.75],
+    [5.5, 1 / 3, 1],
+  ]) {
+    const sky = skyOf(poolAt(hour));
+    assert.ok(near(sky.night, night), `night at ${hour}: ${sky.night}`);
+    assert.ok(near(sky.dusk, dusk), `dusk at ${hour}: ${sky.dusk}`);
+    assert.deepStrictEqual(
+      sky.sun,
+      clock.sunAt(clock.shareOfHour(hour) * clock.DAY_S),
+    );
+  }
+  // the same hour is the same light at every tide, and in every zone
+  assert.deepStrictEqual(skyOf(poolAt(21, 0.7)), skyOf(poolAt(21, 0.1)));
+  assert.ok(
+    near(skyOf({wall: hourAt(18, 480), zone: 480}).dusk, 1),
+    'six in the evening in Taipei',
+  );
+  assert.ok(near(skyOf({wall: hourAt(18, -300), zone: -300}).dusk, 1));
+  // the shower rides the rising tide and leaves its rainbow, by daylight only
+  const [, rainFull, rainEasing] = clock.RAIN;
+  const [, bowFull, bowGoes] = clock.BOW;
+  const wet = (rainFull + rainEasing) / 2;
+  const after = (bowFull + bowGoes) / 2;
+  assert.strictEqual(skyOf(poolAt(12, wet)).rain, 1);
+  assert.strictEqual(skyOf(poolAt(12, wet)).bow, 0);
+  assert.strictEqual(skyOf(poolAt(12, after)).bow, 1);
+  assert.strictEqual(skyOf(poolAt(12, after)).rain, 0);
+  assert.strictEqual(skyOf(poolAt(12, 0.5)).rain, 0);
+  assert.strictEqual(skyOf(poolAt(21, wet)).rain, 0, 'none over the stars');
+  assert.strictEqual(skyOf(poolAt(21, after)).bow, 0);
+  assert.ok(near(skyOf(poolAt(18.5, wet)).rain, 0.5), 'thinner as it darkens');
+  // the water: the sea's own height on the pool, one height on the reef
+  assert.strictEqual(tideLevelOf(poolAt(12, 0)), 0);
+  assert.ok(near(tideLevelOf(poolAt(12, 0.25)), 0.5));
+  assert.ok(near(tideLevelOf(poolAt(3, 0.5)), 1));
+  assert.ok(near(tideLevelOf(poolAt(12, 1 / 3)), 0.75), 'high water begins');
+  assert.ok(
+    near(tideLevelOf(poolAt(12, 0.75)), 0.5),
+    'and it falls as it rose',
+  );
+  for (const phi of [0, 0.25, 0.5]) {
+    const reef = {...poolAt(12, phi), hab: 'reef'};
+    assert.strictEqual(tideLevelOf(reef), STAGE.REEF_LEVEL);
+  }
+  // a pool handed with the clock of the old days is not lit by it
+  assert.deepStrictEqual(skyOf({...poolAt(12), tideT: 270}), skyOf(poolAt(12)));
+  // and so the picture: night's blue and its stars at nine in the evening, dusk's warmth at six, neither
+  // at noon; the water higher at high water
+  const pictureAt = (hour, phi) => {
+    const session = new Session(poolAt(hour, phi), () => 0.5);
+    session.state.counts.algae = 5;
+    return poolPicture(session, {
+      ...STAGE.PICTURE,
+      isCalm: true,
+      isStill: true,
+      time: 700,
+      limit: 400000,
+    });
+  };
+  const noon = pictureAt(12, 0);
+  const evening = pictureAt(18, 0);
+  const dark = pictureAt(21, 0);
+  const NIGHT = 'fill="#08103e';
+  const DUSK = 'stop-color="#ff603c';
+  assert.ok(!noon.includes(NIGHT) && !noon.includes(DUSK), 'noon is plain');
+  assert.ok(evening.includes(DUSK) && evening.includes(NIGHT), 'dusk');
+  assert.ok(dark.includes(NIGHT) && !dark.includes(DUSK), 'night');
+  assert.notStrictEqual(pictureAt(12, 0.5), noon, 'the tide is in it');
+  assert.notStrictEqual(pictureAt(12, 0.3), pictureAt(12, 0.5));
+  // (no shower passes at either)
+  assert.ok(pictureAt(12, 0.3) === pictureAt(12, 0.7), 'by its height');
+}
+
+// a still picture of the pool stands ten minutes for the light and the tide, and is painted again as a
+// shower comes on
+{
+  const session = fresh();
+  session.state.counts.algae = 5;
+  // a second past noon, at high water
+  const {wall, zone} = clock.momentAt({hour: 12 + 1 / 3600, phi: 0.5});
+  const keyAt = ms => {
+    session.keepTime(ms, zone);
+    return pictureKey(session);
+  };
+  const noon = keyAt(wall);
+  assert.strictEqual(keyAt(wall + 1000), noon);
+  assert.strictEqual(keyAt(wall + 598e3), noon, 'ten minutes less a moment');
+  assert.notStrictEqual(keyAt(wall + 600e3), noon, 'and ten minutes on');
+  assert.strictEqual(keyAt(wall + 1198e3), keyAt(wall + 600e3));
+  // a day and a half of it, the tide in and out three times, a minute at a time: one picture in ten
+  // minutes, and four more each time a shower comes on and passes by daylight
+  let paintings = 0;
+  let last = '';
+  let showers = 0;
+  let wasWet = false;
+  const minutes = 36 * 60;
+  for (let minute = 0; minute < minutes; minute++) {
+    const key = keyAt(wall + minute * 60e3);
+    paintings += key === last ? 0 : 1;
+    last = key;
+    const isWet = skyOf(session.state).rain > 0.5;
+    showers += isWet && !wasWet ? 1 : 0;
+    wasWet = isWet;
+  }
+  assert.ok(showers >= 1, 'it rained');
+  assert.ok(paintings >= minutes / 10, String(paintings));
+  assert.ok(paintings <= minutes / 10 + 8 * showers, String(paintings));
+  // the clock on the wall moved an hour on, the sea where it was: another picture
+  const here = keyAt(wall);
+  session.keepTime(wall, zone + 60);
+  assert.notStrictEqual(pictureKey(session), here, 'summer time');
+  // a shower coming on is seen within the ten minutes
+  const dry = clock.momentAt({hour: 12 + 100 / 3600, phi: clock.RAIN[0]});
+  session.keepTime(dry.wall, dry.zone);
+  const before = pictureKey(session);
+  const ramp = (clock.RAIN[1] - clock.RAIN[0]) * clock.TIDE_S;
+  assert.ok(ramp < 300, 'it comes on in under five minutes');
+  session.keepTime(dry.wall + 300e3, dry.zone);
+  assert.notStrictEqual(pictureKey(session), before, 'the rain is in it');
+}
+
+// what the bar and the toasts say of the tide: hours and minutes, the shore's own good time and what it
+// is worth, in both languages
+{
+  const zh = makeTranslator(() => 'zh');
+  for (const [seconds, english, chinese] of [
+    [0, 'under a minute', '不到 1 分鐘'],
+    [59.9, 'under a minute', '不到 1 分鐘'],
+    [60, '1 min', '1 分鐘'],
+    [3599, '59 min', '59 分鐘'],
+    [3600, '1 h 0 min', '1 小時 0 分'],
+    [11520, '3 h 12 min', '3 小時 12 分'],
+    [11579, '3 h 12 min', '3 小時 12 分'],
+    [clock.TIDE_S, '12 h 25 min', '12 小時 25 分'],
+  ]) {
+    assert.strictEqual(presentSpan(t, seconds), english);
+    assert.strictEqual(presentSpan(zh, seconds), chinese);
+  }
+  const [from, until] = clock.HIGH_WATER;
+  const reef = sim.HABITATS.find(habitat => habitat.id === 'reef').good;
+  /** The bar of a shore, the tide so many seconds short of a share of it. */
+  const cycle = (hab, share, short, translator, tide = 0) => {
+    const state = sim.newState(0);
+    state.wall = tideAt(share, 39800) - short * 1000;
+    state.hab = hab;
+    state.up = {...state.up, tide};
+    return presentHud(new Session(state, seeded()), translator, 1).cycle;
+  };
+  // low water on the pool, three hours and twelve and a half minutes before the tide is in
+  const low = cycle('tide', from, 11550, t);
+  assert.strictEqual(low.text, 'Low tide · high in 3 h 12 min');
+  assert.ok(!low.isPeak);
+  assert.strictEqual(
+    cycle('tide', from, 11550, zh).text,
+    '退潮 · 3 小時 12 分後漲潮',
+  );
+  assert.strictEqual(
+    cycle('tide', from, 30, t).text,
+    'Low tide · high in under a minute',
+  );
+  assert.strictEqual(
+    cycle('tide', from, 30, zh).text,
+    '退潮 · 不到 1 分鐘後漲潮',
+  );
+  // high water, and what it is worth with the pearl upgrade and without
+  const high = cycle('tide', until, 2730, t);
+  assert.strictEqual(high.text, 'High tide ×1.5 · 45 min left');
+  assert.ok(high.isPeak && high.progress > 66 && high.progress <= 100);
+  assert.strictEqual(
+    cycle('tide', until, 2730, zh, 2).text,
+    '漲潮 ×2 · 45 分鐘後退潮',
+  );
+  assert.strictEqual(
+    cycle('tide', until, 2730, t, 1).text,
+    'High tide ×1.75 · 45 min left',
+  );
+  // its last minute reads as a sentence in both languages, on both shores
+  assert.strictEqual(
+    cycle('tide', until, 30, t).text,
+    'High tide ×1.5 · under a minute left',
+  );
+  assert.strictEqual(
+    cycle('tide', until, 30, zh).text,
+    '漲潮 ×1.5 · 不到 1 分鐘後退潮',
+  );
+  assert.strictEqual(
+    cycle('reef', reef[1], 30, t).text,
+    'High water on the reef ×1.5 · under a minute left',
+  );
+  assert.strictEqual(
+    cycle('reef', reef[1], 30, zh).text,
+    '珊瑚礁漲潮 ×1.5 · 不到 1 分鐘後退潮',
+  );
+  // the whole of the pool's high water is four hours and eight minutes
+  assert.strictEqual(
+    cycle('tide', from, -1, t).text,
+    'High tide ×1.5 · 4 h 8 min left',
+  );
+  // the reef: the same sea, in for five hours and thirty-five minutes
+  assert.strictEqual(
+    cycle('reef', reef[0], -1, t).text,
+    'High water on the reef ×1.5 · 5 h 35 min left',
+  );
+  assert.strictEqual(
+    cycle('reef', reef[0], -1, zh).text,
+    '珊瑚礁漲潮 ×1.5 · 5 小時 35 分後退潮',
+  );
+  assert.strictEqual(
+    cycle('reef', reef[0], 3660, t).text,
+    'Low water on the reef · high in 1 h 1 min',
+  );
+  assert.strictEqual(
+    cycle('reef', reef[0], 3660, zh).text,
+    '珊瑚礁退潮 · 1 小時 1 分後漲潮',
+  );
+  // the reef's bar ends with its good time, as the pool's does
+  assert.ok(cycle('reef', reef[1], 60, t).progress >= 99);
+  assert.ok(cycle('reef', reef[1], -60, t).progress <= 1);
+  for (const language of ['en', 'zh']) {
+    const text = TEXT[language];
+    const say = makeTranslator(() => language);
+    // nothing of the tide is told in seconds any more
+    for (const key of ['low', 'high', 'reefLow', 'reefHigh']) {
+      assert.ok(!/\{0\}\s*(s\b|秒)/.test(text[key]), key);
+      assert.ok(text[key].includes('{0}'), key);
+    }
+    for (const key of ['high', 'reefHigh']) {
+      assert.ok(text[key].includes('×{1}'), key);
+    }
+    for (const gone of ['sunny', 'dusk', 'toastSun']) {
+      assert.ok(!(gone in text), gone);
+    }
+    // the toasts say what the tide is worth to this player
+    assert.ok(say('toastHigh', 1.75).includes('×1.75'));
+    assert.ok(say('toastReef', 2.5).includes('×2.5'));
+    assert.ok(!/\{\d\}/.test(say('toastHigh', 1.5) + say('toastReef', 1.5)));
+    // the deeds count high tides: a day of them, a week, a month
+    const deeds = sim.ACHIEVEMENTS.filter(deed => deed.kind === 'tides');
+    assert.deepStrictEqual(
+      deeds.map(deed => deed.n),
+      [2, 14, 60],
+    );
+    for (const deed of deeds) {
+      assert.ok(say('ach_tides', deed.n).includes(String(deed.n)));
+    }
+  }
+  assert.strictEqual(t('ach_tides', 14), 'Keep the pool through 14 high tides');
+  assert.strictEqual(zh('ach_tides', 14), '陪潮池度過 14 次漲潮');
+  // the jellyfish's hours are the hours the pool looks dark, as clock.js has them
+  const dark = hour =>
+    clock.isNight(clock.shareOfHour(hour) * clock.DAY_S + 1e-6);
+  assert.ok(dark(18.5) && !dark(18.49), 'from half past six');
+  assert.ok(dark(5.24) && !dark(5.25), 'to a quarter past five');
+  assert.ok(/6:30 in the evening to 5:15 in the morning/.test(TEXT.en.g_jelly));
+  assert.ok(/晚上 6 點半到清晨 5 點 15 分/.test(TEXT.zh.g_jelly));
+  // the second shore is told as it is: the same tide, and no sun to wait for
+  assert.ok(/shares the pool's tide/.test(TEXT.en.habBody));
+  assert.ok(/共用同一道潮水/.test(TEXT.zh.habBody));
+  assert.ok(!/sun|陽光|日照/.test(TEXT.en.habBody + TEXT.zh.habBody));
+  assert.ok(/by your own clock/.test(TEXT.en.backdropSmooth));
+  assert.ok(/依你當地時間/.test(TEXT.zh.backdropSmooth));
+  // the note to a save from before says twice a day, as the tide comes
+  assert.ok(Math.round(clock.DAY_S / clock.TIDE_S) === 2);
+  assert.ok(/twice a day/.test(TEXT.en.noteRealTime));
+  assert.ok(/一天漲落兩次/.test(TEXT.zh.noteRealTime));
+}
+
+// what to spend on is weighed against the wait for the best as the tide will make it, not as the moment
+// would: the same pool with the same nutrients chooses otherwise by where the tide stands
+{
+  const poolAt = (counts, n, phi) => {
+    const state = sim.newState(0);
+    Object.assign(state.counts, counts);
+    state.level = 6;
+    state.up = {tide: 4};
+    state.n = n;
+    state.wall = tideAt(phi, 39800);
+    return new Session(state, seeded());
+  };
+  const chosen = session =>
+    bestSpending(session.state, sim.rates(session.state));
+  const next = session => presentNextStep(session, t);
+  const [from, until] = clock.HIGH_WATER;
+  const tenSeconds = 10 / clock.TIDE_S;
+  // a crab is the best there is, some way off; a barnacle is in reach and pays for itself in 22 s
+  const few = {algae: 13, barnacle: 5, snail: 2};
+  // at low water the crab is 41 s away: the barnacle has paid for itself by then, and is bought
+  const atLow = poolAt(few, 11660, 0);
+  assert.strictEqual(chosen(atLow).id, 'barnacle');
+  assert.strictEqual(next(atLow), t('nextBuy', 'Barnacle', '242'));
+  // ten seconds before the tide is in, the crab is 22 s away and nothing is worth buying meanwhile:
+  // the moment's rate would still say 41 s, and buy the barnacle
+  const beforeHigh = poolAt(few, 11660, from - tenSeconds);
+  const still = sim.everyShore(beforeHigh.state);
+  assert.ok((22000 - 11660) / still > 40, 'at the rate of the moment');
+  assert.strictEqual(chosen(beforeHigh), null);
+  assert.strictEqual(
+    next(beforeHigh),
+    t('nextSave', 'Crab', sim.fmt(22000), '23s'),
+  );
+  // and the other way: in the middle of high water the crab is 23 s away, and the algae that pay for
+  // themselves in 36 s wait; ten seconds before the tide goes out it is 42 s away, and they are bought
+  const more = {algae: 22, barnacle: 7, snail: 3};
+  const atHigh = poolAt(more, 220, 0.5);
+  assert.strictEqual(chosen(atHigh), null);
+  assert.strictEqual(
+    next(atHigh),
+    t('nextSave', 'Crab', sim.fmt(22000), '23s'),
+  );
+  const beforeLow = poolAt(more, 220, until - tenSeconds);
+  assert.strictEqual(chosen(beforeLow).id, 'algae');
+  // the wait that is told is the same wait: with nothing in reach, low water's is longer than high's
+  beforeLow.state.n = 200;
+  assert.strictEqual(
+    next(beforeLow),
+    t('nextSave', 'Crab', sim.fmt(22000), '43s'),
+  );
 }
 
 console.log('session tests passed');

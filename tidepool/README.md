@@ -45,8 +45,17 @@ session after that.
   would leave the pool making less than it did.
 - **The pool** has room for so many creatures; expanding it makes room for
   more.
-- **The tide** comes and goes, and high water is worth more. The reef has no
-  tide: it has a six-minute day, and its sunlit first part is its high water.
+- **The tide** is a real one: it comes in twice a day, 12 hours 25 minutes
+  from one high water to the next, so it comes about 50 minutes later each
+  day. It is the same sea for everybody, whatever the clock on the wall
+  says. High water is worth more (half as much again, more with the pearl
+  upgrade) and lasts a little over four hours; the bar says how long is left
+  of it, or how long until the next. The reef shares the pool's tide and does
+  best while it is in too, for five and a half hours each time.
+- **The light** is your own day, by your computer's clock, the same hours
+  all year: dawn about half past five, dusk about six, dark from half past
+  six in the evening to a quarter past five in the morning. A shower passes
+  on the rising tide about once a day, by daylight, and leaves a rainbow.
 
 ### Taps, bubbles and visitors
 
@@ -54,14 +63,18 @@ session after that.
   of it. A tap is worth a little under half a second of what every shore
   makes, and its full share comes at most once a second: tapping faster
   shares it out.
-- **Bubbles** drift in only at high water (in sunlight on the reef, and more
-  rarely there), three at most at once. A glowing bubble is worth two and a
-  half seconds. The Helpful current upgrade brings in a bubble nobody caught,
-  as it fades, for a twentieth of its worth.
+- **Bubbles** drift in at every tide, three at most at once: one about
+  every ten seconds at high water and every twenty at low (more rarely on the
+  reef). A glowing bubble is worth two and a half seconds. The Helpful
+  current upgrade brings in a bubble nobody caught, as it fades, for a
+  twentieth of its worth.
 - **Visitors** (a hermit crab, a puffer, a turtle, a jellyfish and, rarely, a
   seahorse) drop by now and then once the pool holds five creatures. The
-  jellyfish comes only at night and makes the pool bloom. Greet one for a gift
-  and the shells it leaves; the seahorse also leaves a pearl.
+  jellyfish makes the pool bloom, and comes only by real night: between about
+  18:30 and 05:15 by your own clock. A pool looked at only by day never meets
+  it, and so never earns the deed for meeting all five kinds of visitor.
+  Greet one for a gift and the shells it leaves; the seahorse also leaves a
+  pearl.
 - **Shells** also wait on the sand once a day, more for each day in a row, up
   to a week. They buy ornaments to arrange the shore with; ornaments change
   nothing but the view.
@@ -128,9 +141,12 @@ The Tide Roe line has sixteen forms and six ends; more lines will come.
 ### Time away
 
 While the game is closed the pool keeps working at half rate, for up to four
-hours (more with the upgrade). Under a minute away pays nothing. Residents eat
-and warm at half rate meanwhile, and none molts. Coming back, you are told how
-long it was and what the pool gathered meanwhile.
+hours (more with the upgrade), at the same rate whatever the tide did
+meanwhile. Under a minute away pays nothing. No visitor comes while you are
+away, and night does not count; the high waters that began meanwhile are
+counted towards the deeds for keeping the pool through 2, 14 and 60 of them.
+Residents eat and warm at half rate meanwhile, and none molts. Coming back,
+you are told how long it was and what the pool gathered meanwhile.
 
 ## Inside Claude
 
@@ -190,12 +206,13 @@ takes in a bubble left to fade.
   egg (which keeps its cracks there) is left out of the picture and carried
   in a den along its foot instead: the pool's foreground (the rock walls)
   small, on black and on white; dots that say where each creature stood and
-  how it moves, the pool's clock and the painter's; and each kind's one
+  how it moves, how far the player's day has gone, how far the sea's tide,
+  and the painter's time; and each kind's one
   drawing in an atlas on black and on white (`stage.js`). The shader draws
   each creature where it is, thirty times a second, behind the foreground
   (`stage_shader.ts`). The picture holds no light, no tide and none of the
   scenery that moves by the clock: it is the pool at midday, and the shader
-  works the hour and the tide out from the clock's dot and the time it has
+  works the hour and the tide out from those two dots and the time it has
   played, darkens and tints the picture as the painter's light would, and
   draws the band of water the tide rises through under a moving edge, the
   walls over it. What moves under and on the water it draws too, by the
@@ -215,8 +232,9 @@ takes in a bubble left to fade.
   another. Nothing that moves by the clock is left to the picture. The den
   is hidden under sand
   drawn as the painter lays it, and the picture is painted again only when
-  a creature comes, goes or changes, when the pool's clock has come eight
-  seconds apart from the shader's count, and otherwise once an hour: each
+  a creature comes, goes or changes, when the player's clock has come eight
+  seconds apart from the shader's count (set back, or moved to summer time
+  or another zone), and otherwise once an hour: each
   new picture stands the creatures still for a moment. A kind shown fewer
   and nothing else, as after a resident's meal, waits five minutes for its
   picture, so that the meals of a while make one; an egg's cracks wait for
@@ -236,10 +254,11 @@ takes in a bubble left to fade.
   and the shader reads the dots and draws. Its file and values stay as they
   are and the swap is quick, but the shader starts over on a new picture
   all the same, its clock at nought: so the dots of a covered picture say
-  the pool's clock as it is when the cover comes off, and the cover shows
-  that very moment, and the creatures go on from where they stood. (The app
-  takes between a second and a half and two seconds to draw a shader first
-  once a backdrop shows again; the cover lasts just past that.) The picture
+  the hour and the tide as they are when the cover comes off, and the cover
+  shows that very moment, and the creatures go on from where they stood.
+  (The app takes between a second and a half and two seconds to draw a
+  shader first once a backdrop shows again; the cover lasts just past
+  that.) The picture
   holds nothing that moves, no style, class or timed change: one that hid
   its own cover was seen in the desktop app (at 90 to 130 KB) to keep the
   CPU busy and not to uncover, the pool frozen under it.
@@ -304,6 +323,19 @@ loaded:
 The next-step line tells what was done, beside the next step, until a pearl is
 spent or a spring tide ridden. Saves from 0.2 on load as they are.
 
+A save from 0.5 or before, whose day lasted six minutes and whose tide a
+minute and a half, is put on real time when it is first loaded, and a note
+says so once. Everything in it is kept. The count of tides seen stands, and
+goes on from the next real high water; the deeds for 10, 50 and 200 tides,
+where earned, become the deeds for 2, 14 and 60.
+
+Close the sessions that were open before the update. One still running 0.5
+beside a newer one shares its pool and goes on by its own rules: it counts a
+tide every minute and a half, so the count runs ahead and the deeds for a
+week and a month of tides come within hours, and it tells its three tide
+deeds again whenever it takes up the newer session's save. Nothing is lost by
+it and no deed counts twice; the newer session says nothing more of it.
+
 ## Working on it
 
 ### Layers
@@ -338,8 +370,25 @@ claude plugin test .       # the pane's own tests: plays the game through it
 ### Pacing
 
 `npm run pacing` plays the game by itself as several kinds of player and says
-how long each stage took: `node tools/pacing.js [days] [seeds] [player]`.
-Resident numbers are placeholders until they are paced.
+how long each stage took:
+`node tools/pacing.js [days] [seeds] [player] [dates]`. Each player sits down
+at hours of the clock (the mod's nine to five, the same by night, an evening
+of three hours, ten minutes three times a day, five minutes at lunch), and a
+run begins on a date: `START=2026-01-05`, in a zone `ZONE=480` minutes east
+of UTC. The sea is fifty minutes later each day and comes round in a
+fortnight, so with `dates` every seed is played from that many start dates,
+`STEP` days apart, and the figures are the spread over them; `PHI=0` starts a
+pool at low water and `PHI=0.34` as high water comes in.
+
+`docs/pacing.md` holds what was measured as the pool went onto real time,
+with nothing retuned: the pace is 0.5.4's (beside a working day the last
+kind is met on about day 14, the reef opens on day 6, and a pool only
+glanced at on the hour takes three times as long); a new pool's first spring
+tide comes a fifth sooner begun at high water and a fifth later at low; and
+a nine-to-five day gathers between about two thirds and one and a half times
+what an even tide would bring it, evened out over a fortnight. It also lists
+what the job that sets the pace would turn. Resident numbers are placeholders
+until they are paced.
 
 ### Style
 

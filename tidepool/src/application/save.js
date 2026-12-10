@@ -3,6 +3,7 @@
  * kept in. Storage itself is a port: `{read(), write(text)}`.
  */
 
+import * as clock from '../domain/clock.js';
 import {restoreResidents} from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
 
@@ -90,7 +91,72 @@ function bringToTheseRules(state) {
 }
 
 /**
- * Brings a stored pool up to date with the rules as they are now.
+ * The deeds of counting tides, from when a tide lasted a minute and a half,
+ * and what each is now that there are two a day. One earned then is earned
+ * still, under its new name only: a deed counts for what it adds once.
+ */
+const TIDE_DEEDS = {
+  tides_10: 'tides_2',
+  tides_50: 'tides_14',
+  tides_200: 'tides_60',
+};
+/** The note a save from before real time has told, named by its text. */
+const REAL_TIME_NOTE = 'noteRealTime';
+
+/**
+ * Brings a pool from before it kept the player's time onto the wall's
+ * clock. Nothing is owed for it, so it is not a change of `RULES`: the tide
+ * clock of those days (`tideT`) goes; the deeds are renamed; and no tide is
+ * counted for the time before, the high waters begun by now being taken as
+ * counted (or by the moment it was left, where the machine's clock has been
+ * set back since).
+ *
+ * A save that had the old clock and has never been on real time says once
+ * what has changed. One that has been (it has its count of high waters) and
+ * has the old clock again was saved by a session begun before the change
+ * and still open, which keeps what it does not know and adds its own clock:
+ * that is nothing to tell of again, each time such a session saves.
+ * @param {!Object<string, *>} state
+ * @param {!Object<string, *>} stored The pool as it was kept.
+ * @param {number} now Milliseconds.
+ */
+function bringToRealTime(state, stored, now) {
+  const isOnRealTime = Number.isFinite(stored.tideN);
+  if ('tideT' in stored) {
+    delete state.tideT;
+    if (!isOnRealTime) {
+      state.notes = [...new Set([...(state.notes || []), REAL_TIME_NOTE])];
+    }
+  }
+  for (const [was, is] of Object.entries(TIDE_DEEDS)) {
+    if (state.ach[was]) {
+      state.ach[is] = true;
+    }
+    delete state.ach[was];
+  }
+  if (!isOnRealTime) {
+    state.tideN = clock.highsBegun(Math.max(now, stored.last || 0));
+  }
+}
+
+/**
+ * Puts a pool read back at this moment with nothing owed for the time since
+ * it was kept, in what it gathers or in tides counted: for one taken back to
+ * as it stood, which nobody was away from meanwhile.
+ * @param {!Object<string, *>} state What `restoreState` made.
+ * @param {number} now Milliseconds.
+ */
+export function standAt(state, now) {
+  state.last = now;
+  state.wall = now;
+  state.tideN = Math.max(state.tideN, clock.highsBegun(now));
+}
+
+/**
+ * Brings a stored pool up to date with the rules as they are now. Its
+ * moment is the one it was left at: the time since has still to pass, and
+ * whoever took the pool up lets it (`secondsAway`), which is where the tides
+ * of the absence are counted.
  * @param {*} stored Whatever came out of storage.
  * @param {number} now Milliseconds.
  * @return {?Object<string, *>} A playable state, or null when it is not a save.
@@ -117,6 +183,10 @@ export function restoreState(stored, now) {
   }
   // the residents, made safe to play: a save from before them has none
   state.res = restoreResidents(stored.res);
+  bringToRealTime(state, stored, now);
+  // the pool's moment is where it was left; one that never said is at now
+  state.wall = stored.last || now;
+  state.zone = Number.isFinite(stored.zone) ? stored.zone : 0;
   if (state.shells === 0 && !stored.hab) {
     // visitors greeted before shells existed still left theirs
     state.shells = Object.values(state.visits).reduce((a, b) => a + b, 0);

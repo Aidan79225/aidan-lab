@@ -1,5 +1,14 @@
 // Little Tide Pool — the picture of the pool at one moment, painted through whatever 2D context it is handed:
 // the web page's canvas, or one that writes SVG. What is shown comes in as `view`; nothing here reads a screen.
+import {
+  bowAt,
+  dayS,
+  lightAt,
+  rainAt,
+  sunAt,
+  tideLevel as levelOf,
+  tidePhase,
+} from '../domain/clock.js';
 import * as R from '../domain/residents.js';
 import * as S from '../domain/sim.js';
 import * as A from './art.js';
@@ -177,32 +186,41 @@ function readyGlow(c, id, x, y, scale) {
 }
 
 /**
+ * The sky over the pool at its moment. The light is the player's own day
+ * (clock.js keeps its hours): light, a warm dusk, a blue night, dawn. A
+ * shower passes on the rising tide and leaves a rainbow, by daylight only:
+ * rain over stars has never been looked at.
  * @param {!Object<string, *>} st The pool.
- * @return {number} How high its water stands, 0 at low tide to 1 at high.
+ * @return {{dusk: number, night: number, rain: number, bow: number,
+ *     sun: {across: number, up: number}}} How far into dusk and into night
+ *     it is, how hard it rains and how bright the rainbow stands, 0 to 1
+ *     each, and where the sun is (clock.js's `sunAt`).
  */
-/**
- * How far into dusk and into night the pool is, 0 to 1 each: one day lasts
- * four tides, light, a warm dusk, a blue night, dawn. Dawn's warmth is gone
- * by the day's end, so that nothing jumps where the next begins.
- * @param {number} tideT The pool's tide clock.
- * @return {{dayP: number, dusk: number, night: number}} Where in the day,
- *     and the two.
- */
-function lightOf(tideT) {
-  const dayP = (tideT % 360) / 360;
-  const ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
-  const night = ramp(0.55, 0.66, dayP) - ramp(0.9, 1, dayP);
-  const dusk =
-    Math.max(0, 1 - Math.abs(dayP - 0.56) / 0.09) +
-    Math.max(0, 1 - Math.max((0.96 - dayP) / 0.06, (dayP - 0.96) / (1 - 0.96)));
-  return {dayP, dusk, night};
+function skyOf(st) {
+  const wall = st.wall || 0;
+  const seconds = dayS(wall, st.zone || 0);
+  const {dusk, night} = lightAt(seconds);
+  const phi = tidePhase(wall);
+  return {
+    dusk,
+    night,
+    rain: rainAt(phi) * (1 - night),
+    bow: bowAt(phi) * (1 - night),
+    sun: sunAt(seconds),
+  };
 }
 
+/**
+ * @param {!Object<string, *>} st The pool.
+ * @return {number} How high its water stands, 0 at low water to 1 at high:
+ *     the sea's own height, which rises and falls over six hours each; the
+ *     reef's water is drawn at one height always.
+ */
 function tideLevelOf(st) {
   if (S.habOf(st) === 'reef') {
     return 0.5;
   }
-  return S.isHighTide(st) ? 1 : 0;
+  return levelOf(tidePhase(st.wall || 0));
 }
 
 /**
@@ -648,12 +666,7 @@ function paintPool(c, view, tm, r) {
   const fy = scene.fy;
   const u = scene.u;
   const sy = surfaceY();
-  // one day lasts four tides: light, a warm dusk, a blue night, dawn
-  const {dayP, dusk, night} = lightOf(st.tideT);
-  const ramp = (a, b, x) => Math.max(0, Math.min(1, (x - a) / (b - a)));
-  // a shower passes once a day, and leaves a rainbow
-  const rain = Math.min(ramp(0.27, 0.3, dayP), 1 - ramp(0.37, 0.4, dayP));
-  const bow = Math.min(ramp(0.39, 0.42, dayP), 1 - ramp(0.48, 0.52, dayP));
+  const {dusk, night, rain, bow, sun} = skyOf(st);
   const turn = v => {
     const k = Math.max(-1, Math.min(1, v * 5));
     return Math.abs(k) < 0.18 ? (k < 0 ? -0.18 : 0.18) : k;
@@ -673,10 +686,10 @@ function paintPool(c, view, tm, r) {
   if (shows('sky')) {
     // the sun crosses the sky by day and sinks, large and orange, at dusk;
     // unseen, it goes back as the night lifts, and rises as the day ends
-    const sunK = Math.min(1, dayP / 0.6) - ramp(0.9, 0.97, dayP);
+    const sunK = sun.across;
     const sunX = W * (0.14 + 0.72 * sunK);
     const sunY = H * (0.135 - Math.sin(sunK * Math.PI) * 0.085);
-    const sunUp = 1 - ramp(0.56, 0.64, dayP) + ramp(0.97, 1, dayP);
+    const sunUp = sun.up;
     if (sunUp > 0.01) {
       const low = 1 - Math.sin(sunK * Math.PI);
       const sr = (11 + low * 6) * u;
@@ -833,7 +846,7 @@ function paintPool(c, view, tm, r) {
   if (shows('rays')) {
     // light: shafts from the surface, a moving net of caustics on the sand
     // shafts lean away from the sun, and swing back with it before dawn
-    const sunK = Math.min(1, dayP / 0.6) - ramp(0.9, 0.97, dayP);
+    const sunK = sun.across;
     const lean = (0.5 - (0.14 + 0.72 * sunK)) * 260 * u;
     c.globalCompositeOperation = 'lighter';
     for (let i = 0; i < 5; i++) {
@@ -1869,7 +1882,7 @@ export {
   driftSpot,
   visitorSpot,
   tideLevelOf,
-  lightOf,
+  skyOf,
   wantsOf,
   wantsBubble,
   readyGlow,

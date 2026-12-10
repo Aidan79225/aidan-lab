@@ -16,6 +16,7 @@ import {
   encodeSave,
   restoreState,
   secondsAway,
+  standAt,
 } from '../../application/save.js';
 import {
   asleepNews,
@@ -109,7 +110,14 @@ const NEWS = new Set([
   'residentReady',
   'residentMolted',
   'slotOpened',
+  'note',
 ]);
+
+/**
+ * @return How many minutes east of UTC the clock of the machine this runs on
+ *     stands at the moment `ms`, summer time included.
+ */
+const zoneOfMachine = (ms: number): number => -new Date(ms).getTimezoneOffset();
 
 /**
  * How much each piece of Claude's work stirs the water: a tool call that
@@ -206,12 +214,14 @@ const STAGE_FEWEST_MS = 5000;
 const STAGE_AHEAD_MS = 1000;
 
 /**
- * The GPU runs the pool's clock on by itself from the moment its picture
- * was painted for. Where the pool's own clock has come this many seconds
- * apart from that (time away, a save taken up, a spring tide), the picture
- * is painted anew, for that alone no sooner than so long after the last
- * time: a tide a little out of step does no harm, and a pool starting over
- * every few seconds would.
+ * The GPU runs the day and the tide on by itself from the moment its
+ * picture was painted for. Where the player's clock has come this many
+ * seconds apart from that (the machine's clock set, back or on; summer time
+ * come or gone; a journey to another zone), the picture is painted anew,
+ * for that alone no sooner than so long after the last time: a light a
+ * little out of step does no harm, and a pool starting over every few
+ * seconds would. Nothing the pool does sets it adrift: a spring tide, a
+ * save taken up and time away move neither the day nor the sea.
  */
 const STAGE_DRIFT_S = 8;
 const STAGE_DRIFT_FEWEST_MS = 60 * 1000;
@@ -281,7 +291,7 @@ const STAGE_AWAY_MS = 500;
  * by the same shader file with the same values. The swap is quick, but the
  * shader starts over on the new source all the same, its `time` at nought
  * again (measured in the desktop app): so a covered picture says, in its
- * dots, the pool's clock and the painter's as they are when the cover
+ * dots, the day, the tide and the painter's clock as they are when the cover
  * comes off, this long after the paint, and its cover shows that very
  * moment. The creatures stand still under the cover and go on from where
  * they stood.
@@ -435,8 +445,9 @@ export class Game {
   private backdrop: {at: number; source: string} | null = null;
   /** The stage's picture, what it shows (its creatures, and the kind whose
    * want), when it was painted, the cover its shader is to declare for its
-   * creatures, the pool's clock then, and how long it has played since, in
-   * milliseconds: what its shader has added to that clock. */
+   * creatures, the player's clock then (`poolClock`), and how long it has
+   * played since, in milliseconds: what its shader has added to that
+   * clock. */
   private stage: {
     cast: string;
     wants: string;
@@ -477,11 +488,25 @@ export class Game {
   /**
    * @param store Where the save is kept.
    * @param behind Where the saves behind it are kept.
+   * @param zoneAt How many minutes east of UTC the player's clock stands at
+   *     a moment: the machine's own, unless said.
    */
   constructor(
     private readonly store: SaveStore,
     private readonly behind: SaveStore,
-  ) {}
+    private readonly zoneAt: (ms: number) => number = zoneOfMachine,
+  ) {
+    this.keepTime(this.lastTick);
+  }
+
+  /**
+   * Puts the pool at `now` on the player's clock. The rules read no clock:
+   * this is where they are handed it, after whatever time has passed has
+   * been let pass.
+   */
+  private keepTime(now: number): void {
+    this.session.keepTime(now, this.zoneAt(now));
+  }
 
   get state() {
     return this.session.state;
@@ -597,7 +622,9 @@ export class Game {
     this.session.adopt(state);
     this.setLanguage(language);
     this.lastTick = now;
-    return this.comeBack(away);
+    const told = this.comeBack(away);
+    this.keepTime(now);
+    return told;
   }
 
   /**
@@ -795,8 +822,9 @@ export class Game {
     if (!state) {
       return null;
     }
-    // the pool is put back as it stood: nobody was away from it meanwhile
-    state.last = now;
+    // the pool is put back as it stood: nobody was away from it meanwhile,
+    // and no high water since it was kept is counted to it
+    standAt(state, now);
     this.remember('restore', now);
     return this.adopt(state, backup.save.lang, now);
   }
@@ -884,6 +912,7 @@ export class Game {
       // Had another session played on, `sync` would have taken its pool up
       // and counted from its save instead
       this.owe(this.comeBack(seconds));
+      this.keepTime(now);
       return [];
     }
     const notices: Notice[] = [];
@@ -894,6 +923,7 @@ export class Game {
         notices.push({text});
       }
     }
+    this.keepTime(now);
     return notices;
   }
 
@@ -921,7 +951,11 @@ export class Game {
       case 'bloom':
         return t('toastBloom');
       case 'peak':
-        return t(sim.habOf(this.state) === 'reef' ? 'toastSun' : 'toastHigh');
+        // the tide has just come in: what the shore makes is at its best
+        return t(
+          sim.habOf(this.state) === 'reef' ? 'toastReef' : 'toastHigh',
+          sim.rates(this.state).tideMult,
+        );
       case 'visitorArrived':
         return t('hintGuest');
       case 'achievement': {
@@ -930,6 +964,9 @@ export class Game {
       }
       case 'habitatOpened':
         return t('habBody', this.state.pearls).split('\n')[0] ?? '';
+      case 'note':
+        // a note is named by its text
+        return event.id ? t(event.id) : '';
       default:
         return '';
     }
@@ -1239,20 +1276,24 @@ export class Game {
   }
 
   /**
-   * The pool's clock at `now`, in seconds: its tide clock, which moves at
-   * each pass of time, and what has gone by since the last.
+   * The clock the stage plays the pool by at `now`, in seconds: the
+   * player's own, the moment as their clock has it, not wrapped to a day.
+   * The stage's shader runs on from the moment its picture says, and this
+   * is what it is held against: the two come apart only where the machine's
+   * clock is set or its zone changes.
    */
   private poolClock(now: number): number {
-    return this.session.state.tideT + Math.max(0, now - this.lastTick) / 1000;
+    return now / 1000 + this.zoneAt(now) * 60;
   }
 
   /**
    * The stage's picture at `now`: the pool with every creature left out,
    * carried in a den at its foot for the GPU to draw where it is at each
    * frame (stage.js), and without its light, its tide or its drifting
-   * scenery, which the GPU draws from the clock. The same picture as long as
-   * its creatures look the same: it is painted anew for them, for a clock
-   * that has come apart from the GPU's, and once in a long while. A picture
+   * scenery, which the GPU draws from the day and the tide. The same picture
+   * as long as its creatures look the same: it is painted anew for them,
+   * for a clock that has come apart from the GPU's, and once in a long
+   * while. A picture
    * that starts a shader (the first, one come back to after a while unasked,
    * one whose creatures cover more than the shader playing declares) lies
    * under a cover, and is handed with the cover taken off, otherwise the
@@ -1279,7 +1320,7 @@ export class Game {
     const clock = this.poolClock(now);
     let isAdrift = false;
     if (kept !== null) {
-      // its shader has shown the pool's clock run on from the paint for as
+      // its shader has shown the player's clock run on from the paint for as
       // long as it has been asked for: started over as the cover went, it
       // counts from the moment the picture says, which is that one. A gap
       // longer than a stage may go unasked is time its shader did not
@@ -1356,7 +1397,8 @@ export class Game {
       return poolPicture(this.session, {
         ...STAGE_PICTURE,
         time: pictureTime(now + ahead),
-        clock: clock + ahead / 1000,
+        at: now + ahead,
+        zone: this.zoneAt(now),
         wants: wants === '' ? null : wants,
         staged,
         covered: isCovered ? STAGE_COVERED : undefined,

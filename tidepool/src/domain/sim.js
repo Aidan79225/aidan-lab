@@ -1,4 +1,5 @@
 // Tide Pool — game rules. No DOM here, so the same file runs in the browser and in Node tests.
+import {HIGH_WATER, TIDE_S, highsBegun, tidePhase} from './clock.js';
 import {giftMult, newResidents} from './residents.js';
 
 // Each consumer needs `need` of its prey per individual to be fully fed.
@@ -54,19 +55,17 @@ for (const s of SPECIES) {
   s.hab = s.hab || 'tide';
 }
 // Each shore keeps its own creatures, size and decorations; nutrients, pearls and the book are shared.
-// The reef has no tide: it is the sun that feeds it, for the first part of every day.
+// Both stand in one sea (clock.js) and do best while the tide is in: the pool for the third of a tide
+// its water is high, the reef for the 45% of one that has high water in its middle.
 const HABITATS = [
-  {id: 'tide', pearls: 0},
-  {id: 'reef', pearls: 250},
+  {id: 'tide', pearls: 0, good: HIGH_WATER},
+  {id: 'reef', pearls: 250, good: [0.275, 0.725]},
 ];
-const DAY = 360;
-const SUN_UNTIL = 0.45;
+const HAB_BY_ID = Object.fromEntries(HABITATS.map(h => [h.id, h]));
 const RUN = ['life', 'counts', 'level', 'bloom', 'decor'];
 const BY_ID = Object.fromEntries(SPECIES.map(s => [s.id, s]));
 const COST_GROWTH = 1.15;
 const MILESTONES = [10, 25, 50, 100, 200, 300, 400];
-const TIDE_PERIOD = 90;
-const TIDE_HIGH_FROM = 60;
 const TIDE_BONUS = 1.5;
 // Room is cheap and plentiful: a pool is held back by what its creatures cost, not by its size, so
 // there is something to buy all the way up.
@@ -166,9 +165,10 @@ const ACHIEVEMENTS = [
   ['fed', 12],
   ['bloom', 1],
   ['bloom', 10],
-  ['tides', 10],
-  ['tides', 50],
-  ['tides', 200],
+  // a day of tides, a week of them, a month
+  ['tides', 2],
+  ['tides', 14],
+  ['tides', 60],
   ['taps', 100],
   ['taps', 1000],
   ['taps', 10000],
@@ -221,10 +221,14 @@ function newState(now) {
     counts,
     level: 0,
     care: 0,
-    tideT: 0,
     last: now || 0,
     bloom: 0,
     // these outlive a spring tide
+    // the moment the pool is at, on the wall's clock: milliseconds since 1970, how many minutes east of
+    // UTC the player's clock stands, and the high waters begun by then, each of which has been counted
+    wall: now || 0,
+    zone: 0,
+    tideN: highsBegun(now || 0),
     hab: 'tide',
     away: {},
     habs: {},
@@ -254,6 +258,10 @@ function newState(now) {
 const KEPT = [
   'rules',
   'refund',
+  'notes',
+  'wall',
+  'zone',
+  'tideN',
   'pearls',
   'spent',
   'up',
@@ -302,22 +310,33 @@ const speciesOf = st => SPECIES.filter(s => s.hab === habOf(st));
 // how many times the shores have been tended, over all tides
 const careLevel = st => st.care || 0;
 const careMult = st => Math.pow(1 + CARE_STEP, careLevel(st));
-// the good part of the cycle: high tide in the pool, sunlight on the reef
+// The good part of the tide on the shore the player stands on: whether it is now, how many seconds are
+// left of whichever part it is, and how far through the tide the shore is, counted from where its good
+// part ended, so that the good part comes last.
 function phase(st) {
-  if (habOf(st) === 'reef') {
-    const p = (st.tideT % DAY) / DAY;
-    const peak = p < SUN_UNTIL;
-    return {peak, left: (peak ? SUN_UNTIL - p : 1 - p) * DAY, p};
-  }
-  const x = st.tideT % TIDE_PERIOD;
-  const peak = x >= TIDE_HIGH_FROM;
-  return {
-    peak,
-    left: (peak ? TIDE_PERIOD : TIDE_HIGH_FROM) - x,
-    p: x / TIDE_PERIOD,
-  };
+  const [from, until] = HAB_BY_ID[habOf(st)].good;
+  const phi = tidePhase(st.wall || 0);
+  const peak = phi >= from && phi < until;
+  const next = peak ? until : phi < from ? from : from + 1;
+  return {peak, left: (next - phi) * TIDE_S, p: (phi - until + 1) % 1};
 }
 const isHighTide = st => phase(st).peak;
+// Counts the high waters begun by the pool's moment, each once: a clock set back counts none again.
+function countTides(st) {
+  const begun = highsBegun(st.wall);
+  if (!(begun > st.tideN)) {
+    return;
+  }
+  st.tides = (st.tides || 0) + begun - st.tideN;
+  st.tideN = begun;
+}
+// Puts the pool at a moment of the wall's clock, in a zone so many minutes east of UTC. The rules read
+// no clock themselves: whoever runs the pool hands the moment in.
+function setMoment(st, ms, zone) {
+  st.wall = ms;
+  st.zone = zone;
+  countTides(st);
+}
 const unlocked = (st, id) => {
   const list = speciesOf(st);
   const i = list.findIndex(s => s.id === id);
@@ -437,6 +456,59 @@ const awayRates = st =>
 const everyShore = st =>
   awayRates(st).reduce((sum, shore) => sum + shore.r.total, rates(st).total);
 
+// How long every shore together takes to gather so much, the tide turning as it will on each and all else
+// staying as it is: a wait of hours spans high water and low, and the moment's rate would tell it wrong.
+function secondsToGather(st, amount) {
+  if (!(amount > 0)) {
+    return 0;
+  }
+  const bonus = TIDE_BONUS + 0.25 * upLevel(st, 'tide');
+  const shores = [{hab: habOf(st), r: rates(st)}, ...awayRates(st)].map(
+    ({hab, r}) => ({good: HAB_BY_ID[hab].good, base: r.total / r.tideMult}),
+  );
+  const rateAt = phi =>
+    shores.reduce(
+      (sum, {good, base}) =>
+        sum + base * (phi >= good[0] && phi < good[1] ? bonus : 1),
+      0,
+    );
+  const edges = [...new Set(shores.flatMap(shore => shore.good))].sort(
+    (a, b) => a - b,
+  );
+  // what a whole tide gathers, a part at a time from one turn to the next
+  const parts = edges.map((edge, i) => {
+    const next = i + 1 < edges.length ? edges[i + 1] : edges[0] + 1;
+    return rateAt(((edge + next) / 2) % 1) * (next - edge) * TIDE_S;
+  });
+  const tide = parts.reduce((sum, part) => sum + part, 0);
+  if (!(tide > 0)) {
+    return Infinity;
+  }
+  const whole = Math.floor(amount / tide);
+  let left = amount - whole * tide;
+  let seconds = whole * TIDE_S;
+  let phi = tidePhase(st.wall || 0);
+  // the turns are walked by their place in the list, each part ending on a turn's own number: one worked
+  // out again past the tide's end would fall a hair short of itself and leave a part of nothing
+  let at = Math.max(
+    0,
+    edges.findIndex(edge => edge > phi),
+  );
+  for (let i = 0; i <= edges.length; i++) {
+    const next = edges[at] > phi ? edges[at] : edges[at] + 1;
+    const rate = rateAt(((phi + next) / 2) % 1);
+    const span = (next - phi) * TIDE_S;
+    if (rate * span >= left) {
+      return seconds + left / rate;
+    }
+    left -= rate * span;
+    seconds += span;
+    phi = edges[at];
+    at = (at + 1) % edges.length;
+  }
+  return seconds;
+}
+
 function earn(st, amount) {
   st.n += amount;
   st.life += amount;
@@ -466,9 +538,9 @@ function tick(st, dt) {
   if (was < 1 && st.bloom >= 1) {
     st.blooms = (st.blooms || 0) + 1;
   }
-  const before = Math.floor(st.tideT / TIDE_PERIOD);
-  st.tideT += dt;
-  st.tides += Math.floor(st.tideT / TIDE_PERIOD) - before;
+  // the pool's moment moves on by itself, so a pool nobody hands the time to still has its day and tide
+  st.wall += dt * 1000;
+  countTides(st);
 }
 
 function canBuy(st, id) {
@@ -756,7 +828,8 @@ function switchTo(st, hab, now) {
   return 0;
 }
 
-// Time away pays at a reduced, capped rate with the tide averaged out, on every shore.
+// Time away pays at a reduced, capped rate with the tide left out, on every shore. It asks only how
+// long: the pool's moment is not moved here.
 function offline(st, seconds) {
   const t = Math.max(
     0,
@@ -821,8 +894,8 @@ export {
   SPECIES,
   BY_ID,
   MILESTONES,
-  TIDE_PERIOD,
-  TIDE_HIGH_FROM,
+  TIDE_BONUS,
+  KEPT,
   MAX_LEVEL,
   PRESTIGE_AT,
   UPGRADES,
@@ -849,6 +922,7 @@ export {
   careCost,
   peakOf,
   everyShore,
+  secondsToGather,
   canTend,
   tend,
   lifeWaiting,
@@ -890,6 +964,7 @@ export {
   openHabitats,
   speciesOf,
   phase,
+  setMoment,
   switchTo,
   springTide,
   offline,

@@ -1,4 +1,5 @@
 // Little Tide Pool — drawing, input, saving. The rules live in sim.js.
+import {dayS, lightAt} from '../../domain/clock.js';
 import * as R from '../../domain/residents.js';
 import * as S from '../../domain/sim.js';
 import * as A from '../../presenter/art.js';
@@ -51,14 +52,43 @@ const Platform = window.Platform || {
 let lang = languageFor(navigator.language);
 const t = makeTranslator(() => lang);
 
+// ---------- the clock ----------
+/**
+ * For looking only: `?at=2026-06-21T18:00` starts the page's clock at that
+ * moment (local time unless it says otherwise), and `&speed=600` runs it
+ * that many times as fast, to watch the light and the tide go by. Such a
+ * page saves nothing.
+ */
+const LOOK = (() => {
+  const asked = new URLSearchParams(location.search);
+  const at = Date.parse(asked.get('at') || '');
+  const speed = Number(asked.get('speed'));
+  if (isNaN(at) && !(speed > 0)) {
+    return null;
+  }
+  const began = Date.now();
+  return {began, at: isNaN(at) ? began : at, speed: speed > 0 ? speed : 1};
+})();
+/** @return {number} The moment, in milliseconds: the only clock read here. */
+const nowMs = () =>
+  LOOK ? LOOK.at + (Date.now() - LOOK.began) * LOOK.speed : Date.now();
+
 // ---------- state ----------
-const session = new Session(S.newState(Date.now()));
+const session = new Session(S.newState(nowMs()));
 const store = localSave(SAVE_KEY);
 let st = session.state;
 let muted = false;
 let musicOff = false;
 let mode = 1; // muted silences everything; musicOff leaves the effects on
-let awayPending = 0;
+/** What the time away since the save came to, to tell of once the game starts. */
+let backPending = null;
+/** How many minutes east of UTC this machine's clock stands at a moment. */
+const zoneAt = ms => -new Date(ms).getTimezoneOffset();
+/** Puts the pool at this moment on the player's clock, time having passed. */
+const keepTime = () => {
+  const now = nowMs();
+  session.keepTime(now, zoneAt(now));
+};
 
 const lean = map =>
   Object.fromEntries(
@@ -69,7 +99,8 @@ const lean = map =>
         {dx: e[1].dx, dy: e[1].dy, lx: 0, ly: 0, swim: e[1].swim},
       ]),
   );
-let stopSaving = false; // set while a loaded save is waiting for the page to restart
+// set while a loaded save is waiting for the page to restart, and on a page that is only looked at
+let stopSaving = LOOK !== null;
 const snapshot = () => ({
   st,
   muted,
@@ -82,7 +113,7 @@ function save() {
   if (stopSaving) {
     return;
   }
-  st.last = Date.now();
+  st.last = nowMs();
   store.write(JSON.stringify(snapshot()));
 }
 function load() {
@@ -92,7 +123,7 @@ function load() {
   } catch (e) {
     raw = null;
   }
-  const kept = restoreState(raw && raw.st, Date.now());
+  const kept = restoreState(raw && raw.st, nowMs());
   if (!kept) {
     return;
   }
@@ -113,7 +144,9 @@ function load() {
     };
   }
   Object.assign(movedAway, raw.movedAway);
-  awayPending = secondsAway(st, Date.now());
+  // the time away passes here, so that the pool stands at this moment from
+  // its first picture on; what it came to is told when the game starts
+  backPending = session.welcomeBack(secondsAway(st, nowMs()));
 }
 
 // ---------- sound ----------
@@ -651,9 +684,7 @@ function buildPanel() {
 
 function refresh() {
   {
-    const p = (st.tideT % 360) / 360;
-    const k = x => Math.max(0, Math.min(1, x));
-    Music.setNight(k((p - 0.55) / 0.11) - k((p - 0.9) / 0.1));
+    Music.setNight(lightAt(dayS(st.wall, st.zone)).night);
   }
   const hud = presentHud(session, t, mode);
   fill($('n'), hud.nutrients);
@@ -768,8 +799,9 @@ function start() {
     /* no audio is fine */
   }
   Platform.gameplayStart();
-  if (awayPending >= 60) {
-    welcomeBack(awayPending);
+  if (backPending) {
+    tellBack(backPending);
+    backPending = null;
   }
   whenFree(() => {
     // the day's shells, once nothing else is being said
@@ -867,7 +899,12 @@ function dialog(title, body, buttons, art) {
   Platform.gameplayStop();
 }
 function welcomeBack(seconds) {
-  const back = presentTimeAway(t, session.welcomeBack(seconds));
+  tellBack(session.welcomeBack(seconds));
+  keepTime();
+}
+/** Says what a stretch away came to, if it came to anything. */
+function tellBack(timeAway) {
+  const back = presentTimeAway(t, timeAway);
   if (!back) {
     return;
   }
@@ -1148,7 +1185,7 @@ function goTo(hab) {
   for (const k of Object.keys(moved)) {
     delete moved[k];
   }
-  session.goTo(hab, Date.now());
+  session.goTo(hab, nowMs());
   Object.assign(moved, movedAway[hab]);
   delete movedAway[hab];
   for (const sp of S.SPECIES) {
@@ -1279,7 +1316,7 @@ $('btnReset').onclick = () =>
           {
             label: t('reset'),
             run() {
-              session.reset(Date.now());
+              session.reset(nowMs());
               st = session.state;
               for (const k of Object.keys(moved)) {
                 delete moved[k];
@@ -1644,9 +1681,16 @@ const REACTIONS = {
     setTimeout(() => beep(784, 0.45, 0.06), 260);
     Platform.happyTime();
   },
+  note(event) {
+    // a note is named by its text
+    toast(t(event.id), false);
+  },
   peak() {
     // the tide comes in with a splash against the walls
-    toast(t(st.hab === 'reef' ? 'toastSun' : 'toastHigh'), true);
+    toast(
+      t(st.hab === 'reef' ? 'toastReef' : 'toastHigh', S.rates(st).tideMult),
+      true,
+    );
     beep(392, 0.3, 0.05);
     setTimeout(() => beep(523, 0.4, 0.05), 150);
     for (let i = 0; i < 46; i++) {
@@ -1743,6 +1787,8 @@ function frame(now) {
       react(event);
     }
   }
+  // the rules read no clock: time has passed, and the pool is handed the moment
+  keepTime();
   for (const k of Object.keys(moved)) {
     // whatever was let go sinks, or swims, the rest of the way
     const m = moved[k];
@@ -1817,6 +1863,7 @@ function frame(now) {
   while (ripples.length && ripples[0].a >= 1) {
     ripples.shift();
   }
+  // the sea moves too slowly to need easing: this is for crossing to the other shore
   tideLevel += (tideLevelOf(st) - tideLevel) * Math.min(1, dt * 0.8);
 
   drawPool(tm, S.rates(st));
@@ -1833,7 +1880,7 @@ function frame(now) {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    hiddenAt = Date.now();
+    hiddenAt = nowMs();
     save();
     Music.pause();
     return;
@@ -1841,7 +1888,7 @@ document.addEventListener('visibilitychange', () => {
   Music.resume();
   if (hiddenAt) {
     prev = performance.now();
-    welcomeBack((Date.now() - hiddenAt) / 1000);
+    welcomeBack((nowMs() - hiddenAt) / 1000);
     hiddenAt = 0;
   }
 });
@@ -1852,6 +1899,8 @@ if (window.ResizeObserver) {
 }
 
 load();
+keepTime();
+tideLevel = tideLevelOf(st);
 buildPanel();
 resize();
 refresh();

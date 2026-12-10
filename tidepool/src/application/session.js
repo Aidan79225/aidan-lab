@@ -4,6 +4,7 @@
  * sound or storage, so the web page and the Claude mod drive the same one.
  */
 
+import * as clock from '../domain/clock.js';
 import * as R from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
 
@@ -16,14 +17,21 @@ const VISIT_SECONDS = {
   seahorse: 12,
 };
 
-/** A day of the sky that visitors keep, whatever the shore, in seconds. */
-const SKY_PERIOD = 360;
-const NIGHT_FROM = 0.62;
-const NIGHT_UNTIL = 0.92;
-
 const FIRST_DRIFT_AFTER = 2;
 const FIRST_VISIT_AFTER = 35;
 const DRIFT_SECONDS = 8;
+/**
+ * Bubbles come in all waters, thicker in a shore's good time: how many
+ * times longer the next is in coming, in the good time and out of it. Over
+ * a whole tide the pool has as many as when they came at high water only,
+ * one after another (1/3 / 2 + 2/3 / 4 = 1/3), and the reef as many as at
+ * four times the wait through its good time only (0.45 / 6 + 0.55 / 15
+ * against 0.45 / 4).
+ */
+const DRIFT_WAITS = {
+  tide: {good: 2, other: 4},
+  reef: {good: 6, other: 15},
+};
 const DRIFTS_AT_ONCE = 3;
 /** The current only brings in a bubble nobody caught, as it fades. */
 const DRIFT_FADING_AT = 0.95;
@@ -42,7 +50,10 @@ const TAP_REST = 1;
  * the floor. A bubble still has to be caught and a visitor greeted.
  */
 const STIR_SECONDS = 2;
-/** An absence shorter than this simply passes, as if the pool were watched. */
+/**
+ * An absence shorter than this simply passes, as if the pool were watched;
+ * in a longer one, or a moment moved by as much, a tide turns unseen.
+ */
 const SHORT_ABSENCE = 60;
 const STIR_FLOOR = 1;
 /**
@@ -185,7 +196,7 @@ export class Session {
    * Lets time pass.
    * @param {number} dt Seconds.
    * @param {{encounters: (boolean|undefined)}=} options Without encounters
-   *     nobody new comes by: for a title screen.
+   *     nobody new comes by and a save's notes wait: for a title screen.
    * @return {!Array<!SessionEvent>}
    */
   advance(dt, {encounters = true} = {}) {
@@ -198,6 +209,7 @@ export class Session {
     this.advanceDrifts_(dt, events);
     if (encounters) {
       this.advanceVisitor_(dt, events);
+      this.tellNotes_(events);
     }
     const isBloom = this.state.bloom >= 1;
     if (isBloom && !this.wasBloom_) {
@@ -220,19 +232,18 @@ export class Session {
   /** @private */
   advanceDrifts_(dt, events) {
     const state = this.state;
-    if (sim.isHighTide(state)) {
-      this.driftIn_ -= dt;
-      if (this.driftIn_ <= 0 && this.drifts.length < DRIFTS_AT_ONCE) {
-        const drift = {
-          x: 0.1 + this.random_() * 0.8,
-          p: 0,
-          span: DRIFT_SECONDS,
-        };
-        this.drifts.push(drift);
-        const rarity = sim.habOf(state) === 'reef' ? 4 : 1;
-        this.driftIn_ = (3.5 + this.random_() * 3) * rarity;
-        events.push({type: 'driftSpawned', drift});
-      }
+    this.driftIn_ -= dt;
+    if (this.driftIn_ <= 0 && this.drifts.length < DRIFTS_AT_ONCE) {
+      const drift = {
+        x: 0.1 + this.random_() * 0.8,
+        p: 0,
+        span: DRIFT_SECONDS,
+      };
+      this.drifts.push(drift);
+      const waits = DRIFT_WAITS[sim.habOf(state)];
+      const wait = sim.isHighTide(state) ? waits.good : waits.other;
+      this.driftIn_ = (3.5 + this.random_() * 3) * wait;
+      events.push({type: 'driftSpawned', drift});
     }
     for (const drift of this.drifts) {
       drift.p += dt / DRIFT_SECONDS;
@@ -286,10 +297,42 @@ export class Session {
     }
   }
 
-  /** @return {boolean} Whether the sky is dark enough for night visitors. */
+  /**
+   * Tells, once, what a save had to say of itself as it was read back
+   * (save.js): each note is named by its text. @private
+   */
+  tellNotes_(events) {
+    for (const id of this.state.notes || []) {
+      events.push({type: 'note', id});
+    }
+    delete this.state.notes;
+  }
+
+  /**
+   * Puts the pool at the moment it is on the wall's clock. Whoever runs
+   * the pool reads that clock and calls this after letting time pass, so
+   * that the pool's day and tide are the player's own. A moment nobody
+   * watched pass tells of no tide that turned in it.
+   * @param {number} ms Milliseconds since 1970.
+   * @param {number} zone How many minutes east of UTC the player's clock
+   *     stands.
+   */
+  keepTime(ms, zone) {
+    const state = this.state;
+    const moved = Math.abs(ms - state.wall) / 1000;
+    sim.setMoment(state, ms, zone);
+    if (moved >= SHORT_ABSENCE) {
+      this.wasPeak_ = sim.isHighTide(state);
+    }
+  }
+
+  /**
+   * @return {boolean} Whether the pool looks dark, by the player's own
+   *     clock: the only time its night visitors come.
+   */
   isNight() {
-    const p = (this.state.tideT % SKY_PERIOD) / SKY_PERIOD;
-    return p > NIGHT_FROM && p < NIGHT_UNTIL;
+    const state = this.state;
+    return clock.isNight(clock.dayS(state.wall, state.zone));
   }
 
   /**
@@ -519,9 +562,11 @@ export class Session {
    * @param {number} seconds
    * @return {!TimeAway} What was gathered, over how many paid minutes of
    *     how many away; nothing for a short absence, which simply passes.
+   *     Either way the pool's moment ends that many seconds on.
    */
   welcomeBack(seconds) {
     const state = this.state;
+    const until = state.wall + Math.max(0, seconds) * 1000;
     // still water is rested water
     this.stirsLeft_ = Math.min(
       STIRS_AT_ONCE,
@@ -546,6 +591,14 @@ export class Session {
       if (!isLong) {
         this.pending_.push(...R.tickResidents(state, short));
       }
+    }
+    // the tides of the absence are counted, and nothing else of them: no
+    // high water was paid for, and one that came in unseen is not told of
+    sim.setMoment(state, until, state.zone);
+    if (isLong) {
+      this.wasPeak_ = sim.isHighTide(state);
+    }
+    if (gained <= 0) {
       return {gained: 0, minutes: 0, awayMinutes: 0, ate};
     }
     return {

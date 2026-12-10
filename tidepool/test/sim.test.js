@@ -1,9 +1,13 @@
 // Run: node tidepool/test/sim.test.js
 import assert from 'assert';
+import * as C from '../src/domain/clock.js';
 import * as R from '../src/domain/residents.js';
 import * as S from '../src/domain/sim.js';
 
 const st = () => S.newState(0);
+const TIDE_MS = C.TIDE_S * 1000;
+/** The moment so far through a tide (0 low water, 0.5 high), some tides on. */
+const tideAt = (phi, tides = 0) => (tides + phi) * TIDE_MS;
 
 // a lone producer is always fed
 {
@@ -68,9 +72,16 @@ const st = () => S.newState(0);
   const s = st();
   s.counts.algae = 10;
   const low = S.rates(s).total;
-  s.tideT = S.TIDE_HIGH_FROM;
+  assert.ok(!S.isHighTide(s));
+  s.wall = tideAt(0.5);
   assert.strictEqual(S.rates(s).total, low * 1.5);
-  s.tideT = 89;
+  // a high water is counted as it begins
+  s.wall = tideAt(1 / 3) - 1000;
+  assert.ok(!S.isHighTide(s));
+  S.tick(s, 2);
+  assert.ok(S.isHighTide(s));
+  assert.strictEqual(s.wall, tideAt(1 / 3) + 1000);
+  assert.strictEqual(s.tides, 1);
   S.tick(s, 2);
   assert.strictEqual(s.tides, 1);
 }
@@ -94,7 +105,8 @@ const st = () => S.newState(0);
 {
   const s = st();
   s.counts.algae = 10;
-  s.tideT = S.TIDE_HIGH_FROM;
+  s.wall = tideAt(0.5);
+  assert.strictEqual(S.rates(s).total, 30);
   assert.strictEqual(S.offline(s, 30), 0);
   assert.strictEqual(S.offline(s, 100), 20 * 100 * 0.5);
   assert.strictEqual(S.offline(s, 1e9), 20 * 4 * 3600 * 0.5);
@@ -268,9 +280,9 @@ const st = () => S.newState(0);
   // and so it does while the game is closed, at the rate time away pays
   const still = S.offline(s, 100);
   assert.ok(still >= (alone / S.rates({...s, hab: 'tide'}).tideMult) * 50);
-  s.tideT = 10;
+  s.wall = tideAt(0.5);
   assert.ok(S.isHighTide(s));
-  s.tideT = 300;
+  s.wall = tideAt(0.1);
   assert.ok(!S.isHighTide(s));
   assert.strictEqual(S.switchTo(s, 'tide', 1000 + 3600e3), 0);
   assert.ok(S.habSeen(s, 'tide') && S.habSeen(s, 'reef'));
@@ -901,6 +913,301 @@ const raised = (form, gauge = {}, ready = true) => {
   const ids = R.FORMS.map(form => form.id).concat(R.STAGES);
   for (const word of ['gloom', 'champion', 'rookie', 'mega', 'ultimate']) {
     assert.ok(!ids.includes(word), word);
+  }
+}
+
+// one sea for both shores, and both do best while the tide is in: the pool for the third of a tide its
+// water is high, the reef for the 45% of one with high water in its middle
+{
+  const pool = st();
+  const reef = {...st(), hab: 'reef'};
+  const good = {tide: 0, reef: 0, poolOnly: 0};
+  const steps = 44700;
+  for (let i = 0; i < steps; i++) {
+    pool.wall = reef.wall = tideAt((i + 0.25) / steps, 3);
+    const isPool = S.isHighTide(pool);
+    const isReef = S.isHighTide(reef);
+    good.tide += isPool ? 1 : 0;
+    good.reef += isReef ? 1 : 0;
+    good.poolOnly += isPool && !isReef ? 1 : 0;
+    // the pool's water is high exactly where the sea stands at three quarters and over
+    assert.strictEqual(isPool, C.tideLevel(C.tidePhase(pool.wall)) >= 0.75);
+    // the reef's good time is longer, around the same high water: 0.225 of a tide either side of it
+    assert.strictEqual(isReef, Math.abs(C.tidePhase(reef.wall) - 0.5) < 0.225);
+  }
+  assert.strictEqual(good.tide, steps / 3);
+  assert.strictEqual(good.reef, steps * 0.45);
+  assert.strictEqual(good.poolOnly, 0);
+  // the edges of each, to the second
+  for (const [shore, from, until] of [
+    [pool, 1 / 3, 2 / 3],
+    [reef, 0.275, 0.725],
+  ]) {
+    shore.wall = tideAt(from) - 1000;
+    assert.ok(!S.isHighTide(shore));
+    assert.ok(Math.abs(S.phase(shore).left - 1) < 1e-6);
+    shore.wall = tideAt(from) + 1000;
+    assert.ok(S.isHighTide(shore));
+    assert.ok(
+      Math.abs(S.phase(shore).left - ((until - from) * C.TIDE_S - 1)) < 1e-6,
+    );
+    shore.wall = tideAt(until) - 1000;
+    assert.ok(S.isHighTide(shore));
+    assert.ok(Math.abs(S.phase(shore).left - 1) < 1e-6);
+    shore.wall = tideAt(until) + 1000;
+    assert.ok(!S.isHighTide(shore));
+    // from the end of one good time to the start of the next, over the low water between
+    assert.ok(
+      Math.abs(S.phase(shore).left - ((1 - until + from) * C.TIDE_S - 1)) <
+        1e-6,
+    );
+    // the bar runs from the end of one good time to the end of the next: the good time fills its end
+    assert.ok(S.phase(shore).p < 1e-4);
+    shore.wall = tideAt(from);
+    assert.ok(Math.abs(S.phase(shore).p - (1 - (until - from))) < 1e-9);
+    shore.wall = tideAt(until) - 1000;
+    assert.ok(S.phase(shore).p > 1 - 1e-4);
+    // at low water, the start of a tide, the wait is to the good time of the same tide
+    shore.wall = tideAt(0, 5);
+    assert.ok(Math.abs(S.phase(shore).left - from * C.TIDE_S) < 1e-6);
+  }
+  // over a whole tide each shore makes what it made when its good time was a share of a short cycle:
+  // a third at the tide's bonus for the pool, 45% for the reef, whatever the tide upgrade's level
+  for (const [hab, share, first] of [
+    ['tide', 1 / 3, 'algae'],
+    ['reef', 0.45, 'coral'],
+  ]) {
+    for (let level = 0; level <= 4; level++) {
+      const s = {...st(), hab, up: {tide: level}};
+      s.counts[first] = 10;
+      let sum = 0;
+      for (let i = 0; i < 6000; i++) {
+        s.wall = tideAt((i + 0.5) / 6000, 9);
+        sum += S.rates(s).tideMult;
+      }
+      const mean = 1 + share * (S.TIDE_BONUS + 0.25 * level - 1);
+      assert.ok(Math.abs(sum / 6000 - mean) < 1e-9, hab + ' at ' + level);
+    }
+  }
+  // a shore set aside is rated by the same sea, with its own good time
+  const s = st();
+  s.pearls = 250;
+  S.openHabitats(s);
+  s.counts.algae = 10;
+  S.switchTo(s, 'reef', 0);
+  s.counts.coral = 10;
+  const reefMade = S.rates(s).total;
+  const poolMade = S.everyShore(s) - reefMade;
+  assert.ok(reefMade > 0 && poolMade > 0);
+  s.wall = tideAt(0.3);
+  assert.strictEqual(S.rates(s).tideMult, 1.5);
+  assert.strictEqual(S.everyShore(s), reefMade * 1.5 + poolMade);
+  s.wall = tideAt(0.5);
+  assert.strictEqual(S.everyShore(s), (reefMade + poolMade) * 1.5);
+}
+
+// tides are counted by the wall's clock: one for each high water begun, however the moment is reached,
+// never one twice and never backwards
+{
+  const s = st();
+  for (let i = 0; i < 3 * C.TIDE_S; i += 50) {
+    S.tick(s, 50);
+  }
+  assert.strictEqual(s.tides, 3);
+  assert.strictEqual(s.wall, 3 * TIDE_MS);
+  assert.strictEqual(s.tideN, 3);
+  // handed a moment, it counts the high waters begun on the way
+  S.setMoment(s, tideAt(0.4, 10), 480);
+  assert.strictEqual(s.tides, 11);
+  assert.strictEqual(s.wall, tideAt(0.4, 10));
+  assert.strictEqual(s.zone, 480);
+  // a clock set back takes nothing away, and the way forward again is not counted twice
+  S.setMoment(s, tideAt(0.4, 4), 480);
+  assert.strictEqual(s.tides, 11);
+  assert.strictEqual(s.tideN, 11);
+  S.tick(s, C.TIDE_S * 2);
+  assert.strictEqual(s.tides, 11);
+  S.setMoment(s, tideAt(0.4, 10), 0);
+  assert.strictEqual(s.tides, 11);
+  S.setMoment(s, tideAt(0.4, 11), 0);
+  assert.strictEqual(s.tides, 12);
+  // a pool begun in the middle of a high water has not seen that one begin
+  const late = S.newState(tideAt(0.5, 1000));
+  assert.strictEqual(late.tides, 0);
+  S.tick(late, C.TIDE_S * 0.5);
+  assert.strictEqual(late.tides, 0);
+  S.tick(late, C.TIDE_S * 0.5);
+  assert.strictEqual(late.tides, 1);
+  // a day of tides, a week of them, a month: about two a day
+  const deeds = S.ACHIEVEMENTS.filter(a => a.kind === 'tides');
+  assert.deepStrictEqual(
+    deeds.map(a => a.id),
+    ['tides_2', 'tides_14', 'tides_60'],
+  );
+  const days = S.newState(tideAt(0, 2000));
+  S.tick(days, 86400);
+  assert.deepStrictEqual(
+    S.checkAchievements(days).map(a => a.id),
+    ['tides_2'],
+  );
+  S.tick(days, 86400 * 5.5);
+  assert.strictEqual(days.tides, 13);
+  assert.strictEqual(S.checkAchievements(days).length, 0);
+  S.tick(days, 86400);
+  assert.deepStrictEqual(
+    S.checkAchievements(days).map(a => a.id),
+    ['tides_14'],
+  );
+}
+
+// a spring tide has nothing to do with the light or the sea: the pool's moment stays where it is
+{
+  const s = S.newState(1000);
+  S.setMoment(s, tideAt(0.5, 77) + 123, -300);
+  const tides = s.tides;
+  s.life = S.lifeFor(2);
+  s.counts.algae = 7;
+  s.last = 5000;
+  assert.strictEqual(S.springTide(s), 2);
+  assert.strictEqual(s.counts.algae, 0);
+  assert.strictEqual(s.wall, tideAt(0.5, 77) + 123);
+  assert.strictEqual(s.zone, -300);
+  assert.strictEqual(s.tideN, 78);
+  assert.strictEqual(s.tides, tides);
+  assert.ok(S.isHighTide(s));
+  for (const key of ['wall', 'zone', 'tideN', 'tides']) {
+    assert.ok(S.KEPT.includes(key), key);
+  }
+  assert.ok(!('tideT' in S.newState(0)));
+}
+
+// time away asks only how long: it pays the same at high water as at low, and moves no clock
+{
+  const paid = phi => {
+    const s = st();
+    s.counts.algae = 5;
+    s.wall = tideAt(phi);
+    const got = S.offline(s, 1000);
+    assert.strictEqual(s.wall, tideAt(phi));
+    assert.strictEqual(s.tides, 0);
+    return got;
+  };
+  assert.strictEqual(paid(0.5), 5 * 1000 * 0.5);
+  assert.strictEqual(paid(0), paid(0.5));
+}
+
+// a wait is told through the tide as it will turn, not at the moment's rate
+{
+  const pool = phi => {
+    const s = st();
+    s.counts.algae = 10;
+    s.wall = tideAt(phi, 3);
+    return s;
+  };
+  const bonus = S.TIDE_BONUS;
+  // what the pool makes a second at low water
+  const still = S.rates(pool(0)).total;
+  const third = C.TIDE_S / 3;
+  const near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, b);
+  // within the water it stands in, the moment's rate
+  assert.ok(near(S.secondsToGather(pool(0), still * 100), 100));
+  assert.ok(near(S.secondsToGather(pool(0.5), still * bonus * 100), 100));
+  assert.strictEqual(S.secondsToGather(pool(0), 0), 0);
+  assert.strictEqual(S.secondsToGather(pool(0), -5), 0);
+  assert.strictEqual(S.secondsToGather(st(), 5), Infinity, 'nobody gathers');
+  // from low water: the rest of it at the still rate, then high water's
+  assert.ok(
+    near(
+      S.secondsToGather(pool(0), still * (third + bonus * 600)),
+      third + 600,
+    ),
+  );
+  // from the middle of high water, through it and on at the still rate
+  assert.ok(
+    near(
+      S.secondsToGather(pool(0.5), still * ((bonus * third) / 2 + 900)),
+      third / 2 + 900,
+    ),
+  );
+  // whole tides at a time: a tide gathers what its still rate and its good third come to
+  const tide = still * C.TIDE_S * (1 + (bonus - 1) / 3);
+  for (const phi of [0, 0.2, 0.4, 0.9]) {
+    assert.ok(near(S.secondsToGather(pool(phi), 7 * tide), 7 * C.TIDE_S));
+  }
+  // what it says is what ticking gives
+  {
+    const s = pool(0.3);
+    const told = S.secondsToGather(s, still * 4e4);
+    const before = s.n;
+    for (let i = 0; i < Math.floor(told); i++) {
+      S.tick(s, 1);
+    }
+    assert.ok(
+      Math.abs(s.n - before - still * 4e4) < still * bonus,
+      String(s.n - before),
+    );
+  }
+  // and past the tide's end, where the walk begins again at low water: on the pool alone and with the
+  // reef stood on beside it, for most of a tide's worth and for seven tides less a little
+  {
+    const alone = phi => pool(phi);
+    const beside = phi => {
+      const s = pool(phi);
+      s.pearls = 250;
+      S.openHabitats(s);
+      assert.strictEqual(S.switchTo(s, 'reef', 0), 0);
+      s.counts.coral = 4;
+      assert.ok(S.everyShore(s) > S.rates(s).total, 'both shores gather');
+      return s;
+    };
+    for (const make of [alone, beside]) {
+      for (const phi of [0.5, 0.9, 0.999]) {
+        // what a whole tide gathers, by ticking
+        const whole = make(phi);
+        for (let i = 0; i < C.TIDE_S / 10; i++) {
+          S.tick(whole, 10);
+        }
+        const most = S.everyShore(make(0.5));
+        for (const amount of [0.9 * whole.n, 7 * whole.n - most * 60]) {
+          const s = make(phi);
+          const told = S.secondsToGather(s, amount);
+          for (let i = 0; i < Math.floor(told / 10); i++) {
+            S.tick(s, 10);
+          }
+          S.tick(s, told % 10);
+          assert.ok(
+            Math.abs(s.n - amount) < most * 60,
+            `${phi}: ${told} s gathered ${s.n} of ${amount}`,
+          );
+        }
+      }
+    }
+  }
+  // the tide upgrade is in it, and a shore set aside gathers too, by its own good time
+  {
+    const s = pool(0);
+    s.up = {...s.up, tide: 2};
+    assert.ok(
+      near(
+        S.secondsToGather(s, still * (third + (bonus + 0.5) * 600)),
+        third + 600,
+      ),
+    );
+    const both = pool(0.3);
+    both.pearls = 250;
+    S.openHabitats(both);
+    assert.strictEqual(S.switchTo(both, 'reef', 0), 0);
+    both.counts.coral = 0;
+    // the reef stood on makes nothing; the pool set aside is at low water for a thirtieth of a tide more
+    const until = (1 / 3 - 0.3) * C.TIDE_S;
+    const rate = S.everyShore(both);
+    assert.ok(rate > 0);
+    assert.ok(
+      near(
+        S.secondsToGather(both, rate * until + rate * bonus * 50),
+        until + 50,
+      ),
+    );
   }
 }
 

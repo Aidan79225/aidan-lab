@@ -5,16 +5,19 @@
  * foot) and the plain picture, lit and with everyone in it.
  *
  *   node tools/shader_cpu/pictures.js --out _emu/pictures --time 1234.5
- *       --tideT 0 --ahead 0,1.5 --without moving
+ *       --hour 18.5 --tide 0.5 --ahead 0,1.5 --without moving
  *
  * writes <pool>_stage.svg, painted at --time (seconds, the painter's
- * clock) with the pool's tide clock at --tideT (0 to 360 is one day: day
- * until about 195, dusk about 200, night from 240, dawn about 345; a tide
- * pool's tide is high in the last third of every 90), and for each number
- * in --ahead, <pool>_plain_<ahead>.svg: the plain picture that much later
- * on both clocks, to set beside the shader's frame at that time, its water
- * as high as the stage has it then (the stage eases the tide from one
- * height to the other; the painter steps it). --without leaves parts of
+ * clock) for the moment whose hour on the player's clock is --hour (0 to
+ * 24: 12 unless given; full night from 19.25 to 4.5, dusk deepest at 18,
+ * dawn at 5.5) and whose tide is --tide of its way through (0 at low
+ * water, 0.5 at high, short of 1; 0 unless given; the shower falls from
+ * 0.2 to 0.232 and its rainbow stands from 0.23 to 0.262, by daylight
+ * only). --at 2026-12-11T18:30:00+08:00 with --zone 480 (minutes east of
+ * UTC) gives a real moment in their place, whose tide is the sea's own
+ * then. And for each number in --ahead, <pool>_plain_<ahead>.svg: the
+ * plain picture that many seconds later on every clock, to set beside the
+ * shader's frame at that time. --without leaves parts of
  * the painter's scenery out of the plain pictures (pool_painter.js's
  * `SCENERY`, with commas between), for a shader that does not draw them
  * yet; 'moving' is all of them but the light. --bloom 1 puts the pool in
@@ -37,8 +40,9 @@ import {mkdirSync, writeFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 
 import {poolPicture} from '../../src/adapter/claude/pool_picture.js';
-import {PICTURE, tideLevelAt} from '../../src/adapter/claude/stage.js';
+import {PICTURE} from '../../src/adapter/claude/stage.js';
 import {Session} from '../../src/application/session.js';
+import {momentAt} from '../../src/domain/clock.js';
 import * as R from '../../src/domain/residents.js';
 import * as sim from '../../src/domain/sim.js';
 import {SCENERY, SHOWN} from '../../src/presenter/pool_painter.js';
@@ -132,23 +136,35 @@ const POOLS = {
  * @param {string} pool One of `POOLS`.
  * @param {!Object} options As `poolPicture` takes them, without the time.
  * @param {number} time The painter's clock, in seconds.
- * @param {number} tideT The pool's tide clock.
+ * @param {{wall: number, zone: number}} moment The pool's moment, in
+ *     milliseconds, and how far east of UTC the player's clock stands, in
+ *     minutes: the stage's dots say it, and the painter lights a plain
+ *     picture and raises its water by it.
  * @param {boolean} isBlooming Whether the pool is in bloom.
  * @return {string} The picture, as an Svg document.
  */
-function pictureOf(pool, options, time, tideT, isBlooming) {
+function pictureOf(pool, options, time, moment, isBlooming) {
   const state = POOLS[pool]();
-  state.tideT = tideT;
+  state.wall = moment.wall;
+  state.zone = moment.zone;
   state.bloom = isBlooming ? 1 : 0;
-  // a picture to set beside the stage's has its water where the stage does
-  const tideLevel = options.isStaging
-    ? undefined
-    : tideLevelAt(tideT, sim.habOf(state) === 'reef');
-  return poolPicture(new Session(state, () => 0.5), {
-    ...options,
-    time,
-    tideLevel,
-  });
+  return poolPicture(new Session(state, () => 0.5), {...options, time});
+}
+
+/**
+ * @param {!Object<string, string>} given The command line's options.
+ * @return {{wall: number, zone: number}} The moment they name: --at and
+ *     --zone, or else --hour and --tide.
+ */
+function momentOf(given) {
+  if (given.at !== '') {
+    const wall = Date.parse(given.at);
+    if (!Number.isFinite(wall)) {
+      throw new Error(`--at ${given.at}: not a moment`);
+    }
+    return {wall, zone: Number(given.zone)};
+  }
+  return momentAt({hour: Number(given.hour), phi: Number(given.tide)});
 }
 
 /**
@@ -173,7 +189,10 @@ function main() {
   const given = optionsOf(process.argv.slice(2), {
     out: join(OUT, 'pictures'),
     time: '1234.5',
-    tideT: '0',
+    hour: '12',
+    tide: '0',
+    at: '',
+    zone: '0',
     ahead: '0',
     without: '',
     bloom: '0',
@@ -183,7 +202,8 @@ function main() {
   });
   const out = resolve(given.out);
   const time = Number(given.time);
-  const tideT = Number(given.tideT);
+  const moment = momentOf(given);
+  const later = seconds => ({...moment, wall: moment.wall + seconds * 1000});
   const isBlooming = given.bloom === '1' || given.bloom === 'true';
   const isCovered = given.cover === '1' || given.cover === 'true';
   const stage = isCovered ? {...STAGE, covered: COVERED} : STAGE;
@@ -198,20 +218,20 @@ function main() {
       throw new Error(`--pools ${pool}: not one of ${Object.keys(POOLS)}`);
     }
     const files = [
-      [`${pool}_stage.svg`, pictureOf(pool, stage, time, tideT, isBlooming)],
+      [`${pool}_stage.svg`, pictureOf(pool, stage, time, moment, isBlooming)],
     ];
     if (isCovered) {
       const lead = COVERED.lead;
       files.push([
         `${pool}_plain_cover.svg`,
-        pictureOf(pool, plain, time + lead, tideT + lead, isBlooming),
+        pictureOf(pool, plain, time + lead, later(lead), isBlooming),
       ]);
     }
     for (const ahead of listOf(given.ahead)) {
-      const later = Number(ahead);
+      const on = Number(ahead);
       files.push([
         `${pool}_plain_${ahead}.svg`,
-        pictureOf(pool, plain, time + later, tideT + later, isBlooming),
+        pictureOf(pool, plain, time + on, later(on), isBlooming),
       ]);
     }
     for (const [name, svg] of files) {

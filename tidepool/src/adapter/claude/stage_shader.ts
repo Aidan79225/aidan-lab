@@ -10,16 +10,19 @@
  * starts over on that one and shows its den's creatures. The den, at the
  * picture's foot, carries the pool's foreground drawn small on black and
  * on white, dots that say where each creature stood and how it moves and
- * what the pool's clock and the painter's were, and each kind of
- * creature's one drawing in an atlas on black and on white.
+ * where in the player's day and the sea's tide the picture was painted for
+ * and what the painter's clock was, and each kind of creature's one
+ * drawing in an atlas on black and on white.
  *
- * Every frame, the two clocks are run on from the dots by the seconds since
- * the picture came. From the pool's clock, as the painter has them: how far
- * into dusk and night the pool is, which lights the whole picture, painted
- * unlit; and how high the tide stands, eased from one height to the other,
- * up to which the water is drawn over the picture's sky, between the rock
- * walls. Each creature is drawn where it is now, as the painter would have
- * it: swinging back and forth and up and down, facing the way it goes and
+ * Every frame, the day, the tide and the painter's clock are run on from
+ * the dots by the seconds since the picture came. From the day, as the
+ * painter has it (clock.js keeps its hours): how far into dusk and night
+ * the pool is, which lights the whole picture, painted unlit, and where
+ * the sun is. From the tide: how high the sea stands, up to which the
+ * water is drawn over the picture's sky, between the rock walls, and by
+ * daylight the shower that passes as it rises and the rainbow after. Each
+ * creature is drawn where it is now, as the painter would have it:
+ * swinging back and forth and up and down, facing the way it goes and
  * narrow as it turns, leaning about its foot, hopping, bobbing and
  * stretching, or riding the surface wave; as high as the tide has it; in
  * the order the painter put them down, behind the rock walls, under the
@@ -130,7 +133,7 @@ const COVERED_B = 92;
 const COVERED_NEAR = 12;
 
 /** How many dots the header takes, each kind, and each creature. */
-const HEADER_DOTS = 9;
+const HEADER_DOTS = 10;
 const KIND_DOTS = 5;
 const CREATURE_DOTS = 7;
 
@@ -192,34 +195,35 @@ const HALF_WHOLE = 4095;
 const TWO_THIRDS_WHOLE = 65535;
 const THIRD_WHOLE = 255;
 
-/** The pool's clock (stage.js, sim.js): how long a day is, in seconds; how
- * long a tide, and from when in it the water is high; how long the water
- * takes to rise or fall here; and how high the reef's stands, always. */
-const DAY = 360;
-const TIDE_PERIOD = 90;
-const TIDE_HIGH_FROM = 60;
-const TIDE_EASE = 4;
+/** The stage's two clocks (stage.js, clock.js): how long the player's day
+ * is, in seconds, and the sea's tide, low water to low water; and how high
+ * the reef's water stands, always. */
+const DAY = 86400;
+const TIDE_S = 44700;
 const REEF_LEVEL = 0.5;
 
 /** How many seconds the painter's clock is wrapped to in its dot. */
 const TM_SPAN = 4096;
 
-/** Where in the day (pool_painter.js's `lightOf`), 0 to 1, the night
- * comes on, from the first to the second, and lifts, from the third to the
- * day's end; and where the dusk and the dawn are deepest, and how far
- * before that each reaches (the dusk after it too; the dawn is gone by the
- * day's end, so that nothing jumps where the next begins). */
-const NIGHT_FROM = 0.55;
-const NIGHT_FULL = 0.66;
-const NIGHT_UNTIL = 0.9;
-const DUSK_AT = 0.56;
-const DUSK_REACH = 0.09;
-const DAWN_AT = 0.96;
-const DAWN_REACH = 0.06;
+/** Where in the day (clock.js's `lightAt`), 0 to 1 from six in the
+ * morning, the night comes on, from the first to the second, and lifts,
+ * from the third to the day's end; and where the dusk and the dawn are
+ * deepest, and how far before that each reaches (the dusk after it too;
+ * the dawn is gone by the day's end, so that nothing jumps where the next
+ * begins). Each is an hour of clock.js's `LIGHT_HOURS` as a share of the
+ * day, written whole: 17:45, 19:15 and 04:30; 18:00 and an hour and a
+ * quarter; 05:30 and an hour. */
+const NIGHT_FROM = 0.4895833333333333;
+const NIGHT_FULL = 0.5520833333333334;
+const NIGHT_UNTIL = 0.9375;
+const DUSK_AT = 0.5;
+const DUSK_REACH = 0.052083333333333336;
+const DAWN_AT = 0.9791666666666666;
+const DAWN_REACH = 0.041666666666666664;
 
 /** By when in the day the sun is back where it rises, and from when it
- * does: it is whole as the day ends. */
-const SUN_BACK = 0.97;
+ * does (05:15): it is whole as the day ends. */
+const SUN_BACK = 0.96875;
 
 /** Where the water's surface stands (pool_painter.js's `surfaceYOf`), as
  * a share of the picture's height: at low tide, and how much higher at
@@ -408,7 +412,7 @@ const SHAFT_SPREAD = 0.5;
 const SHAFT_LEAN = 325;
 const SUN_FROM = 0.14;
 const SUN_ACROSS = 0.72;
-const SUN_UNTIL = 0.6;
+const SUN_UNTIL = 0.5208333333333334;
 const SHAFT_R = 255;
 const SHAFT_G = 255;
 const SHAFT_B = 220;
@@ -483,9 +487,9 @@ const SCHOOL_ALPHA = 0.38;
  * far under it, half so thick and so strong. The rain's rings on it: how
  * many, how many times a second each spreads anew, how wide and high one
  * starts and how much it grows, how far under the wave it lies, half its
- * line's thickness, and how strong it starts. When in the day it rains: it
- * comes on from the first to the second, and stops from the third to the
- * fourth.
+ * line's thickness, and how strong it starts. When in the tide it rains,
+ * as shares of it from low water (clock.js's `RAIN`): it comes on from the
+ * first to the second, and stops from the third to the fourth.
  */
 const LINE_PARTS = 40;
 const LINE_HALF = 1.25;
@@ -502,10 +506,10 @@ const RING_HIGHER = 3.125;
 const RING_DOWN = 2;
 const RING_HALF = 0.65;
 const RING_ALPHA = 0.75;
-const RAIN_FROM = 0.27;
-const RAIN_FULL = 0.3;
-const RAIN_EASING = 0.37;
-const RAIN_UNTIL = 0.4;
+const RAIN_FROM = 0.2;
+const RAIN_FULL = 0.206;
+const RAIN_EASING = 0.226;
+const RAIN_UNTIL = 0.232;
 
 /**
  * A bloom (pool_painter.js): its gold over all the water, from one colour
@@ -648,7 +652,8 @@ const SPARKLE_ALPHA = 0.95;
  * The sun (pool_painter.js), which crosses the sky as the shafts lean
  * away from it (`SUN_FROM`): how far down the picture it stands at its
  * lowest, as a share of the picture's height, and how much higher at its
- * highest; from when in the day it fades, and by when it is gone; its size
+ * highest; from when in the day it fades, and by when it is gone (17:30
+ * and 18:30, clock.js's hours); its size
  * at its highest, and how much larger at its lowest; its green at its
  * highest, and how much less at its lowest; its glow's blue and its own,
  * likewise; from how many of its sizes out the glow fades, and to how
@@ -657,8 +662,8 @@ const SPARKLE_ALPHA = 0.95;
  */
 const SUN_DOWN = 0.135;
 const SUN_CLIMB = 0.085;
-const SUN_FADES = 0.56;
-const SUN_GONE = 0.64;
+const SUN_FADES = 0.4791666666666667;
+const SUN_GONE = 0.5208333333333334;
 const SUN_SIZE = 13.75;
 const SUN_LARGER = 7.5;
 const SUN_G = 250;
@@ -675,8 +680,9 @@ const SUN_GLOW_END_B = 190;
 const SUN_PARTS = 16;
 
 /**
- * The rainbow (pool_painter.js): when in the day it comes, from the first
- * to the second, and goes, from the third to the fourth; how far across
+ * The rainbow (pool_painter.js): when in the tide it comes, from the first
+ * to the second, and goes, from the third to the fourth (clock.js's
+ * `BOW`); how far across
  * the picture its middle is, as a share of the picture's width, and how
  * far under the water's surface; its outermost band's size; half a band's
  * width, each band lying a whole width within the last; how strong; in
@@ -684,10 +690,10 @@ const SUN_PARTS = 16;
  * level, below which the water hides it; and its bands' colours, from the
  * outermost in.
  */
-const BOW_COMES = 0.39;
-const BOW_FULL = 0.42;
-const BOW_GOES = 0.48;
-const BOW_GONE = 0.52;
+const BOW_COMES = 0.23;
+const BOW_FULL = 0.236;
+const BOW_GOES = 0.256;
+const BOW_GONE = 0.262;
 const BOW_X = 0.42;
 const BOW_DOWN = 50;
 const BOW_SIZE = 170;
@@ -1190,13 +1196,15 @@ const COVER = 2;
  * shapes' pads and all: the light's lines on the sand; what else lies
  * under the creatures (the far school, the surface's lines, the rain's
  * rings); and what lies over them (a bloom's lights, specks, bubbles,
- * foam, sparkles); what is drawn on the sky; the dark weed in the
- * corners; and what shows after dark (stars, moon, the moon's path, the
- * specks' glow). */
+ * foam, sparkles); what is drawn on the sky (the most is a low sun's
+ * glow at low water, in the shower as its rainbow comes: the day and the
+ * tide turn each by itself, so any hour may meet any water); the dark weed
+ * in the corners; and what shows after dark (stars, moon, the moon's path,
+ * the specks' glow). */
 const CAUSTIC_COVER = 0.09;
 const UNDER_COVER = 0.065;
 const OVER_COVER = 0.072;
-const SKY_COVER = 0.22;
+const SKY_COVER = 0.25;
 const WEED_COVER = 0.054;
 const DARK_COVER = 0.093;
 
@@ -1331,14 +1339,20 @@ const sunAcross = (dayP: number): number =>
   min(1, dayP / SUN_UNTIL) - ramp(NIGHT_UNTIL, SUN_BACK, dayP);
 
 /**
- * @param dayP Where in its day the pool is, 0 to 1.
- * @return How hard it rains, 0 to 1 (pool_painter.js).
+ * @param phi How far through the tide the sea is, 0 at low water to 1.
+ * @return How hard the shower falls, 0 to 1, were it day (clock.js's
+ *     `rainAt`): it passes as the tide rises.
  */
-const rainOf = (dayP: number): number =>
-  min(
-    ramp(RAIN_FROM, RAIN_FULL, dayP),
-    1 - ramp(RAIN_EASING, RAIN_UNTIL, dayP),
-  );
+const rainOf = (phi: number): number =>
+  min(ramp(RAIN_FROM, RAIN_FULL, phi), 1 - ramp(RAIN_EASING, RAIN_UNTIL, phi));
+
+/**
+ * @param phi How far through the tide the sea is, 0 at low water to 1.
+ * @return How bright the rainbow stands, 0 to 1, were it day (clock.js's
+ *     `bowAt`): it follows the shower.
+ */
+const bowOf = (phi: number): number =>
+  min(ramp(BOW_COMES, BOW_FULL, phi), 1 - ramp(BOW_GOES, BOW_GONE, phi));
 
 /**
  * @param onBlack Something as drawn on black.
@@ -1413,11 +1427,13 @@ const fishAt = (one: number, vertex: number, tm: number, top: number): vec4 => {
  * column is the header: how many creatures, 1 if the dots read right, why
  * not if they do not (`FIRST_WRONG`), and how far the atlas on white is
  * from the one on black (the first texel); the den's two edges, how
- * strong the rain's veil is now, and 1 for the reef (the second); the
- * pool's clock and the painter's when the picture was painted (the
- * third); as the pool's clock has it now: how
- * high the tide stands, 0 to 1, how far into dusk and into night the pool
- * is, and where in its day (the fourth); and of the shafts of light now:
+ * strong the rain's veil is now, and 1 for the reef (the second); where
+ * in the player's day the picture was painted for, in seconds, the
+ * painter's clock then, and now how hard it rains and how bright the
+ * rainbow stands, 0 to 1 each (the third); as the day and the tide have
+ * it now: how high the water stands, 0 to 1, how far into dusk and into
+ * night the pool is, and where in its day (the fourth); and of the shafts
+ * of light now:
  * how far down their top is, 1 over how far below that their foot, how far
  * the foot leans from the top, and how far down the water's surface
  * stands, its wave apart (the fifth). The fourth row's first texels, which
@@ -1432,18 +1448,29 @@ const told: Buffer = buffer(
     const column = p.cell.x;
     const row = p.cell.y;
     const painted = valueOf(wholeAt(6), 0, DAY, WHOLE);
-    // the pool's clock now, and its tide, eased from the moment it steps
-    const clock = painted + time;
-    const into = mod(clock, TIDE_PERIOD);
-    const tide =
-      into >= TIDE_HIGH_FROM
-        ? smoothstep(TIDE_HIGH_FROM, TIDE_HIGH_FROM + TIDE_EASE, into)
-        : 1 - smoothstep(0, TIDE_EASE, into);
+    // where in the player's day the pool is now, and its light (clock.js's
+    // `lightAt`)
+    const day = painted + time;
+    const dayP = mod(day, DAY) / DAY;
+    const night =
+      ramp(NIGHT_FROM, NIGHT_FULL, dayP) - ramp(NIGHT_UNTIL, 1, dayP);
+    const dusk =
+      max(0, 1 - abs(dayP - DUSK_AT) / DUSK_REACH) +
+      max(
+        0,
+        1 -
+          max((DAWN_AT - dayP) / DAWN_REACH, (dayP - DAWN_AT) / (1 - DAWN_AT)),
+      );
+    // how far through its tide the sea is now, and how high it stands; the
+    // shower and its rainbow pass with the tide, by daylight only
+    const seaT = valueOf(wholeAt(9), 0, TIDE_S, WHOLE) + time;
+    const phi = mod(seaT, TIDE_S) / TIDE_S;
+    const tide = 0.5 - 0.5 * cos(TURN * phi);
     const level = wholeAt(8) > 0.5 ? REEF_LEVEL : tide;
+    const rain = rainOf(phi) * (1 - night);
+    const bow = bowOf(phi) * (1 - night);
     const top = HEIGHT * (SURFACE_LOW - SURFACE_TIDE * level);
     const tm = valueOf(wholeAt(7), 0, TM_SPAN, WHOLE);
-    // what the painter makes of the pool's clock: where in its day it is
-    const dayP = mod(clock, DAY) / DAY;
     if (column > MOST_CREATURES - 0.5) {
       if (row < 0.5) {
         const creatures = wholeAt(1);
@@ -1478,26 +1505,13 @@ const told: Buffer = buffer(
         return vec4(
           wholeAt(3) / FINE,
           wholeAt(4) / FINE,
-          VEIL_ALPHA * rainOf(dayP),
+          VEIL_ALPHA * rain,
           wholeAt(8),
         );
       }
       if (row < 2.5) {
-        return vec4(painted, tm, 0, 0);
+        return vec4(painted, tm, rain, bow);
       }
-      // its light (`lightOf`)
-      const night =
-        ramp(NIGHT_FROM, NIGHT_FULL, dayP) - ramp(NIGHT_UNTIL, 1, dayP);
-      const dusk =
-        max(0, 1 - abs(dayP - DUSK_AT) / DUSK_REACH) +
-        max(
-          0,
-          1 -
-            max(
-              (DAWN_AT - dayP) / DAWN_REACH,
-              (dayP - DAWN_AT) / (1 - DAWN_AT),
-            ),
-        );
       if (row < 3.5) {
         return vec4(level, dusk, night, dayP);
       }
@@ -2316,7 +2330,8 @@ const sky = shapes(
     const tm = tmNow();
     const k = max(size.x / WIDTH, size.y / HEIGHT);
     const top = surfaceAt(level);
-    const rain = rainOf(dayP);
+    const passing = told.at(vec2(MOST_CREATURES, 2));
+    const rain = passing.z;
     const corner = cornerOf(vertex);
     const isLater = vertex > 1.5;
     // where the corner is; its colour, 0 to 255, and how strong; how much
@@ -2409,10 +2424,7 @@ const sky = shapes(
         isWalled = false;
       }
     } else if (puffs < -0.5) {
-      const bow = min(
-        ramp(BOW_COMES, BOW_FULL, dayP),
-        1 - ramp(BOW_GOES, BOW_GONE, dayP),
-      );
+      const bow = passing.w;
       if (bow <= 0.01) {
         return {hide: true};
       }
@@ -2744,7 +2756,7 @@ const underlay = shapes(
       point = vec2(x, waveAt(x, now.x) + own.y);
       color = litOf(vec4(1), plainLight(point));
     } else {
-      const rain = rainOf(now.w);
+      const rain = told.at(vec2(MOST_CREATURES, 2)).z;
       if (rain <= 0.01) {
         return {hide: true};
       }

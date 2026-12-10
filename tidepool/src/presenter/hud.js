@@ -35,14 +35,34 @@ function presentHarmony(state, rates, t) {
   return {text, tone, progress: bloom};
 }
 
-/** The tide in the pool, the sun on the reef. */
+/**
+ * @param {function(string, ...*): string} t
+ * @param {number} seconds
+ * @return {string} That long, as the tide's hours are told: in hours and
+ *     minutes, in minutes, or as under a minute.
+ */
+export function presentSpan(t, seconds) {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) {
+    return t('spanShort');
+  }
+  return minutes < 60
+    ? t('spanMinutes', minutes)
+    : t('spanHours', Math.floor(minutes / 60), minutes % 60);
+}
+
+/**
+ * The tide on the shore stood on: whether its good time is now, what it is
+ * worth, and how long until it turns. Both shores do best while the tide is
+ * in, the reef for longer.
+ */
 function presentCycle(state, rates, t) {
   const phase = sim.phase(state);
-  const left = Math.ceil(phase.left);
-  const text =
-    sim.habOf(state) === 'reef'
-      ? t(phase.peak ? 'sunny' : 'dusk', left, rates.tideMult)
-      : t(phase.peak ? 'high' : 'low', left);
+  const left = presentSpan(t, phase.left);
+  const isReef = sim.habOf(state) === 'reef';
+  const text = phase.peak
+    ? t(isReef ? 'reefHigh' : 'high', left, rates.tideMult)
+    : t(isReef ? 'reefLow' : 'low', left);
   return {text, isPeak: phase.peak, progress: Math.round(phase.p * 100)};
 }
 
@@ -122,7 +142,7 @@ function presentHint(session, t, cards, isFull, gain, isShellFull) {
   if (isFirstSpringDue(state)) {
     return t('hintSpring');
   }
-  if (creatures > 3 && Math.floor(state.tideT / 20) % 2) {
+  if (creatures > 3 && Math.floor(state.wall / 20000) % 2) {
     return t('hintDrag');
   }
   return t('hintTap');

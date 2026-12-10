@@ -689,3 +689,52 @@ picture under its cover and the plain picture of the cover's moment
 (`<pool>_plain_cover.svg`); `render.js` draws a picture at its first
 instant, the cover on, and with `--uncovered` as it is once the cover has
 gone.
+
+## 10. The clock on real time (0.6.0; this overrides section 1's clock and all above that follows from it)
+
+The pool keeps the player's own day and one sea's tide
+(`docs/real-time-design.md`). `tideT`, the six-minute day and the
+ninety-second tide are gone, and with them the clock dot of section 1, the
+step the tide took and `TIDE_EASE`, which eased it.
+
+- Two dots stand where the clock's one did, 24 bits each, and the header
+  has ten (`HEADER_DOTS`). Dot 6 is the day: seconds since six in the
+  morning by the player's clock, over 0 to 86400. Dot 9 is the sea: seconds
+  since low water, counted from 1970 in UTC, over 0 to 44700 (12 hours 25
+  minutes). The painter's time (`tm`) and the reef's dot are as they were.
+- The shader adds its `time` to each. The light is worked out from the day
+  by the hours `clock.js` holds, written in the shader as shares of a day
+  and held to those hours by a test. The tide is a cosine of the sea,
+  `0.5 - 0.5 * cos(TURN * phi)`, as the painter's is: there is no jump left
+  to ease. The reef stays at `REEF_LEVEL`.
+- The shower and its rainbow no longer belong to the day. They come with
+  the rising tide (`RAIN`, `BOW` in `clock.js`: the rain between 0.2 and
+  0.232 of a tide, 24 minutes, the bow after it), by daylight only: both
+  are multiplied by `1 - night` once, in `told`, and handed on in row 2 for
+  the veil, the sky and the rings.
+- `SKY_COVER` is 0.25, not 0.22: the day and the tide turn each by itself,
+  so a low sun's glow can stand at low water in the shower as the rainbow
+  comes, which the short day never had together. The sharpness the
+  validator tells is what it was.
+- `poolClock(now)` in game.ts is the player's clock, `now / 1000` and the
+  zone's seconds, unwrapped. Drift is counted as before, and is nothing
+  unless the machine's clock is set or its zone changes (summer time, a
+  journey): either paints one new picture. A spring tide, a restored save
+  and another session's pool move no clock and paint for their creatures
+  only. A picture still says a moment ahead (`STAGE_AHEAD_MS`, or
+  `STAGE_COVER_S` under a cover), and its cover is lit and levelled for
+  that moment.
+- 32-bit floats: a picture is up for an hour at most, and after 3700 s the
+  day is within 15 ms and the sea within 8 ms of the true ones. A test
+  runs the shader's arithmetic in `Math.fround` to hold that; the emulator
+  reckons in 64 bits and shows none of it.
+- The emulator's pictures are asked for by moment: `pictures.js --hour 18.5
+--tide 0.5`, or `--at <ISO> --zone <minutes>`. `--tideT` is gone.
+- Of what section 8 leaves to be looked at in the app: the rain now comes
+  24 minutes at a time, about once a day by daylight, and the night lasts
+  from a quarter past seven to half past four, not two minutes. Whether
+  the app stops the shader for the rain at that length, what an evening of
+  stars costs, and how the night reads behind the chat are in section 10
+  of the real-time design, not yet looked at.
+- The end of a day, where section 8 mended a jump, is six in the morning
+  now: night and dawn's warmth are both nothing there, as then.

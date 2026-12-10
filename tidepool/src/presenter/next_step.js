@@ -152,10 +152,11 @@ function decorStep(state, t) {
 }
 
 /** A full pool with nothing to tend can only grow, once it has gathered enough. */
-function fullStep(state, t, rate) {
+function fullStep(state, t) {
   const cost = sim.expandCost(state.level);
-  const wait = (cost - state.n) / rate;
-  const isGrowing = state.level < sim.MAX_LEVEL && rate > 0;
+  // every shore gathers into the same nutrients, through high water and low
+  const wait = sim.secondsToGather(state, cost - state.n);
+  const isGrowing = state.level < sim.MAX_LEVEL && isFinite(wait);
   return isGrowing ? t('nextExpandWait', sim.fmt(cost), waitText(t, wait)) : '';
 }
 
@@ -251,9 +252,8 @@ export function bestSpending(state, rates, ranked = spendings(state, rates)) {
   if (isWithin(state, best)) {
     return best;
   }
-  // every shore gathers into the same nutrients
-  const income = sim.everyShore(state);
-  const wait = income > 0 ? (best.price - state.n) / income : Infinity;
+  // every shore gathers into the same nutrients, through high water and low
+  const wait = sim.secondsToGather(state, best.price - state.n);
   return (
     ranked.find(
       purchase => isWithin(state, purchase) && purchase.payback < wait,
@@ -277,14 +277,14 @@ function buyStep(state, t, purchase) {
 }
 
 /** Waiting for `purchase`, the best there is, as a line. */
-function saveStep(state, t, purchase, rate) {
-  const wait = rate > 0 ? (purchase.price - state.n) / rate : Infinity;
+function saveStep(state, t, purchase) {
+  const wait = sim.secondsToGather(state, purchase.price - state.n);
   const price = sim.fmt(purchase.price);
   if (purchase.isCare) {
     return t('nextTendWait', price, waitText(t, wait));
   }
   const name = t(purchase.id);
-  return rate > 0
+  return isFinite(wait)
     ? t('nextSave', name, price, waitText(t, wait))
     : t('nextTap', name, sim.fmt(purchase.price - state.n));
 }
@@ -366,11 +366,9 @@ function nextStep(session, t, now, passOver) {
   const next = ranked[0];
   const room =
     isFull && (!next || sim.expandCost(state.level) <= next.price)
-      ? fullStep(state, t, sim.everyShore(state))
+      ? fullStep(state, t)
       : '';
   return (
-    room ||
-    (next ? saveStep(state, t, next, sim.everyShore(state)) : '') ||
-    asleepWaitStep(state, t)
+    room || (next ? saveStep(state, t, next) : '') || asleepWaitStep(state, t)
   );
 }

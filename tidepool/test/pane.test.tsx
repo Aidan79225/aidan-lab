@@ -162,10 +162,17 @@ test('the game plays in the pane: a tap pays, algae can be bought, the shores te
   const calm = {visitor: null, drifts: [], driftIn: 30, visitIn: 999};
   saved.by = 'another';
   saved.st.last += 1;
-  // low water, where the wait for a bubble stands still but for a stir
-  saved.st.tideT = 0;
   saved.passing = {...calm, stirsLeft: 10};
   version++;
+  // the wait for a bubble runs down with the time that passes, whatever the
+  // water: what is left of the calm pool's, taken up as it was left at
+  // `since`, by the moment of the save now kept (their own, until this
+  // session has saved over it), less what was stirred
+  let since: number = saved.st.last;
+  const waitLeft = (stirred: number) =>
+    calm.driftIn - stirred - Math.max(0, saved.st.wall - since) / 1000;
+  const isWait = (stirred: number) =>
+    Math.abs(saved.passing.driftIn - waitLeft(stirred)) < 1e-6;
   await clock.advance(1100);
   const written = version;
   const {PostToolUse: toolRan} = $.classic;
@@ -175,10 +182,10 @@ test('the game plays in the pane: a tap pays, algae can be bought, the shores te
   }
   // hearing of them writes nothing: the pool is as the other session left it
   expect(version).toBe(written);
-  expect(saved.passing.driftIn).toBe(30);
+  expect(isWait(0)).toBe(true);
   await clock.advance(1100);
   expect(saved.by).not.toBe('another');
-  expect(saved.passing.driftIn).toBe(22);
+  expect(isWait(8)).toBe(true);
   // an answer is worth three; a subagent's end, or an interrupted turn, none
   const turn = {answer: 'Done.', durationMs: 5, isAborted: false};
   await $.turn.complete({...turn, turnId: 'a', reason: 'answer'});
@@ -195,18 +202,19 @@ test('the game plays in the pane: a tap pays, algae can be bought, the shores te
     isAborted: true,
   });
   await clock.advance(1100);
-  expect(saved.passing.driftIn).toBe(16);
+  expect(isWait(14)).toBe(true);
   // hundreds at once count for the three the water still takes, no more
   for (let i = 0; i < 300; i++) {
     await toolRan({...ran, tool_use_id: 'burst-' + i});
   }
   await clock.advance(1100);
-  expect(saved.passing.driftIn).toBe(10);
+  expect(isWait(20)).toBe(true);
   // stirring that another session's save came in ahead of is done on their
   // pool instead, once
   const theirs = () => {
     saved.by = 'another';
     saved.st.last += 1;
+    since = saved.st.last;
     saved.passing = {...calm, stirsLeft: 10};
     version++;
   };
@@ -217,7 +225,7 @@ test('the game plays in the pane: a tap pays, algae can be bought, the shores te
   await clock.advance(1100);
   await clock.advance(1100);
   expect(saved.by).not.toBe('another');
-  expect(saved.passing.driftIn).toBe(28);
+  expect(isWait(2)).toBe(true);
   // a store another session holds refuses a save: the next tick saves it,
   // and the person is told nothing of it
   await toolRan({...ran, tool_use_id: 'held'});
@@ -306,9 +314,11 @@ test('residents in the pane: an egg comes, hatches by a press, and two sessions 
   on('session.start', (_, e) => ({cwd: e.cwd}));
   await $.session.start({cwd: '/', surface: 'desktop', isInteractive: true});
   // another session's save, taken up within a tick: made two seconds ago, so
-  // that the time since then passes here, and the pool is looked over
+  // that the time since then passes here, and the pool is looked over. No
+  // bubble is due on it, which the next step would point to first
   const theirs = async (change: (st: any) => void) => {
     saved.by = 'another';
+    saved.passing = {visitor: null, drifts: [], driftIn: 999, visitIn: 999};
     saved.st.last = Date.now() - 2000;
     change(saved.st);
     version++;

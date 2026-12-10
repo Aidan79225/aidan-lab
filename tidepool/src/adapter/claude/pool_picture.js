@@ -5,6 +5,7 @@
  * thing is moving, and that is written as CSS.
  */
 
+import {dayS, sea} from '../../domain/clock.js';
 import * as R from '../../domain/residents.js';
 import * as sim from '../../domain/sim.js';
 import {
@@ -28,6 +29,7 @@ import {
   paintPool,
   readyGlow,
   residentSpot,
+  skyOf,
   surfaceYOf,
   tideLevelOf,
   visitorSpot,
@@ -444,6 +446,21 @@ const COVER_LEVELS = [
 ];
 
 /**
+ * @param {!Object<string, *>} state The pool.
+ * @param {{at: (number|undefined), zone: (number|undefined)}} options As
+ *     `poolPicture` takes them.
+ * @return {{at: number, zone: number}} The moment the stage's picture is
+ *     painted for, in milliseconds, and how far east of UTC the player's
+ *     clock stands then, in minutes: as given, or the pool's own.
+ */
+function momentOf(state, options) {
+  return {
+    at: options.at ?? state.wall ?? 0,
+    zone: options.zone ?? state.zone ?? 0,
+  };
+}
+
+/**
  * Paints a cover for the stage's picture: over the whole of it, the pool as
  * a plain picture shows it a moment on. Sand lies over the den again (the
  * pool as it is under the den, copied); the water stands up to the wave as
@@ -452,8 +469,8 @@ const COVER_LEVELS = [
  * stamped where the painter puts it then, from the drawing the den's atlas
  * is stamped from (where room is short, the largest of them: the level's
  * `share`); the painter paints what of its scenery there is room for, the
- * pool's light always; and where the first dot is, the colour that says a
- * cover lies there.
+ * pool's light always, as it is at that moment of the day; and where the
+ * first dot is, the colour that says a cover lies there.
  * @param {!Session} session
  * @param {!Object} options As `poolPicture` takes them, `covered` given.
  * @param {{density: number, growth: number}} detail As the picture under it
@@ -482,9 +499,11 @@ function paintCover(
   const state = session.state;
   const isReef = sim.habOf(state) === 'reef';
   const time = options.time + covered.lead;
-  const clock = (options.clock ?? state.tideT) + covered.lead;
-  // the water as high as the stage's shader has it then
-  const tideLevel = tideLevelAt(clock, isReef);
+  // the moment the cover shows, which lights it, and the water as high as
+  // the stage's shader has it then
+  const moment = momentOf(state, options);
+  const shownAt = moment.at + covered.lead * 1000;
+  const tideLevel = tideLevelAt(sea(shownAt), isReef);
   const context = stage.context.sequel();
   const still = [];
   const stamp = (draw, keyOf, low) =>
@@ -534,8 +553,7 @@ function paintCover(
     W: width,
     H: height,
     scene: stage.scene,
-    // the pool's clock is what the painter lights the pool by
-    st: {...state, tideT: clock},
+    st: {...state, wall: shownAt, zone: moment.zone},
     session: isCalm ? NOBODY_PASSING : session,
     tideLevel,
     things: [],
@@ -800,10 +818,12 @@ function paintPicture(session, options, detail) {
       options.staged.cover = coverOf(den, creatures);
     }
     paintDen(context, den);
+    const {at, zone} = momentOf(state, options);
     paintStageDots(
       context,
       stageDots(den, creatures, {
-        clock: options.clock ?? state.tideT,
+        day: dayS(at, zone),
+        sea: sea(at),
         time,
         isReef,
       }),
@@ -850,7 +870,8 @@ const DETAILS = [
  * @param {{width: number, height: number, time: number, limit: number,
  *     isCalm: (boolean|undefined), isStill: (boolean|undefined),
  *     isStaging: (boolean|undefined),
- *     staged: ({cover: number}|undefined), clock: (number|undefined),
+ *     staged: ({cover: number}|undefined), at: (number|undefined),
+ *     zone: (number|undefined),
  *     covered: ({lead: number, limit: number}|undefined),
  *     wants: (?string|undefined), tideLevel: (number|undefined),
  *     without: (!Array<string>|undefined)}} options
@@ -864,19 +885,21 @@ const DETAILS = [
  *     water cut off straight, and every creature left out of the pool and
  *     carried in a den for the GPU to draw (stage.js); then `staged`, if
  *     given, is told the cover its shader is to declare for them
- *     (`coverOf`), and `clock` is the pool's clock its dots say (the
- *     pool's own, if not given); and `covered`, if given, lays a cover over
+ *     (`coverOf`), and `at` and `zone` are the moment its dots say, in
+ *     milliseconds, and how far east of UTC the player's clock stands
+ *     then, in minutes (the pool's own moment, if not given); and
+ *     `covered`, if given, lays a cover over
  *     it, a plain group that nothing in the picture hides: the pool as a
  *     plain picture shows it `lead` seconds after the picture's own
  *     moment, as much of it as keeps the whole within `limit` characters
  *     (`paintCover`), for a picture that shows before its shader draws.
  *     The stage's own picture under it is what it is without one
  *     (`uncovered`), no plainer for the cover. `wants` is the kind whose
- *     want is shown (null for none; the hungriest, if not given). For a picture to set
- *     beside the stage's: `tideLevel` is how high the water stands (as the
- *     tide is, if not given), and `without` lists parts of the painter's
- *     `SCENERY` to leave out. A moving picture is drawn afresh at every
- *     frame it is shown in, all of it however little moves.
+ *     want is shown (null for none; the hungriest, if not given). For a
+ *     picture to set beside the stage's: `tideLevel` is how high the water
+ *     stands (as the tide is, if not given), and `without` lists parts of
+ *     the painter's `SCENERY` to leave out. A moving picture is drawn
+ *     afresh at every frame it is shown in, all of it however little moves.
  * @return {string} An SVG document: the fullest picture within the limit,
  *     or the barest one where none is.
  */
@@ -1076,10 +1099,23 @@ function lookOf(session, isWarmthTold = true) {
 }
 
 /**
+ * How long a still picture of the pool stands for the light and the tide,
+ * in seconds: the water rises a twenty-fourth of its way in that time at
+ * its fastest, and the dusk comes on by a ninth.
+ */
+export const CLOCK_STEP_S = 600;
+
+/** In how many steps a still picture's shower comes on, and passes. */
+const RAIN_STEPS = 4;
+
+/**
  * @param {!Session} session
  * @param {boolean=} isCalm Whether it is the calm picture that is meant.
- * @return {string} Changes exactly when the picture would: a still picture
- *     is only painted again for a pool that looks different.
+ * @return {string} Changes when the picture would: a still picture is only
+ *     painted again for a pool that looks different. The light and the tide
+ *     move all day, too slowly to see: for them the picture is painted
+ *     again once in ten minutes of the player's day (`CLOCK_STEP_S`), and
+ *     as a shower comes on or passes.
  */
 export function pictureKey(session, isCalm = false) {
   const state = session.state;
@@ -1090,7 +1126,6 @@ export function pictureKey(session, isCalm = false) {
     state.level,
     crowd,
     decor,
-    sim.isHighTide(state),
     state.pearls > 0,
     // with where each came in, which tells one passer from another like it
     passing.visitor
@@ -1098,7 +1133,8 @@ export function pictureKey(session, isCalm = false) {
       : '',
     passing.drifts.map(drift => drift.x).join('/'),
     state.bloom >= 1,
-    session.isNight(),
+    Math.floor(dayS(state.wall, state.zone) / CLOCK_STEP_S),
+    Math.round(skyOf(state).rain * RAIN_STEPS),
     residents,
   ].join('|');
 }

@@ -3,7 +3,17 @@
  * says how long each stage took: a measure of the pace, not a test. It
  * drives the very rules and sitting the page and the mod do.
  *
- *   node tools/pacing.js [days=30] [seeds=5]
+ *   node tools/pacing.js [days=30] [seeds=5] [player] [dates=1]
+ *
+ * The pool keeps real time, so a player sits down at hours of the clock
+ * and a run begins on a date: START (2026-01-05), in a zone ZONE minutes
+ * east of UTC (480). With `dates` over one, every seed is played from that
+ * many start dates, STEP days apart (1): the sea is fifty minutes later
+ * each day and a fortnight brings it round, so one start date tells of one
+ * place in that beat only, and the figures are the spread over all of them.
+ * PHI=0 (or any share of a tide: 0 is low water, 0.5 high) moves the start
+ * to the day, of the first fifteen, on which the player first sits down
+ * nearest that point of the tide.
  *
  * The player here does what the "next step" line would say: buys what pays
  * for itself soonest, expands a full pool, spends pearls on the cheapest
@@ -26,12 +36,14 @@ import {
   spendings,
 } from '../src/presenter/next_step.js';
 import * as sim from '../src/domain/sim.js';
+import {tidePhase} from '../src/domain/clock.js';
 
 const DAY = 86400;
 
 /**
- * Kinds of player. `sittings` are stretches of a day, in seconds, with the
- * pool open; outside them nobody is there and the rules pay for time away.
+ * Kinds of player. `sittings` are stretches of a day with the pool open,
+ * each the hour of the player's clock it begins at and how many seconds it
+ * lasts; outside them nobody is there and the rules pay for time away.
  * Within a sitting the player looks at the pool for `look` seconds out of
  * every `every`; between looks it runs on unattended. `taps` are a second
  * while looking; `buys` are the most presses of a buy button a second, `mode`
@@ -42,19 +54,27 @@ const DAY = 86400;
 const PLAYERS = {
   // no person: fifty purchases a second, the floor under every other figure
   machine: {
-    sittings: [3 * 3600],
+    sittings: [[19, 3 * 3600]],
     look: 1,
     every: 1,
     taps: 1,
     stirs: 0,
     buys: 50,
   },
-  // someone who does nothing else, three hours a day, two presses a second
-  keen: {sittings: [3 * 3600], look: 1, every: 1, taps: 1, stirs: 0, mode: 10},
+  // someone who does nothing else, three hours an evening from seven, two
+  // presses a second
+  keen: {
+    sittings: [[19, 3 * 3600]],
+    look: 1,
+    every: 1,
+    taps: 1,
+    stirs: 0,
+    mode: 10,
+  },
   // the same, with slower hands: one purchase a second, and one bubble or
   // visitor in three missed
   keenSlow: {
-    sittings: [3 * 3600],
+    sittings: [[19, 3 * 3600]],
     look: 1,
     every: 1,
     taps: 0.5,
@@ -66,7 +86,7 @@ const PLAYERS = {
   // the same as it is likelier played: one purchase a second, and one
   // visitor or bubble in five missed
   keenReal: {
-    sittings: [3 * 3600],
+    sittings: [[19, 3 * 3600]],
     look: 1,
     every: 1,
     taps: 1,
@@ -75,9 +95,14 @@ const PLAYERS = {
     catches: 0.8,
     mode: 10,
   },
-  // three ten-minute visits to the page a day
+  // three ten-minute visits to the page a day: before work, at lunch and
+  // after supper
   casual: {
-    sittings: [600, 600, 600],
+    sittings: [
+      [8, 600],
+      [12.5, 600],
+      [20, 600],
+    ],
     look: 1,
     every: 1,
     taps: 0.2,
@@ -85,9 +110,9 @@ const PLAYERS = {
     buys: 1,
     mode: 10,
   },
-  // five minutes at the page once a day, and nothing else
+  // five minutes at the page once a day, at lunch, and nothing else
   daily5: {
-    sittings: [300],
+    sittings: [[12.5, 300]],
     look: 1,
     every: 1,
     taps: 0,
@@ -95,11 +120,11 @@ const PLAYERS = {
     buys: 1,
     mode: 10,
   },
-  // the mod beside a working day: open eight hours, glanced at for half a
+  // the mod beside a working day: open nine to five, glanced at for half a
   // minute every ten, a prompt (one tap) every three minutes, work stirring
   // one press a second, as the pane's buttons go, on its x10 setting
   mod: {
-    sittings: [8 * 3600],
+    sittings: [[9, 8 * 3600]],
     look: 30,
     every: 600,
     taps: 1 / 180,
@@ -107,25 +132,40 @@ const PLAYERS = {
     buys: 1,
     mode: 10,
   },
+  // the same beside a working night, nine in the evening to five in the
+  // morning: the only one of these the jellyfish has all its hours with
+  modNight: {
+    sittings: [[21, 8 * 3600]],
+    look: 30,
+    every: 600,
+    taps: 1 / 180,
+    stirs: 10,
+    buys: 1,
+    mode: 10,
+  },
+  // five seconds on every hour of the clock: a look at every state of the
+  // tide, and nearly all of it time away
   hourly5: {
-    sittings: Array(24).fill(5),
+    sittings: Array.from({length: 24}, (unused, hour) => [hour, 5]),
     look: 1,
     every: 1,
     taps: 0,
     stirs: 0,
     buys: 1,
   },
+  // the same by someone who sleeps: seven in the morning to ten at night
   hourly5w: {
-    sittings: Array(16).fill(5),
+    sittings: Array.from({length: 16}, (unused, hour) => [7 + hour, 5]),
     look: 1,
     every: 1,
     taps: 0,
     stirs: 0,
     buys: 1,
   },
-  // the same, never touched once things are bought: how far idling goes
+  // the mod nine to five, never touched but for five seconds on the hour:
+  // how far idling goes
   modIdle: {
-    sittings: [8 * 3600],
+    sittings: [[9, 8 * 3600]],
     look: 5,
     every: 3600,
     taps: 0,
@@ -155,6 +195,50 @@ const PCT = Number(process.env.PCT || 0.03);
 /** A big purchase counts when it is within this many seconds of the pool's own output (T2). */
 const BIG_WITHIN = Number(process.env.BIG_WITHIN || 900);
 const SEED0 = Number(process.env.SEED0 || 0);
+/** The day the first run begins on, where its clock stands, and how far apart the start dates are. */
+const START = process.env.START || '2026-01-05';
+const ZONE = Number(process.env.ZONE ?? 480);
+const STEP = Number(process.env.STEP || 1);
+const PHI = process.env.PHI === undefined ? null : Number(process.env.PHI);
+/** Deeds whose day is told: the tides kept through, and the fifth kind of visitor met. */
+const DEEDS = ['tides_2', 'tides_14', 'tides_60', 'guests_5'];
+/** The good part of the tide on each shore, as shares of it from low water. */
+const GOOD = Object.fromEntries(sim.HABITATS.map(h => [h.id, h.good]));
+
+/**
+ * @param {string} name One of PLAYERS.
+ * @param {number} nth Which start date, counted from 0.
+ * @return {number} Midnight by the player's clock on the day that run
+ *     begins, in seconds since 1970.
+ */
+function startOf(name, nth) {
+  const midnight =
+    Date.parse(START + 'T00:00:00Z') / 1000 - ZONE * 60 + nth * STEP * DAY;
+  if (PHI === null) {
+    return midnight;
+  }
+  const first = PLAYERS[name].sittings[0][0] * 3600;
+  const off = day => {
+    const apart = Math.abs(
+      tidePhase((midnight + day * DAY + first) * 1000) - PHI,
+    );
+    return Math.min(apart, 1 - apart);
+  };
+  let best = 0;
+  for (let day = 1; day < 15; day++) {
+    best = off(day) < off(best) ? day : best;
+  }
+  return midnight + best * DAY;
+}
+
+/** Every shore's rates as they stand, the one stood on first. */
+const shoresOf = state => [
+  {hab: sim.habOf(state), r: sim.rates(state)},
+  ...Object.keys(state.away || {}).map(hab => ({
+    hab,
+    r: sim.rates({...state, ...state.away[hab], hab}),
+  })),
+];
 /** A creature counts as worth having, for the fifth measure, when it adds this share of all output. */
 const BIGKIND = Number(process.env.BIGKIND || 0.01);
 const last = {gain: 0};
@@ -358,18 +442,32 @@ function isSpringDue(state, clock) {
  * @param {string} name One of PLAYERS.
  * @param {number} seed
  * @param {number} days How long to play for at most.
+ * @param {number} start Midnight by the player's clock on the first day,
+ *     in seconds since 1970.
  * @return {!Object} What happened, and when.
  */
-function play(name, seed, days) {
+function play(name, seed, days, start) {
   const player = PLAYERS[name];
   tendings = {sum: 0, count: 0};
-  const session = new Session(sim.newState(0), chanceFrom(seed));
+  // the pool is begun as the player first sits down
+  const born = start + player.sittings[0][0] * 3600;
+  const session = new Session(sim.newState(born * 1000), chanceFrom(seed));
+  session.keepTime(born * 1000, ZONE);
   const state = session.state;
-  // seconds on the wall, and of those with the pool open, and looked at
-  const clock = {wall: 0, open: 0, looked: 0};
+  // seconds on the wall since 1970, and seconds with the pool open, and
+  // looked at
+  const clock = {wall: born, open: 0, looked: 0};
   const log = {
     name,
     seed,
+    born,
+    phi: tidePhase(born * 1000),
+    deeds: {},
+    bubbles: 0,
+    visitors: 0,
+    jellyCame: 0,
+    goodOpen: 0,
+    hours: [],
     springs: [],
     firsts: {},
     reefAt: null,
@@ -402,8 +500,20 @@ function play(name, seed, days) {
   // seconds looked at since the player last had something to do
   let idle = 0;
   const today = () => {
-    const day = Math.floor(clock.wall / DAY);
+    const day = Math.floor((clock.wall - born) / DAY);
     log.days[day] = log.days[day] || {
+      // seconds open, and of those with the shore stood on at its good
+      // time; bubbles come; what every shore made by the second, what it
+      // would have with the tide evened out, and the one over the other
+      // summed second by second; the tide upgrade's level
+      open: 0,
+      good: 0,
+      bubbles: 0,
+      got: 0,
+      even: 0,
+      byClock: 0,
+      clocked: 0,
+      tideUp: 0,
       looked: 0,
       waited: 0,
       glances: 0,
@@ -427,7 +537,7 @@ function play(name, seed, days) {
   let earnedAtSpring = {...log.earned};
   let earnedAtDay = {};
   const stamp = () => ({
-    day: clock.wall / DAY,
+    day: (clock.wall - born) / DAY,
     openHours: clock.open / 3600,
     lookedHours: clock.looked / 3600,
   });
@@ -448,11 +558,68 @@ function play(name, seed, days) {
   let stirsOwed = 0;
   let buysOwed = 0;
 
+  // what the real clock has to do with a second gone by
+  const tally = events => {
+    const d = today();
+    d.open++;
+    for (const event of events) {
+      if (event.type === 'driftSpawned') {
+        d.bubbles++;
+        log.bubbles++;
+      } else if (event.type === 'visitorArrived') {
+        log.visitors++;
+        log.jellyCame += event.id === 'jelly' ? 1 : 0;
+      }
+    }
+    const up = sim.upLevel(state, 'tide');
+    const bonus = sim.TIDE_BONUS + 0.25 * up;
+    const shores = shoresOf(state);
+    let got = 0;
+    let even = 0;
+    for (const {hab, r} of shores) {
+      const [from, until] = GOOD[hab];
+      got += r.total;
+      even += (r.total / r.tideMult) * (1 + (until - from) * (bonus - 1));
+    }
+    d.got += got;
+    d.even += even;
+    // a pool with nothing in it yet has no tide to tell of
+    if (even > 0) {
+      d.byClock += got / even;
+      d.clocked++;
+    }
+    d.tideUp = up;
+    if (shores[0].r.tideMult > 1) {
+      d.good++;
+      log.goodOpen++;
+    }
+    for (const id of DEEDS) {
+      if (state.ach[id] && !log.deeds[id]) {
+        log.deeds[id] = stamp();
+      }
+    }
+    if (clock.open % 3600 === 0 && clock.open <= 10800) {
+      log.hours.push({
+        kinds: sim.SPECIES.filter(s => state.best[s.id] > 0).length,
+        creatures: sim.total(state),
+        life: state.allTime,
+        rate: sim.everyShore(state),
+        bubbles: log.bubbles,
+        visitors: log.visitors,
+        presses: log.presses,
+        springs: state.springs,
+        deeds: sim.achCount(state),
+        good: log.goodOpen / 60,
+        wait: Math.max(log.longestWait, idle - SOON) / 60,
+      });
+    }
+  };
+
   const second = isLooking => {
     let before = state.allTime;
+    const events = session.advance(1);
     // bubbles the pool collects by itself are bubbles still, not the rate
-    const self = session
-      .advance(1)
+    const self = events
       .filter(event => event.type === 'driftCollected')
       .reduce((sum, event) => sum + event.amount, 0);
     log.earned.auto += self;
@@ -467,6 +634,7 @@ function play(name, seed, days) {
     if (clock.open <= 10800 && clock.open % 600 === 0) {
       log.early.push(state.allTime);
     }
+    tally(events);
     if (!isLooking) {
       return;
     }
@@ -690,10 +858,13 @@ function play(name, seed, days) {
     !sim.UPGRADES.some(up => sim.canUpgrade(state, up.id));
 
   for (let day = 0; day < days && !log.doneAt; day++) {
-    const apart =
-      (DAY - player.sittings.reduce((a, b) => a + b, 0)) /
-      player.sittings.length;
-    for (const sitting of player.sittings) {
+    for (const [nth, [hour, sitting]] of player.sittings.entries()) {
+      if (clock.wall !== start + day * DAY + hour * 3600) {
+        throw new Error(`${name}: its sittings run into each other`);
+      }
+      // the pool is handed the moment as the player sits down; it keeps its
+      // own time from there, a second at a time
+      session.keepTime(clock.wall * 1000, ZONE);
       for (let s = 0; s < sitting; s++) {
         clock.s = s;
         clock.len = sitting;
@@ -715,7 +886,16 @@ function play(name, seed, days) {
           log.earnedByDone = {...log.earned};
         }
       }
-      away(apart);
+      // away until the next sitting: what that pays is counted with the day
+      // it follows
+      const next = player.sittings[nth + 1];
+      const until = next
+        ? start + day * DAY + next[0] * 3600
+        : start + (day + 1) * DAY + player.sittings[0][0] * 3600;
+      if (until < clock.wall) {
+        throw new Error(`${name}: its sittings run into each other`);
+      }
+      away(until - clock.wall);
     }
     const shares = {};
     const sum = Object.keys(log.earned).reduce(
@@ -777,6 +957,8 @@ function play(name, seed, days) {
     allTime: state.allTime,
     achievements: sim.achCount(state),
     ofAchievements: sim.ACHIEVEMENTS.length,
+    jelly: (state.visits || {}).jelly || 0,
+    tides: state.tides,
   };
   return log;
 }
@@ -807,25 +989,7 @@ function report(name, runs) {
   };
   const player = PLAYERS[name];
   console.log(`\n== ${name}: ${JSON.stringify(player)}`);
-  for (const id of [
-    'barnacle',
-    'snail',
-    'crab',
-    'anemone',
-    'goby',
-    'octopus',
-    'lobster',
-    'eel',
-    'otter',
-    'seal',
-    'coral',
-    'clown',
-    'lion',
-    'ray',
-    'shark',
-    'dolphin',
-    'orca',
-  ]) {
+  for (const {id} of sim.SPECIES) {
     console.log(`  first ${id.padEnd(8)} ${at(run => run.firsts[id])}`);
   }
   const most = Math.max(...runs.map(run => run.springs.length));
@@ -941,6 +1105,7 @@ function report(name, runs) {
       `; pearls from seahorses: ${runs.map(run => run.gifts).join(' ')}`,
   );
   waiting(runs);
+  realTime(runs, shareOf);
   headline(name, runs, shareOf);
   if (process.env.DETAIL) {
     console.log(
@@ -1069,6 +1234,16 @@ function headline(name, runs, shareOf) {
     'reef opens, day',
     list(run => run.reefAt?.day ?? null),
   );
+  show('every kind met, day', list(lastKindDay));
+  for (const day of [30, 60]) {
+    if (runs[0].trace.length >= day) {
+      show(
+        `pearls on day ${day}`,
+        list(run => run.trace[day - 1]?.pearls ?? null),
+        0,
+      );
+    }
+  }
   for (const id of ['otter', 'seal', 'coral', 'shark', 'dolphin', 'orca']) {
     show(
       `first ${id}, day`,
@@ -1160,6 +1335,163 @@ function headline(name, runs, shareOf) {
   );
 }
 
+/** The day a run had met every kind there is; null when it never did. */
+function lastKindDay(run) {
+  const days = sim.SPECIES.map(s => run.firsts[s.id]?.day ?? null);
+  return days.includes(null) ? null : Math.max(...days);
+}
+
+/** Least, mean and most of some figures, as words. */
+function spread(values, digits = 1) {
+  const got = values.filter(v => v !== null && v !== undefined && isFinite(v));
+  if (got.length === 0) {
+    return 'none';
+  }
+  const mean = got.reduce((a, b) => a + b, 0) / got.length;
+  return (
+    `least ${fixed(Math.min(...got), digits)}, mean ${fixed(mean, digits)}, ` +
+    `most ${fixed(Math.max(...got), digits)}`
+  );
+}
+
+/**
+ * What the real clock did to the runs: where in the tide each began, how
+ * much good water its sittings had, its bubbles, its jellyfish, the tides'
+ * deeds, how far a day's gathering stood from an even tide's, and what the
+ * first three hours open were like.
+ */
+function realTime(runs, shareOf) {
+  const each = (pick, digits = 1) =>
+    runs.map(run => fixed(pick(run), digits)).join(' ');
+  const hourOf = run => (((run.born + ZONE * 60) % DAY) + DAY) % DAY;
+  console.log(
+    `  R each run begins (${ZONE} min east of UTC) on: ` +
+      runs
+        .map(
+          run =>
+            `${new Date((run.born + ZONE * 60) * 1000).toISOString().slice(0, 10)} ` +
+            `at ${fixed(hourOf(run) / 3600, 1)} h, tide ${fixed(run.phi, 2)}`,
+        )
+        .join('; ') +
+      ' (0 is low water, 0.5 high)',
+  );
+  console.log(
+    `  R every kind met, day: ${spread(runs.map(lastKindDay))} (runs: ${each(lastKindDay)})`,
+  );
+  for (const day of [30, 60]) {
+    if (runs[0].trace.length >= day) {
+      const pearls = run => run.trace[day - 1]?.pearls ?? null;
+      console.log(
+        `  R pearls on day ${day}: ${spread(runs.map(pearls), 0)} (runs: ${each(pearls, 0)})`,
+      );
+    }
+  }
+  const days = runs.flatMap(run => run.days.filter(day => day && day.open));
+  const share = test => (100 * days.filter(test).length) / days.length;
+  console.log(
+    `  R good water on the shore stood on, hours of a day's sittings: ${spread(
+      days.map(day => day.good / 3600),
+      2,
+    )}, of ${fixed(days.reduce((a, day) => a + day.open, 0) / days.length / 3600, 2)} h open; ` +
+      `days with none ${fixed(
+        share(day => day.good === 0),
+        0,
+      )}%, ` +
+      `with under a tenth of the sitting ${fixed(
+        share(day => day.good < day.open / 10),
+        0,
+      )}%`,
+  );
+  console.log(
+    `  R bubbles come in a day: ${spread(
+      days.map(day => day.bubbles),
+      0,
+    )}; bubbles caught and brought by the current, of a day's gathering, each run: ` +
+      `${each(run => shareOf(run, ['bubble', 'auto']))}%`,
+  );
+  console.log(
+    `  R jellyfish came by, each run: ${runs.map(run => run.jellyCame).join(' ')}; ` +
+      `met: ${runs.map(run => run.end.jelly).join(' ')}; ` +
+      `high waters kept through: ${runs.map(run => run.end.tides).join(' ')}`,
+  );
+  console.log(
+    '  R deeds, day earned: ' +
+      DEEDS.map(
+        id =>
+          `${id} ${spread(runs.map(run => run.deeds[id]?.day ?? null))}` +
+          ` (of ${runs.filter(run => run.deeds[id]).length}/${runs.length} runs)`,
+      ).join('; '),
+  );
+  // what the tide did to a day's sittings, against the same with the tide
+  // evened out: 100% is a day the tide neither helped nor hurt. Each second
+  // counted alike is the tide's own doing; counted by what it gathered, a
+  // pool that grows through the day (most of all one rebuilt after a spring
+  // tide) leans on its last hours, and swings wider
+  const tideOf = ([day]) => (100 * day.byClock) / day.clocked;
+  const gatheredOf = day => (100 * day.got) / day.even;
+  for (const [label, test] of [
+    ['no tide upgrade', day => day.tideUp === 0],
+    ['tide upgrade 1 to 3', day => day.tideUp > 0 && day.tideUp < 4],
+    ['tide upgrade 4', day => day.tideUp >= 4],
+  ]) {
+    const some = days.filter(test);
+    if (some.length) {
+      console.log(
+        `  R a day's tide against an even one, each second alike, ${label} (${some.length} days): ` +
+          `${spread(
+            some.map(day => tideOf([day])),
+            0,
+          )}%; by what each second gathered: ${spread(some.map(gatheredOf), 0)}%`,
+      );
+    }
+  }
+  for (const span of [5, 14]) {
+    const windows = runs.flatMap(run => {
+      const list = run.days.filter(day => day && day.open);
+      return list
+        .slice(span - 1)
+        .map(
+          (unused, i) =>
+            list.slice(i, i + span).reduce((a, day) => a + tideOf([day]), 0) /
+            span,
+        );
+    });
+    if (windows.length) {
+      console.log(
+        `  R the same, each second alike, over ${span} days running: ${spread(windows, 0)}%`,
+      );
+    }
+  }
+  // a day counts as much as any other: the last days gather many times
+  // what the first did
+  const overRun = run => {
+    const list = run.days.filter(day => day && day.open);
+    return list.reduce((a, day) => a + tideOf([day]), 0) / list.length;
+  };
+  console.log(
+    `  R the same, each second alike, over a whole run, each run: ${each(overRun)}%`,
+  );
+  const mid = (n, pick) =>
+    median(runs.map(run => run.hours[n]?.[pick] ?? null));
+  for (let n = 0; n < 3; n++) {
+    if (!runs.some(run => run.hours[n])) {
+      break;
+    }
+    const life = mid(n, 'life');
+    const rate = mid(n, 'rate');
+    console.log(
+      `  R after ${n + 1} h open: ${mid(n, 'kinds')} kinds met, ` +
+        `${mid(n, 'creatures')} creatures, ` +
+        `${life === null ? '—' : sim.fmt(life)} gathered, ` +
+        `${rate === null ? '—' : sim.fmt(rate)}/s, ` +
+        `${mid(n, 'bubbles')} bubbles come, ${mid(n, 'visitors')} visitors, ` +
+        `${mid(n, 'presses')} presses, ${mid(n, 'springs')} spring tides, ` +
+        `${mid(n, 'deeds')} deeds, ${fixed(mid(n, 'good'), 0)} min of good water, ` +
+        `longest wait ${fixed(mid(n, 'wait'), 0)} min looked at`,
+    );
+  }
+}
+
 function waiting(runs) {
   myWaiting(runs);
   const rows = runs.map(run => {
@@ -1234,12 +1566,13 @@ for (const p of Object.values(PLAYERS)) {
 }
 if (!isMainThread) {
   parentPort.postMessage(
-    play(workerData.name, workerData.seed, workerData.days),
+    play(workerData.name, workerData.seed, workerData.days, workerData.start),
   );
 } else {
   const days = Number(process.argv[2]) || 30;
   const seeds = Number(process.argv[3]) || 5;
   const only = process.argv[4];
+  const dates = Number(process.argv[5]) || 1;
   const upgradeCost = sim.UPGRADES.reduce((sum, up) => {
     let cost = 0;
     for (let level = 0; level < up.max; level++) {
@@ -1248,14 +1581,16 @@ if (!isMainThread) {
     return sum + cost;
   }, 0);
   console.log(
-    `Up to ${days} days, ${seeds} runs each; figures are the median run.\n` +
+    `Up to ${days} days, ${seeds} seeds from ${dates} start date(s) ${STEP} day(s) apart, the first ${START}` +
+      `${PHI === null ? '' : `, moved to sit down first near ${PHI} of a tide`}; ` +
+      `figures are the median run unless they say otherwise.\n` +
       `Every upgrade together costs ${upgradeCost} pearls.`,
   );
   // every run on a thread of its own
-  const playApart = (name, seed) =>
+  const playApart = (name, seed, start) =>
     new Promise((resolve, reject) => {
       const worker = new Worker(new URL(import.meta.url), {
-        workerData: {name, seed, days},
+        workerData: {name, seed, days, start},
       });
       worker.once('message', resolve);
       worker.once('error', reject);
@@ -1265,8 +1600,10 @@ if (!isMainThread) {
       continue;
     }
     const runs = [];
-    for (let seed = SEED0 + 1; seed <= SEED0 + seeds; seed++) {
-      runs.push(playApart(name, seed));
+    for (let nth = 0; nth < dates; nth++) {
+      for (let seed = SEED0 + 1; seed <= SEED0 + seeds; seed++) {
+        runs.push(playApart(name, seed, startOf(name, nth)));
+      }
     }
     report(name, await Promise.all(runs));
   }

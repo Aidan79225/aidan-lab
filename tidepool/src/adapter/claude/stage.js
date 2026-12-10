@@ -11,8 +11,9 @@
  *   white, which tells where it stands in front of the water;
  * - a grid of dots whose colours say where each creature stood when the
  *   picture was painted, how much higher it stands at high tide, which
- *   drawing it is, and how it moves; the pool's clock and the painter's at
- *   that moment; and whether the pool is the reef;
+ *   drawing it is, and how it moves; where in the player's day and in the
+ *   sea's tide that moment was, and the painter's clock then; and whether
+ *   the pool is the reef;
  * - an atlas, each kind's one drawing in a cell of its own (some turned a
  *   quarter round, to pack the closer), on black, and beside it the same
  *   on white, which together tell how see-through each of its points is.
@@ -23,9 +24,10 @@
  * the picture alone, and the den would show.
  *
  * The picture is painted without the pool's light. The shader
- * (stage_shader.ts) reads the dots back, runs the two clocks on from them,
- * and from those lights the pool, draws the water up to where the tide
- * stands, and draws every creature where it is at each frame, in the order
+ * (stage_shader.ts) reads the dots back, runs the day, the tide and the
+ * painter's clock on from them, and from those lights the pool, draws the
+ * water up to where the tide stands, and draws every creature where it is
+ * at each frame, in the order
  * the painter put them down, behind the foreground, lit as the pool is
  * where it is. This file lays the den out, writes the dots, reads them back
  * as the shader does, and moves a creature and the tide as the shader does
@@ -34,7 +36,7 @@
  * test holds them to it.
  */
 
-import {TIDE_HIGH_FROM, TIDE_PERIOD} from '../../domain/sim.js';
+import {DAY_S, TIDE_S, tideLevel} from '../../domain/clock.js';
 
 /** The picture's own size, in its units. */
 export const PICTURE = {width: 800, height: 500};
@@ -110,19 +112,14 @@ export const ATLAS_SHARES = {most: 2, least: 0.05, halvings: 20};
 export const MOST_ATLAS_SCALE = 4;
 
 /**
- * The pool's clock (sim.js's `tideT`), in seconds: a day is this long, a
- * whole number of tides, and the clock's dot says where in it the pool was
- * when the picture was painted.
+ * The two clocks the stage keeps, as clock.js has them, in seconds: the
+ * player's day, whose dot says how long since it began (at six in the
+ * morning by their clock) the picture was painted for, and the sea's tide,
+ * whose dot says how long since low water. The shader runs both on from
+ * there.
  */
-export const DAY = 360;
-
-/**
- * The tide, in seconds of the pool's clock: how long one lasts and from
- * when in it the water is high (sim.js), and how long the water takes to
- * rise or fall on the stage. The painter's water steps from one height to
- * the other; the shader eases it over this long from that moment.
- */
-export const TIDE = {period: TIDE_PERIOD, highFrom: TIDE_HIGH_FROM, ease: 4};
+export const DAY = DAY_S;
+export {TIDE_S};
 
 /** How high the reef's water stands, always (pool_painter.js). */
 export const REEF_LEVEL = 0.5;
@@ -147,22 +144,14 @@ export const TM_SPAN = 4096;
 export const BAND = {top: 84, foot: {tide: 156, reef: 130}, past: 2.5};
 
 /**
- * @param {number} clock The pool's clock, in seconds.
+ * @param {number} seaSeconds Seconds since low water (clock.js's `sea`).
  * @param {boolean} isReef
  * @return {number} How high the water stands on the stage then, 0 at low
- *     tide to 1 at high: the painter's own height, eased from the moment it
- *     steps.
+ *     water to 1 at high: the sea's own height, as the painter has it; the
+ *     reef's stands at one height always.
  */
-export function tideLevelAt(clock, isReef) {
-  if (isReef) {
-    return REEF_LEVEL;
-  }
-  const into = ((clock % TIDE.period) + TIDE.period) % TIDE.period;
-  const eased = from => {
-    const k = Math.min(1, Math.max(0, (into - from) / TIDE.ease));
-    return k * k * (3 - 2 * k);
-  };
-  return into >= TIDE.highFrom ? eased(TIDE.highFrom) : 1 - eased(0);
+export function tideLevelAt(seaSeconds, isReef) {
+  return isReef ? REEF_LEVEL : tideLevel(seaSeconds / TIDE_S);
 }
 
 /** The most creatures the stage carries, and the most kinds of drawing. */
@@ -187,7 +176,7 @@ export const COVERED = [118, 106, 92];
 export const COVERED_MARGIN = 1;
 
 /** How many dots the header takes, each kind, and each creature. */
-export const HEADER_DOTS = 9;
+export const HEADER_DOTS = 10;
 export const KIND_DOTS = 5;
 export const CREATURE_DOTS = 7;
 
@@ -821,10 +810,11 @@ export function layDen(kinds, creatures) {
 /**
  * @param {!Den} den
  * @param {!Array<!Creature>} creatures
- * @param {{clock: number, time: number, isReef: boolean}} pool The pool's
- *     clock and the painter's at the moment the picture is painted for, in
- *     seconds, and whether the pool is the reef: its water stands at one
- *     height, and its sand is whiter.
+ * @param {{day: number, sea: number, time: number, isReef: boolean}} pool
+ *     The moment the picture is painted for, in seconds: how long since the
+ *     player's day began and since the sea's last low water (clock.js's
+ *     `dayS` and `sea`), and the painter's clock; and whether the pool is
+ *     the reef: its water stands at one height, and its sand is whiter.
  * @return {!Array<number>} Every dot's whole number, first to last.
  */
 export function stageDots(den, creatures, pool) {
@@ -837,9 +827,10 @@ export function stageDots(den, creatures, pool) {
     fine(den.left),
     fine(den.right),
     fine(den.whiteOffset),
-    wholeOf(within(pool.clock, DAY), [0, DAY], WHOLE),
+    wholeOf(within(pool.day, DAY), [0, DAY], WHOLE),
     wholeOf(within(pool.time, TM_SPAN), [0, TM_SPAN], WHOLE),
     pool.isReef ? 1 : 0,
+    wholeOf(within(pool.sea, TIDE_S), [0, TIDE_S], WHOLE),
   ];
   for (const cell of den.cells) {
     dots.push(
@@ -861,8 +852,8 @@ export function stageDots(den, creatures, pool) {
  * Reads the dots back as the shader does.
  * @param {!Array<number>} dots Every dot's whole number.
  * @return {?{den: {left: number, right: number, whiteOffset: number,
- *     cells: !Array<!Cell>}, clock: number, time: number, isReef: boolean,
- *     creatures: !Array<!Creature>}}
+ *     cells: !Array<!Cell>}, day: number, sea: number, time: number,
+ *     isReef: boolean, creatures: !Array<!Creature>}}
  *     What they say; null where the first or last is not `KNOWN`.
  */
 export function readStage(dots) {
@@ -904,7 +895,8 @@ export function readStage(dots) {
       whiteOffset: dots[5] / FINE,
       cells,
     },
-    clock: valueOf(dots[6], [0, DAY], WHOLE),
+    day: valueOf(dots[6], [0, DAY], WHOLE),
+    sea: valueOf(dots[9], [0, TIDE_S], WHOLE),
     time: valueOf(dots[7], [0, TM_SPAN], WHOLE),
     isReef: dots[8] === 1,
     creatures,
