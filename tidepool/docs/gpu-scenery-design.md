@@ -424,7 +424,7 @@ After the last review:
   warm-up picture and the classic backdrop are one picture): their scenery
   skips once in 68 minutes, which the pane's does not.
 
-## 9. The picture under a cover (0.5.1, changed in 0.5.2 and 0.5.3)
+## 9. The picture under a cover (0.5.1, changed in 0.5.2, 0.5.3 and the release after)
 
 This overrides what sections 2, 7 and 8 say of a warm-up. There is none:
 no plain picture first, no second picture, no `warm` value.
@@ -473,8 +473,8 @@ What 0.5.2 had wrong, measured in the desktop app with a probe mod for
   seconds, whatever the shader's size or the picture's weight. Until then
   the Svg shows alone. A probe's picture changed 1 s or 1.5 s after it
   came showed bare before the shader drew; one changed 2 s or 2.5 s after
-  did not. (The stage's own cover of 2.2 s has yet to be watched in the
-  app.)
+  did not. (The stage's own cover of 2.2 s was watched in the app after
+  0.5.3: see "What 0.5.3 had wrong" below.)
 - A picture's own CSS or SMIL animation is not played in time under a
   Shader: nothing may be animated in the picture, as 0.5.2 has it.
 
@@ -486,6 +486,43 @@ from the dots' moment. 0.5.3 sets `STAGE_COVER_S` to 2.2, just past the
 app's own time, so that the still pause after a session switch is as short
 as the app allows, and paints a covered picture for the moment its cover
 comes off (see "The moment the cover shows" below).
+
+What 0.5.3 had wrong, seen in the desktop app with 0.5.3 itself:
+
+- On one switch back to a session after a while away the cover of 2.2 s
+  does what it is for: the still pool with its creatures, then the pool
+  playing, and the den is not seen. `STAGE_COVER_S` stays 2.2.
+- Switching quickly through several sessions showed the bare picture with
+  the den at once. The stage took itself to have been away only after
+  three seconds unasked (`STAGE_AWAY_MS`, 3000 since 0.4.0), and a session
+  come back to sooner handed the picture it had, its cover off or its
+  cover's time nearly over, to a shader the app was starting from nothing.
+
+So in the release after 0.5.3 `STAGE_AWAY_MS` is 500. (One second was
+tried first and reviewed: two sessions flipped between every 0.6 s, or a
+stage hidden for 0.7 s, would still have handed a bare picture to a shader
+starting from nothing.) While a backdrop is not shown its hook is not
+asked, and while it shows it is asked ten times a second, so a gap of over
+half a second, five asks missed, is taken for a session switched from and
+back to: `stageScene` forgets the picture and the file that plays, and
+the stage starts over under a cover that lasts `STAGE_COVER_S` from that
+moment, its dots saying the moment it comes off. That holds also where the
+cover it had was still on: what was left of the first cover's time is not
+used, since the app takes its second and a half to two seconds from the
+come-back. What it costs: a stage truly unasked for over half a second
+while it shows all the while (the app held up, its engine busy) goes under
+a cover again for 2.2 seconds though its shader plays. A pool that stands
+still a moment is the lesser harm than the den; if the pool is seen to
+stand still while one works, `STAGE_AWAY_MS` is the number to move.
+`played` adds each gap up to `STAGE_AWAY_MS`, as before: a gap of half a
+second or less is counted whole, as time the shader played, and past that
+the picture and its count are forgotten, so the drift rule is unchanged.
+Tests hold a gap of half a second to the millisecond (not away), a
+millisecond more (away, a full cover), a stage asked every 450 ms for
+minutes (one picture, nought adrift), a come-back while the first cover
+shows, sessions gone through quickly, two sessions flipped between every
+0.6 s (a full cover at every visit), and a stage shown a second, hidden
+0.7 s and shown again (a full cover from the come-back).
 
 So a picture that starts a shader is the same picture from the start:
 
@@ -593,7 +630,8 @@ paint's clock and `STAGE_COVER_S` at the uncover and counts on from there
 shows the paint's clock and the time played, so a pool that just plays on
 is nought adrift, and the drift rule is unchanged.
 
-What does not change: the cover tiers and the file choice, the away rule,
+What does not change: the cover tiers and the file choice, the away rule
+(in 0.5.3; the release after shortens its time, as said above),
 drift, the damping of wants and meals, the sixty minutes. The classic
 backdrop, the pane and the web page are what they were: the painter's new
 option is off unless given, and the stage's own picture differs from
@@ -615,9 +653,30 @@ Not known, to be looked at in the app:
    first on a session switch, the same whatever its size or the picture's
    weight. `STAGE_COVER_S` is 2.2, just past it; were the app to take
    longer the den would show until it draws, and that is the one number to
-   raise (`STAGE_FEWEST_MS` must stay longer).
+   raise (`STAGE_FEWEST_MS` must stay longer). Watched in the app after
+   0.5.3: on one switch back to a session, 2.2 is enough.
 3. How long after a new source is handed under a running shader the shader
    starts over on it (quick, not timed): `STAGE_AHEAD_MS` allows a second.
+4. Sessions gone through quickly, with the stage away after half a second
+   unasked and no longer three: not yet watched in the app. Three things
+   are known not to be mended, or not to be known:
+   - A session switched from and back to within half a second is not told
+     from one that showed all the while. With a tenth of a second between
+     asks, a session hidden for under about 0.4 s still hands its picture
+     bare, and shows the den if the app starts its shader from nothing
+     there. Seen in the app, that is this limit and not the cover failing.
+   - A stage that shows all the while and is not asked for over half a
+     second (the app held up, its engine busy) starts over under its
+     cover, and the pool stands still for 2.2 s. If stills are seen while
+     one works, `STAGE_AWAY_MS` is the number to raise.
+   - How often the app asks a stage whose window is hidden or minimised
+     has not been measured. Such a window's timers are slowed to about
+     one a second: asked so, every ask would be a start, a whole covered
+     picture (90 to 130 KB) painted and handed as a new source once a
+     second, its cover never coming off, where at 3000 the same asking
+     cost nothing. The first thing to watch after the release: the
+     window hidden or minimised for a minute, the CPU of the app's
+     process, and whether the stage comes back under one cover.
 
 Coming back to a machine that slept, the stage is asked for before time
 passes for the pool again (ten times a second against once). A start

@@ -238,9 +238,36 @@ function pictureTime(ms: number): number {
 /**
  * How long the stage goes unasked before it is taken to have been away: a
  * stage come back to, its GPU started over anyway, shows its creatures as
- * they are now at once.
+ * they are now at once, under a cover for its full time from then
+ * (`STAGE_COVER_S`), whatever was left of a cover it had.
+ *
+ * Why half a second: while a backdrop is not shown its hook is not asked,
+ * and while it shows it is asked ten times a second, so a gap is the one
+ * sign the game has of a session switched from and back to, and this long
+ * is five asks missed. At three seconds (up to 0.5.3) a session come back
+ * to sooner, as when several are gone through quickly, was not taken to
+ * have been away: it handed the picture it had, its cover off or nearly,
+ * to a shader starting from nothing, and the app showed the pool with
+ * nobody in it and the den (seen in the desktop app). At one second two
+ * sessions gone between every six tenths of a second, or a stage hidden
+ * for seven tenths, would still have done so.
+ *
+ * What it costs: a stage that shows all the while and goes unasked for
+ * over half a second, the app's engine busy, goes under a cover again for
+ * the cover's time though its shader plays. A pool that stands still a
+ * moment is the lesser harm than the den. Should the pool be seen to stand
+ * still while one works, this is the number to move.
+ *
+ * What it does not mend: a session switched from and back to within this
+ * long (hidden, with the tenth of a second between asks, for under about
+ * four tenths of a second) is not told from one that showed all the
+ * while, and hands its picture bare. And not measured in the app: how
+ * often it asks a showing stage whose window is hidden or minimised. A
+ * hidden window's timers are slowed to about one a second, and if the
+ * hook is asked so, every ask is a start, a whole picture painted under a
+ * cover that never comes off, once a second for as long as it lasts.
  */
-const STAGE_AWAY_MS = 3000;
+const STAGE_AWAY_MS = 500;
 
 /**
  * How long the picture the stage starts on lies under a cover, in seconds.
@@ -264,8 +291,12 @@ const STAGE_AWAY_MS = 3000;
  * shader's size or the picture's weight (timed with a probe mod): a
  * picture changed 1 s or 1.5 s after it came showed bare before the shader
  * drew, and one changed 2 s or 2.5 s after did not. This is just past that
- * time, so the still pause is as short as the app allows; the stage's own
- * cover of this length has yet to be watched in the app.
+ * time, so the still pause is as short as the app allows. The stage's own
+ * cover of this length was then watched in the desktop app, on one switch
+ * back to a session after a while: the still pool with its creatures, then
+ * the pool playing, and no den. (Sessions gone through quickly did show
+ * the den: that was the time a stage counts as away, `STAGE_AWAY_MS`, not
+ * this.)
  *
  * The picture holds nothing that moves: one that hid its own cover, by a
  * style's rule and a timed change, was seen in the desktop app (at 90 to
@@ -1250,7 +1281,10 @@ export class Game {
     if (kept !== null) {
       // its shader has shown the pool's clock run on from the paint for as
       // long as it has been asked for: started over as the cover went, it
-      // counts from the moment the picture says, which is that one
+      // counts from the moment the picture says, which is that one. A gap
+      // longer than a stage may go unasked is time its shader did not
+      // play, and counts for no more than that (`stageScene` forgets the
+      // picture there, and this count with it)
       kept.played += Math.min(Math.max(sinceAsked, 0), STAGE_AWAY_MS);
       // a clock set back counts from where it now is
       kept.since = Math.min(kept.since, now);
@@ -1357,6 +1391,9 @@ export class Game {
    * of seconds under its own cover, the pool with its creatures in it, and
    * goes on as the same picture after, handed without the cover once its
    * time is over (`STAGE_COVER_S`), where its shader starts over on it.
+   * One come back to (unasked for longer than `STAGE_AWAY_MS`) is painted
+   * anew whether or not its creatures have changed, and its cover's time
+   * counts from then: also where the cover it had was still on.
    * And the cover the shader is to declare for its creatures, which says
    * which file plays it: the one its first picture needs, which plays on
    * until a picture needs more; that one starts another, under a cover as
@@ -1371,7 +1408,7 @@ export class Game {
     const isBlooming = this.session.state.bloom >= 1;
     if (now - this.stageAskedAt > STAGE_AWAY_MS) {
       // the app has started its GPU over: the stage starts from the pool
-      // as it is now
+      // as it is now, under a cover whose time starts now
       this.leaveStage();
     }
     const source = this.stagePicture(now);

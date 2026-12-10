@@ -128,6 +128,13 @@ const UNCOVER_MS = 2200;
  */
 const AHEAD_MS = 1000;
 
+/**
+ * How long the stage may go unasked and not be taken to have been away, in
+ * milliseconds (game.ts's `STAGE_AWAY_MS`): while it shows it is asked ten
+ * times a second, and a session switched from is not asked at all.
+ */
+const AWAY_MS = 500;
+
 type Scene = ReturnType<Game['stageScene']>;
 
 /**
@@ -244,6 +251,7 @@ test("the stage's picture says the pool's clock and the painter's as its shader 
   expect(Math.abs(stage.time - wrapped(at + UNCOVER_MS))).toBeLessThan(1e-3);
   // a picture painted later, for a clock that has jumped, has no cover: it
   // says a second on, as its shader starts over on it then
+  expect(game.stagePicture(NOW + 700)).toBe(covered);
   askedFrom(game, NOW + 1000, NOW + 9000);
   const before = game.stagePicture(NOW + 9000);
   poolOf(game).tideT += 100;
@@ -527,7 +535,7 @@ test('of two kinds about as hungry, the one whose want shows keeps the bubble', 
   const hungriest = wantsIn(session);
   expect(hungriest).not.toBe('crab');
   expect(castKey(session)).toBe(cast);
-  expect(askedFrom(game, NOW + 10100, NOW + 45000)).toEqual(new Set([first]));
+  expect(askedFrom(game, NOW + 10100, NOW + 45900)).toEqual(new Set([first]));
   // a picture painted meanwhile for another reason (the oyster comes)
   // still shows the crabs' want, not the hungriest's
   poolOf(game).pearls = 1;
@@ -544,13 +552,17 @@ test('of two kinds about as hungry, the one whose want shows keeps the bubble', 
     });
   game.tick(NOW + 46000);
   expect(game.stagePicture(NOW + 46000)).toBe(first);
-  game.tick(NOW + 48000);
-  const withOyster = game.stagePicture(NOW + 48000);
+  // (asked on meanwhile: a stage unasked for over half a second has been
+  // away)
+  for (const ms of [46500, 47000, 47400]) {
+    expect(game.stagePicture(NOW + ms)).toBe(first);
+  }
+  const oysterAt = NOW + 47900;
+  game.tick(oysterAt);
+  const withOyster = game.stagePicture(oysterAt);
   expect(withOyster).not.toBe(first);
-  expect(painted(NOW + 48000, 'crab')).not.toBe(
-    painted(NOW + 48000, hungriest),
-  );
-  expect(withOyster).toBe(painted(NOW + 48000, 'crab'));
+  expect(painted(oysterAt, 'crab')).not.toBe(painted(oysterAt, hungriest));
+  expect(withOyster).toBe(painted(oysterAt, 'crab'));
   // hungrier by more than the margin, the barnacles take it, after the
   // moment a want waits
   while (fed('barnacle') > fed('crab') - 0.1) {
@@ -558,10 +570,10 @@ test('of two kinds about as hungry, the one whose want shows keeps the bubble', 
   }
   expect(fed('barnacle')).toBeGreaterThan(fed('crab') - 0.2);
   expect(castKey(session)).toBe(cast.replace('|false|', '|true|'));
-  expect(askedFrom(game, NOW + 48100, NOW + 57000)).toEqual(
+  expect(askedFrom(game, NOW + 48100, NOW + 58000)).toEqual(
     new Set([withOyster]),
   );
-  const after = askedFrom(game, NOW + 59000, NOW + 90000);
+  const after = askedFrom(game, NOW + 58100, NOW + 90000);
   expect(after.size).toBe(1);
   expect(after.has(withOyster)).toBe(false);
   expect((game as any).stage.wants).toBe(hungriest);
@@ -823,6 +835,138 @@ test('the stage starts under a cover again once left, or come back to', async ()
   }
   // set back again with its cover off, it stays off
   expect(game.stageScene(NOW + 2000).source).toBe(uncovered(fourth));
+});
+
+test('a stage unasked for over half a second has been away and starts under a full cover; for half a second or less it has not', async () => {
+  const game = await gameAt(NOW);
+  game.tick(NOW);
+  const first = game.stageScene(NOW);
+  expectCoverTakenOff(game, first, NOW, NOW + 6000);
+  const own = uncovered(first.source);
+  // unasked for half a second to the millisecond: it showed all the while,
+  // and its picture stays, its cover off
+  let at = NOW + 6000 + AWAY_MS;
+  expect(game.stageScene(at)).toEqual({...first, source: own});
+  // asked a little less often than twice a second, for minutes, as an app
+  // held up might: one picture all the while, none painted for a clock
+  // adrift, since each of those gaps is counted whole as time its shader
+  // played
+  const until = at + 3 * MINUTE;
+  while (at < until) {
+    at += AWAY_MS - 50;
+    game.tick(at);
+    expect(game.stageScene(at)).toEqual({...first, source: own});
+  }
+  // a millisecond over half a second: five asks have been missed, as when
+  // a session is switched from and straight back to. It starts
+  // over under a cover, which says the moment it comes off and lasts its
+  // whole time from here
+  at += AWAY_MS + 1;
+  const back = game.stageScene(at);
+  expect(back.source.includes(COVER)).toBe(true);
+  expect(uncovered(back.source)).not.toBe(own);
+  const said = stageOf(uncovered(back.source));
+  const clock = (game as any).poolClock(at) + UNCOVER_MS / 1000;
+  expect(Math.abs(said.time - wrapped(at + UNCOVER_MS))).toBeLessThan(1e-3);
+  expect(Math.abs(said.clock - (clock % STAGE.DAY))).toBeLessThan(1e-4);
+  expectCoverTakenOff(game, back, at, at + 6000);
+});
+
+test('a stage come back to while its first cover shows lies under a cover for its whole time from then', async () => {
+  const game = await gameAt(NOW);
+  game.tick(NOW);
+  const first = game.stageScene(NOW);
+  for (let at = NOW + 100; at <= NOW + 500; at += 100) {
+    expect(game.stageScene(at)).toEqual(first);
+  }
+  // switched from half a second in, and back before the first cover's
+  // time is over: the app starts a shader from nothing again, which takes
+  // it as long as the first time
+  const back = NOW + 500 + AWAY_MS + 1;
+  expect(back - NOW).toBeLessThan(UNCOVER_MS);
+  const again = game.stageScene(back);
+  expect(again.source.includes(COVER)).toBe(true);
+  // not the first picture with what was left of its cover's time: one
+  // painted for the moment its own cover comes off, which its dots say
+  expect(again.source).not.toBe(first.source);
+  const said = stageOf(uncovered(again.source));
+  const clock = (game as any).poolClock(back) + UNCOVER_MS / 1000;
+  expect(Math.abs(said.time - wrapped(back + UNCOVER_MS))).toBeLessThan(1e-3);
+  expect(Math.abs(said.clock - (clock % STAGE.DAY))).toBeLessThan(1e-4);
+  // the cover is on through the moment the first one would have gone at,
+  // and comes off its whole time after the come-back
+  expectCoverTakenOff(game, again, back, back + 6000);
+});
+
+test('sessions gone through quickly: each time the stage shows again it starts under a full cover', async () => {
+  // a visit that starts at `at`: the picture handed lies under a cover,
+  // never the bare one with the den, is none handed before, and says the
+  // moment its own cover comes off, its whole time after the visit starts
+  const seen = new Set<string>();
+  const startsCovered = (game: Game, at: number): Scene => {
+    const start = game.stageScene(at);
+    expect(start.source.includes(COVER)).toBe(true);
+    expect(seen.has(start.source)).toBe(false);
+    seen.add(start.source);
+    const said = stageOf(uncovered(start.source));
+    expect(Math.abs(said.time - wrapped(at + UNCOVER_MS))).toBeLessThan(1e-3);
+    return start;
+  };
+  const game = await gameAt(NOW);
+  game.tick(NOW);
+  // shown for a third of a second, then another session for a second and
+  // a half, over and over: each visit starts a shader from nothing, and
+  // each cover's time starts with its visit
+  let at = NOW;
+  for (let visit = 0; visit < 8; visit++) {
+    const start = startsCovered(game, at);
+    for (let part = 1; part <= 3; part++) {
+      expect(game.stageScene(at + part * 100)).toEqual(start);
+    }
+    at += 300 + 1500;
+  }
+  // and the one stayed on at last loses its cover after its time
+  const last = game.stageScene(at);
+  expectCoverTakenOff(game, last, at, at + 6000);
+
+  // two sessions flipped between every six tenths of a second: each shows
+  // for that long, asked ten times a second, and is hidden for as long,
+  // not asked. Every visit of either starts under a cover of its own
+  const other = await gameAt(NOW);
+  other.tick(NOW);
+  at += 20000;
+  for (let visit = 0; visit < 11; visit++) {
+    const shown = visit % 2 === 0 ? game : other;
+    const start = startsCovered(shown, at);
+    for (let part = 1; part < 6; part++) {
+      expect(shown.stageScene(at + part * 100)).toEqual(start);
+    }
+    at += 600;
+  }
+  // the one switched to last and stayed on loses its cover its whole time
+  // after that visit began
+  const stayed = startsCovered(other, at);
+  expectCoverTakenOff(other, stayed, at, at + 6000);
+});
+
+test('a stage shown a second, hidden seven tenths of one and shown again lies under a cover for its whole time from the come-back', async () => {
+  const game = await gameAt(NOW);
+  game.tick(NOW);
+  const first = game.stageScene(NOW);
+  for (let at = NOW + 100; at <= NOW + 1000; at += 100) {
+    expect(game.stageScene(at)).toEqual(first);
+  }
+  // hidden, it is not asked; shown again, the app starts its shader from
+  // nothing, with over a second of the first cover's time still to go
+  const back = NOW + 1000 + 700;
+  expect(back - NOW).toBeLessThan(UNCOVER_MS);
+  const again = game.stageScene(back);
+  expect(again.source).not.toBe(first.source);
+  const said = stageOf(uncovered(again.source));
+  expect(Math.abs(said.time - wrapped(back + UNCOVER_MS))).toBeLessThan(1e-3);
+  // under its cover through the moment the first would have gone at, and
+  // for the cover's whole time from the come-back
+  expectCoverTakenOff(game, again, back, back + 6000);
 });
 
 test('a stage whose creatures come to cover more starts another shader, under a cover', async () => {
