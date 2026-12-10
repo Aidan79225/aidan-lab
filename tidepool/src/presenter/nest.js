@@ -321,6 +321,25 @@ function firstAsleep(state) {
 }
 
 /**
+ * Food is to be had when the nutrients in hand pay for one, or the shores
+ * will have gathered the rest within this many seconds. A kind that is weeks
+ * away is nothing to send anybody for.
+ */
+const FOOD_WITHIN = 300;
+
+/**
+ * @param {!Object<string, *>} state
+ * @param {string} id A kind of creature.
+ * @return {boolean} Whether one can be bought on this shore now or soon.
+ */
+function isToBeHad(state, id) {
+  const short = sim.price(state, id) - state.n;
+  return (
+    sim.unlocked(state, id) && sim.secondsToGather(state, short) <= FOOD_WITHIN
+  );
+}
+
+/**
  * @param {!Object<string, *>} state
  * @param {string} diet
  * @return {string|undefined} The cheapest of that kind to be had on this
@@ -328,8 +347,8 @@ function firstAsleep(state) {
  */
 function cheapestOf(state, diet) {
   return R.FOOD[diet]
-    .filter(id => sim.unlocked(state, id))
-    .sort((a, b) => sim.BY_ID[a].cost - sim.BY_ID[b].cost)[0];
+    .filter(id => isToBeHad(state, id))
+    .sort((a, b) => sim.price(state, a) - sim.price(state, b))[0];
 }
 
 /**
@@ -338,7 +357,8 @@ function cheapestOf(state, diet) {
  * @param {!Object<string, *>} state
  * @param {function(string, ...*): string} t
  * @return {string} The line; '' when none is asleep, or when nothing of its
- *     kind can be had here yet, which `asleepWaitStep` tells.
+ *     kind can be had here yet or for a good while, which `asleepWaitStep`
+ *     tells once there is nothing better to do.
  */
 export function asleepStep(state, t) {
   const asleep = firstAsleep(state);

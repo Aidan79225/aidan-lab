@@ -291,6 +291,10 @@ test('a save from before the pool kept real time is told of once, and keeps what
     delete old.st[key];
   }
   old.st.tideT = 4321.5;
+  // and it is of the rules before the pace of weeks, as every save of those
+  // days is
+  old.st.rules = 3;
+  delete old.st.asBefore;
   old.st.tides = 12;
   old.st.ach = {tides_10: true};
   old.st.pearls = 3;
@@ -303,6 +307,9 @@ test('a save from before the pool kept real time is told of once, and keeps what
   first.game.takeNews();
   const told = first.game.tick(NOW + 1000).map(notice => notice.text);
   expect(told.filter(text => text.startsWith(note)).length).toBe(1);
+  // and of the slower pace, once too
+  const pace = 'The pool keeps a slower pace now';
+  expect(told.filter(text => text.startsWith(pace)).length).toBe(1);
   // which is news: it is saved at once, for no other session to tell it
   expect(first.game.takeNews()).toBe(true);
   await first.game.save(NOW + 1000);

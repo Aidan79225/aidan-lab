@@ -7,6 +7,7 @@
 import * as clock from '../domain/clock.js';
 import * as R from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
+import {bestSpending} from './advice.js';
 
 /** How long each visitor takes to cross the pool, in seconds. */
 const VISIT_SECONDS = {
@@ -37,6 +38,8 @@ const DRIFTS_AT_ONCE = 3;
 const DRIFT_FADING_AT = 0.95;
 const CREATURES_BEFORE_VISITS = 5;
 const MOST_BOUGHT_AT_ONCE = 500;
+/** The most purchases one press of `follow` makes. */
+export const MOST_FOLLOWED = 500;
 const CHECK_EVERY = 0.2;
 /**
  * A tap is worth its full share once in this many seconds: quicker taps
@@ -89,6 +92,14 @@ const STIR_REST = 6;
  * creatures the residents ate meanwhile.
  * @typedef {{gained: number, minutes: number, awayMinutes: number,
  *     ate: number}} TimeAway
+ */
+
+/**
+ * What one press of `follow` did: how many creatures came, how many times
+ * the shores were tended and the pool made bigger, and the kinds that are
+ * new on this shore.
+ * @typedef {{creatures: number, tendings: number, rooms: number,
+ *     firsts: !Array<string>}} Followed
  */
 
 /**
@@ -528,6 +539,50 @@ export class Session {
   /** @return {boolean} Whether the pool grew. */
   expand() {
     return sim.expand(this.state);
+  }
+
+  /**
+   * @return {boolean} Whether the nutrients in hand pay for something the
+   *     next step would name: whether `follow` would do anything.
+   */
+  canFollow() {
+    return !!bestSpending(this.state, sim.rates(this.state));
+  }
+
+  /**
+   * Spends the nutrients in hand as the next step advises, one purchase
+   * after another until it advises none they pay for: room for a full pool,
+   * the creature that pays for itself soonest, a tending. It stays on this
+   * shore, rides no spring tide and spends no pearl: those are the
+   * player's to choose. So a pool looked at once an hour is kept as well as
+   * its nutrients allow, however few the presses.
+   * @return {!Followed} What was done; nothing, with nothing advised.
+   */
+  follow() {
+    const state = this.state;
+    const done = {creatures: 0, tendings: 0, rooms: 0, firsts: []};
+    for (let step = 0; step < MOST_FOLLOWED; step++) {
+      const purchase = bestSpending(state, sim.rates(state));
+      if (!purchase) {
+        break;
+      }
+      if (purchase.isRoom) {
+        done.rooms += this.expand() ? 1 : 0;
+      } else if (purchase.isCare) {
+        done.tendings += this.tend(1);
+      } else {
+        const {count, firstEver} = this.buy(purchase.id, 1);
+        done.creatures += count;
+        if (count && firstEver) {
+          done.firsts.push(purchase.id);
+        }
+      }
+      // what is advised can be paid for; were it ever not, the press ends
+      if (done.creatures + done.tendings + done.rooms <= step) {
+        break;
+      }
+    }
+    return done;
   }
 
   /** @return {number} Pearls gained; 0 when no spring tide was ready. */

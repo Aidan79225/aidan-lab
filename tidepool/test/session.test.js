@@ -48,7 +48,8 @@ import {
   restoreState,
   secondsAway,
 } from '../src/application/save.js';
-import {Session} from '../src/application/session.js';
+import {bestSpending, spendings} from '../src/application/advice.js';
+import {MOST_FOLLOWED, Session} from '../src/application/session.js';
 import * as clock from '../src/domain/clock.js';
 import * as R from '../src/domain/residents.js';
 import * as sim from '../src/domain/sim.js';
@@ -59,17 +60,24 @@ import {
 } from '../src/presenter/book.js';
 import {presentHud, presentSpan} from '../src/presenter/hud.js';
 import {moltNews, presentNest, readyNews} from '../src/presenter/nest.js';
-import {
-  bestSpending,
-  presentNextStep,
-  spendings,
-} from '../src/presenter/next_step.js';
+import {presentFollowed, presentNextStep} from '../src/presenter/next_step.js';
 import * as RA from '../src/presenter/resident_art.js';
 import {TEXT} from '../src/presenter/text.js';
 import {presentTimeAway} from '../src/presenter/time_away.js';
 import {makeTranslator} from '../src/presenter/translator.js';
 
 const t = makeTranslator(() => 'en');
+/** The pearls the reef asks. */
+const REEF_AT = sim.HABITATS.find(habitat => habitat.id === 'reef').pearls;
+/**
+ * A save as the rules before the pace of weeks kept it (0.6.0), with these
+ * fields: marked by those rules, and with no word of a shore kept as before.
+ */
+function fromRulesBefore(fields) {
+  const save = {...sim.newState(0), rules: 3, ...fields};
+  delete save.asBefore;
+  return save;
+}
 const seeded = () => {
   let seed = 1;
   return () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -268,8 +276,12 @@ const hourAt = (hour, zone = 0, days = 0) =>
 
   // a shore that lies open and was never gone to
   session.state.shells = 0;
-  session.state.pearls = 300;
-  session.state.spent = 300;
+  session.state.pearls = REEF_AT - 1;
+  session.state.spent = REEF_AT - 1;
+  session.advance(0.3);
+  assert.notStrictEqual(next(session), t('nextShore', 'Coral reef'));
+  session.state.pearls = REEF_AT;
+  session.state.spent = REEF_AT;
   session.advance(0.3);
   assert.strictEqual(next(session), t('nextShore', 'Coral reef'));
   session.goTo('reef', 1000);
@@ -3947,7 +3959,7 @@ const hourAt = (hour, zone = 0, days = 0) =>
 /** A save as the first rules kept it, with these fields. */
 function fromFirstRules(fields) {
   const save = {...sim.newState(0), ...fields};
-  for (const later of ['rules', 'care', 'carry', 'gifts', 'peak']) {
+  for (const later of ['rules', 'care', 'carry', 'gifts', 'peak', 'asBefore']) {
     delete save[later];
   }
   return save;
@@ -3986,6 +3998,350 @@ function fromFirstRules(fields) {
   const state = restoreState(old, 0);
   assert.ok(sim.rates(state).total >= before * 0.999);
   assert.ok(sim.rates(state).total < before * (1 + sim.CARE_STEP));
+}
+
+// the reef asks more pearls than the 250 it asked: a pool kept by the rules before has the reef it
+// had the pearls for, and all else it holds; a pool of these rules has not
+{
+  const before = fromRulesBefore({pearls: 300});
+  before.counts.algae = 9;
+  before.care = 12;
+  before.shells = 7;
+  before.up = {room: 2, cheap: 1};
+  before.spent =
+    sim.upCost('room', 0) + sim.upCost('room', 1) + sim.upCost('cheap', 0);
+  before.ach = {algae_50: true};
+  before.decor = [{id: 'wood', x: 0.5, y: 0.5, f: 0}];
+  before.res = {...before.res, eggs: 2};
+  delete before.habs;
+  assert.ok(REEF_AT > 300, 'the reef asks more than it did');
+  const state = restoreState(JSON.parse(JSON.stringify(before)), 0);
+  assert.ok(sim.habOpen(state, 'reef'), 'open at 250 then, open now');
+  assert.strictEqual(state.rules, sim.RULES);
+  assert.strictEqual(state.pearls, 300);
+  assert.strictEqual(state.spent, before.spent);
+  assert.strictEqual(state.care, 12);
+  assert.strictEqual(state.shells, 7);
+  assert.strictEqual(state.counts.algae, 9);
+  assert.deepStrictEqual(state.up, {room: 2, cheap: 1});
+  assert.deepStrictEqual(state.ach, {algae_50: true});
+  assert.strictEqual(state.decor.length, 1);
+  assert.deepStrictEqual(
+    state.res,
+    restoreState({...JSON.parse(JSON.stringify(before)), rules: sim.RULES}, 0)
+      .res,
+    'the residents are read back as they would be anyway',
+  );
+  // it holds no kind whose figures changed, so no shore of it is kept as before
+  assert.strictEqual(state.asBefore, false);
+  // read back again once kept by these rules, it is open still
+  assert.ok(
+    sim.habOpen(restoreState(JSON.parse(JSON.stringify(state)), 0), 'reef'),
+  );
+
+  const short = restoreState(fromRulesBefore({pearls: 249}), 0);
+  assert.ok(!sim.habOpen(short, 'reef'), 'short of it then, short of it now');
+  const today = restoreState({...sim.newState(0), pearls: 300}, 0);
+  assert.ok(!sim.habOpen(today, 'reef'), 'a pool of these rules waits');
+  assert.ok(!('notes' in today), 'and has nothing to be told');
+}
+
+// a pool kept by the rules before that stands on a reef with the kinds whose prices and outputs
+// changed keeps every one of them, and its pearls; they make and cost what they did until a spring
+// tide washes that reef, so the pool makes on the day of the change what it made the day before
+{
+  const far = fromRulesBefore({pearls: 2000, hab: 'reef', springs: 30});
+  far.habs = {reef: true};
+  far.counts.coral = 60;
+  far.counts.urchin = 20;
+  far.counts.shrimp = 20;
+  far.counts.clown = 9;
+  far.counts.lion = 3;
+  far.counts.mantis = 4;
+  far.counts.ray = 2;
+  far.counts.shark = 1;
+  far.best = {coral: 60, clown: 9, lion: 3, mantis: 4, ray: 2, shark: 1};
+  far.away = {
+    tide: {
+      n: 0,
+      life: 0,
+      counts: {algae: 30, lobster: 3, eel: 2, seal: 1, otter: 1},
+      level: 3,
+      bloom: 0,
+      decor: [],
+      last: 1,
+    },
+  };
+  // what 0.6.0 made of it: its own figures for the kinds that changed
+  const then = {
+    clown: {cost: 3e4, prod: 800},
+    lion: {cost: 9e6, prod: 1e5},
+    mantis: {cost: 1.6e8, prod: 1.3e6},
+    ray: {cost: 1.4e10, prod: 2e7},
+    shark: {cost: 2e15, prod: 2e10},
+  };
+  const kept = restoreState(JSON.parse(JSON.stringify(far)), 0);
+  assert.strictEqual(kept.pearls, 2000);
+  assert.strictEqual(sim.pearlMax(kept), 4000);
+  for (const [id, count] of Object.entries(far.counts)) {
+    assert.strictEqual(kept.counts[id], count, id);
+  }
+  assert.deepStrictEqual(kept.away.tide.counts.seal, 1);
+  assert.deepStrictEqual(kept.away.tide.counts.otter, 1);
+  assert.strictEqual(kept.away.tide.level, 3);
+  assert.deepStrictEqual(kept.best, far.best);
+  assert.strictEqual(kept.asBefore, true, 'the reef is kept as before');
+  assert.strictEqual(kept.away.tide.asBefore, true, 'and so is the pool');
+  const rates = sim.rates(kept);
+  for (const [id, was] of Object.entries(then)) {
+    assert.strictEqual(
+      rates.per[id].out,
+      kept.counts[id] * was.prod * rates.per[id].fed ** 2,
+      id + ' makes what it made',
+    );
+    assert.strictEqual(
+      sim.price(kept, id),
+      Math.ceil(was.cost * 1.15 ** kept.counts[id]),
+      id + ' costs what it cost',
+    );
+    assert.ok(sim.BY_ID[id].cost > was.cost * 1e6, id + ' is dearer now');
+  }
+  // the card says what one makes there
+  const cards = presentHud(new Session(kept, seeded()), t, 1).cards;
+  assert.ok(
+    cards.find(card => card.id === 'lion').info.includes(sim.fmt(1e5)),
+    cards.find(card => card.id === 'lion').info,
+  );
+  // the pool across the water makes what it made, whichever shore is stood on
+  const pool = sim.rates({...kept, ...kept.away.tide, hab: 'tide'});
+  assert.strictEqual(pool.per.seal.out, sim.BY_ID.seal.prod);
+  // told once, in both languages
+  const session = new Session(kept, seeded());
+  const notes = session.advance(0.1).filter(event => event.type === 'note');
+  assert.deepStrictEqual(notes, [{type: 'note', id: 'notePace'}]);
+  assert.ok(/slower pace/.test(TEXT.en.notePace) && TEXT.zh.notePace);
+  assert.ok(!('notes' in kept));
+  // crossing takes the mark with the shore
+  session.goTo('tide', 0);
+  assert.strictEqual(kept.asBefore, true);
+  assert.strictEqual(kept.away.reef.asBefore, true);
+  assert.strictEqual(sim.price(kept, 'seal'), Math.ceil(5e17 * 1.15));
+  assert.ok(sim.cost('seal', 1) > sim.price(kept, 'seal') * 1000);
+  const reefBefore = sim.rates({...kept, ...kept.away.reef, hab: 'reef'});
+  assert.strictEqual(
+    reefBefore.per.lion.out,
+    3 * 1e5 * reefBefore.per.lion.fed ** 2,
+  );
+  // read back once kept by these rules, nothing is changed again or told again
+  const again = restoreState(JSON.parse(JSON.stringify(kept)), 0);
+  assert.strictEqual(again.away.reef.asBefore, true);
+  assert.strictEqual(again.asBefore, true);
+  assert.ok(!('notes' in again));
+  // a session of the old code still open marks it by the old rules again and forgets the shore's
+  // mark: it is found again, and nothing is told twice
+  const byOld = JSON.parse(JSON.stringify(kept));
+  byOld.rules = 3;
+  delete byOld.away.reef.asBefore;
+  const back = restoreState(byOld, 0);
+  assert.strictEqual(back.away.reef.asBefore, true);
+  assert.ok(!('notes' in back));
+  // a spring tide on the pool leaves the reef as it was; one on the reef washes it, and what is
+  // bought there after is at today's figures
+  session.goTo('reef', 0);
+  assert.strictEqual(kept.asBefore, true);
+  kept.life = sim.lifeFor(sim.pearlsEarned(kept) + 1);
+  assert.ok(session.springTide() > 0);
+  assert.strictEqual(kept.asBefore, false);
+  assert.strictEqual(sim.total(kept), 0);
+  assert.strictEqual(sim.price(kept, 'lion'), sim.cost('lion', 0));
+  assert.strictEqual(sim.cost('lion', 0), sim.BY_ID.lion.cost);
+  assert.strictEqual(kept.away.tide.counts.seal, 1, 'the pool is left be');
+  assert.strictEqual(kept.away.tide.asBefore, true);
+}
+
+// a pool kept by the rules before whose pool shore holds otters and seals bought at the old prices:
+// they stay, and cost what they did until a spring tide washes that shore. The best the shore made
+// goes with them, so the next tending costs an hour of what is there and not of seals that today's
+// prices will not bring back for weeks
+{
+  const old = fromRulesBefore({pearls: 200, springs: 5, care: 3});
+  Object.assign(old.counts, {algae: 200, barnacle: 30, snail: 20, crab: 8});
+  Object.assign(old.counts, {anemone: 6, goby: 2, starfish: 2, octopus: 1});
+  Object.assign(old.counts, {lobster: 12, eel: 8, otter: 4, seal: 4});
+  old.level = 30;
+  const made = sim.rates(old);
+  old.peak = {tide: made.total / made.tideMult};
+  const kept = restoreState(JSON.parse(JSON.stringify(old)), 0);
+  assert.strictEqual(kept.asBefore, true);
+  assert.ok(!sim.habOpen(kept, 'reef'), 'short of 250 then, short now');
+  assert.strictEqual(kept.counts.seal, 4);
+  assert.strictEqual(kept.counts.otter, 4);
+  assert.strictEqual(sim.rates(kept).per.seal.out, made.per.seal.out);
+  assert.strictEqual(sim.price(kept, 'seal'), Math.ceil(5e17 * 1.15 ** 4));
+  assert.strictEqual(sim.price(kept, 'otter'), Math.ceil(2e16 * 1.15 ** 4));
+  assert.strictEqual(
+    sim.careCost(kept),
+    Math.ceil(sim.CARE_SECONDS * old.peak.tide),
+  );
+  const session = new Session(kept, seeded());
+  kept.life = sim.lifeFor(sim.pearlsEarned(kept) + 70);
+  assert.ok(session.springTide() > 0);
+  assert.strictEqual(kept.asBefore, false);
+  assert.ok(
+    !('tide' in kept.peak),
+    'the best of the washed shore is forgotten',
+  );
+  assert.strictEqual(kept.care, 3, 'the tending is not');
+  // the shore grown again as far as the eel, which is all today's prices allow it for now
+  Object.assign(kept.counts, {algae: 200, barnacle: 30, snail: 20, crab: 8});
+  Object.assign(kept.counts, {anemone: 6, goby: 2, starfish: 2, octopus: 1});
+  Object.assign(kept.counts, {lobster: 12, eel: 8});
+  kept.n = 0;
+  session.advance(1);
+  const now = sim.rates(kept);
+  assert.ok(
+    sim.careCost(kept) <= sim.CARE_SECONDS * (now.total / now.tideMult) * 1.01,
+    'a tending costs about an hour of what the shore makes',
+  );
+  assert.ok(sim.careCost(kept) < sim.CARE_SECONDS * old.peak.tide);
+  assert.strictEqual(sim.price(kept, 'seal'), sim.cost('seal', 0));
+  assert.strictEqual(sim.price(kept, 'otter'), sim.cost('otter', 0));
+  // a pool of these rules keeps the best its shore made through a spring tide, as it always did
+  const today = sim.newState(0);
+  today.counts.algae = 10;
+  today.peak = {tide: 5};
+  today.life = sim.lifeFor(1);
+  assert.ok(sim.springTide(today) > 0);
+  assert.strictEqual(today.peak.tide, 5);
+}
+
+// one press follows the advice until the nutrients pay for nothing it would name: it buys what the
+// next step says, grows a full pool, and leaves pearls, the spring tide and the other shore alone
+{
+  const zh = makeTranslator(() => 'zh');
+  const session = new Session(sim.newState(0), seeded());
+  const state = session.state;
+  const nothing = {creatures: 0, tendings: 0, rooms: 0, firsts: []};
+  state.n = 0;
+  assert.ok(!session.canFollow(), 'nothing in hand buys nothing');
+  assert.deepStrictEqual(session.follow(), nothing);
+  assert.strictEqual(presentFollowed(session.follow(), t), '');
+  // a press is the advice taken by hand, a purchase at a time
+  state.n = 1e6;
+  state.pearls = 5;
+  const byHand = new Session(structuredClone(state), seeded());
+  const hand = {creatures: 0, tendings: 0, rooms: 0};
+  for (;;) {
+    const purchase = bestSpending(byHand.state, sim.rates(byHand.state));
+    if (!purchase) {
+      break;
+    }
+    if (purchase.isRoom) {
+      hand.rooms += byHand.expand() ? 1 : 0;
+    } else if (purchase.isCare) {
+      hand.tendings += byHand.tend(1);
+    } else {
+      hand.creatures += byHand.buy(purchase.id, 1).count;
+    }
+  }
+  assert.ok(session.canFollow());
+  const done = session.follow();
+  assert.deepStrictEqual(
+    {...done, firsts: undefined},
+    {
+      ...hand,
+      firsts: undefined,
+    },
+  );
+  assert.deepStrictEqual(state.counts, byHand.state.counts);
+  assert.strictEqual(state.n, byHand.state.n);
+  assert.ok(done.creatures > 25, 'more than a pool that never grew holds');
+  assert.ok(done.rooms > 0, 'so it grew');
+  assert.ok(done.firsts.includes('algae') && done.firsts.includes('barnacle'));
+  assert.strictEqual(sim.total(state), done.creatures);
+  assert.strictEqual(state.level, done.rooms);
+  assert.strictEqual(state.care, done.tendings);
+  assert.ok(state.n >= 0 && state.n < 1e6);
+  assert.ok(!session.canFollow(), 'until nothing it would name is in reach');
+  assert.strictEqual(state.pearls, 5);
+  assert.strictEqual(sim.pearlsFree(state), 5, 'no pearl is spent');
+  assert.strictEqual(state.springs, 0);
+  assert.strictEqual(sim.habOf(state), 'tide');
+  // it never leaves the pool making less than a press before
+  const made = sim.rates(state).total;
+  state.n += 1e5;
+  session.follow();
+  assert.ok(sim.rates(state).total >= made);
+  // a full shell is not ridden, nor an open shore crossed to
+  state.pearls = REEF_AT;
+  session.advance(0.3);
+  assert.ok(sim.habOpen(state, 'reef'));
+  state.life = sim.lifeFor(sim.pearlsEarned(state) + 400);
+  assert.ok(sim.isShellFull(state));
+  state.n += 1e9;
+  const springs = state.springs;
+  assert.ok(session.follow().creatures > 0);
+  assert.strictEqual(state.springs, springs);
+  assert.strictEqual(sim.habOf(state), 'tide');
+  assert.strictEqual(sim.pearlsFree(state), REEF_AT);
+  // tending is part of it, when tending is what the line names
+  const tended = new Session(sim.newState(0), seeded());
+  tended.state.counts.algae = 10;
+  tended.state.peak = {tide: 0.001};
+  tended.state.n = sim.careCost(tended.state) * 3;
+  assert.ok(tended.follow().tendings >= 1);
+  assert.strictEqual(
+    presentFollowed({creatures: 12, tendings: 2, rooms: 3, firsts: []}, t),
+    'Followed the advice: creatures +12, the pool grew ×3, tended ×2',
+  );
+  // one is one, with no word to put in the plural; and a kind never kept before is told first
+  assert.strictEqual(
+    presentFollowed(
+      {creatures: 1, tendings: 0, rooms: 0, firsts: ['crab', 'otter']},
+      t,
+    ),
+    'New arrival: Sea otter! Followed the advice: creatures +1',
+  );
+  assert.strictEqual(
+    presentFollowed(
+      {creatures: 3, tendings: 0, rooms: 0, firsts: ['otter']},
+      zh,
+    ),
+    '新成員：海獺！照建議做了：生物 +3',
+  );
+  assert.strictEqual(
+    presentFollowed({creatures: 0, tendings: 2, rooms: 0, firsts: []}, zh),
+    '照建議做了：照料 2 次',
+  );
+  for (const language of ['en', 'zh']) {
+    for (const key of [
+      'follow',
+      'followHint',
+      'toastFollow',
+      'followKinds',
+      'followRoom',
+      'followCare',
+      'comma',
+    ]) {
+      assert.ok(TEXT[language][key], language + ' ' + key);
+    }
+  }
+  assert.ok(/spring tide/.test(TEXT.en.followHint));
+  assert.ok(/大潮/.test(TEXT.zh.followHint));
+  // a press stops by itself, however much there is to spend
+  state.n = 1e300;
+  const most = session.follow();
+  assert.strictEqual(MOST_FOLLOWED, 500);
+  assert.strictEqual(most.creatures + most.tendings + most.rooms, 500);
+  // and the heads-up display says whether a press would do anything
+  assert.strictEqual(presentHud(session, t, 1).follow.canFollow, true);
+  assert.strictEqual(
+    presentHud(session, t, 1).follow.text,
+    'Follow the advice',
+  );
+  assert.strictEqual(presentHud(session, zh, 1).follow.text, '照建議做');
+  state.n = 0;
+  assert.strictEqual(presentHud(session, t, 1).follow.canFollow, false);
 }
 
 // reading a save back leaves what was stored as it was, and a shore set aside before some kinds
@@ -4413,6 +4769,30 @@ const pass = (session, seconds) => {
   assert.strictEqual(
     presentNextStep(session, t),
     t('nextAsleep', 'Pip', 'Barnacle', 'fish'),
+  );
+  // food that is weeks away is not named: on a young reef a fish eater's nearest fish is the
+  // clownfish, and the line goes on to what the nutrients are best spent on, as the press does
+  const state = session.state;
+  state.habs = {reef: true};
+  session.goTo('reef', 0);
+  Object.assign(state.counts, {coral: 40, urchin: 6, shrimp: 4});
+  state.level = 3;
+  resident.diet = 'fish';
+  state.n = 1e9;
+  assert.ok(R.isAsleep(state, resident) && sim.unlocked(state, 'clown'));
+  assert.ok(sim.secondsToGather(state, sim.price(state, 'clown')) > 86400);
+  assert.ok(session.canFollow());
+  const line = presentNextStep(session, t, 0);
+  assert.ok(!line.includes('asleep'), line);
+  assert.strictEqual(line, t('nextBuy', 'Cleaner shrimp', '3.50K'));
+  // with nothing to buy it is the wait that is told, and never a clownfish to save weeks for
+  state.n = 0;
+  assert.ok(!presentNextStep(session, t, 0).includes('Clownfish'));
+  // once one is within reach it is named, beside the other food there is here
+  state.n = sim.price(state, 'clown');
+  assert.strictEqual(
+    presentNextStep(session, t, 0),
+    t('nextAsleep', 'Pip', 'Clownfish', 'shelled creatures'),
   );
   for (const key of [
     'nextHatch',

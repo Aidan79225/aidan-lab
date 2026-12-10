@@ -68,7 +68,7 @@ function bringToTheseRules(state) {
     // the life that filled the shell has been paid for
     state.life = 0;
   }
-  sim.openHabitats(state);
+  sim.openHabitatsAsBefore(state);
   const before = 1 + had * FIRST.pearlBonus;
   const now = 1 + Math.min(state.pearls, sim.pearlMax(state)) * sim.PEARL_BONUS;
   const care = Math.max(
@@ -100,6 +100,13 @@ const TIDE_DEEDS = {
   tides_50: 'tides_14',
   tides_200: 'tides_60',
 };
+/**
+ * The first rules of the pace of weeks: the reef asks more pearls than it
+ * did, and the last kinds of each shore cost more.
+ */
+const PACE_OF_WEEKS = 4;
+/** The note a save from before the pace of weeks tells, named by its text. */
+const PACE_NOTE = 'notePace';
 /** The note a save from before real time has told, named by its text. */
 const REAL_TIME_NOTE = 'noteRealTime';
 
@@ -174,7 +181,7 @@ export function restoreState(stored, now) {
   // a shore set aside before some kinds existed has none of them, and keeps working all the same
   for (const [hab, shore] of Object.entries(state.away || {})) {
     state.away[hab] = Object.assign(
-      {life: 0, level: 0, bloom: 0, decor: []},
+      {life: 0, level: 0, bloom: 0, decor: [], asBefore: false},
       shore,
       {
         counts: Object.assign(sim.newState(now).counts, shore.counts),
@@ -202,6 +209,20 @@ export function restoreState(stored, now) {
   // a save without the mark of the rules it was kept by is from the first ones, 0.1.6 and before
   if (!stored.rules) {
     bringToTheseRules(state);
+  }
+  // a pool kept by the rules before the pace of weeks keeps the reef it had the pearls for, and what
+  // it owns there costs and makes what it did until a spring tide washes that shore
+  if ((stored.rules || 0) < PACE_OF_WEEKS) {
+    sim.openHabitatsAsBefore(state);
+    sim.keepShoresAsBefore(state);
+    // a save that has been under these rules and is marked by older ones again was saved by a session
+    // begun before the change and still open: that is nothing to tell of twice. Such a session shows
+    // and sells every kind by the old figures while it has the pool, and its shores are marked here by
+    // what they hold, so the pool is read back as that session showed it: a kind bought at today's
+    // price in between is then kept as before too, until a spring tide washes its shore
+    if (!('asBefore' in stored)) {
+      state.notes = [...new Set([...(state.notes || []), PACE_NOTE])];
+    }
   }
   state.rules = sim.RULES;
   sim.openHabitats(state);

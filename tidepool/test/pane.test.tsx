@@ -279,7 +279,62 @@ test('the game plays in the pane: a tap pays, algae can be bought, the shores te
   expect((await shop.find({key: 'tend'}))?.text).toBe(
     `Tend the shores (+3%) — ${sim.fmt(Math.ceil(sim.CARE_SECONDS * best * (1 + sim.CARE_STEP)))}`,
   );
+  // one press follows the advice: it buys what the line names, a thing
+  // after another, until the nutrients in hand pay for nothing it would,
+  // and it spends no pearl and rides no spring tide
+  const held = () =>
+    Object.values(saved.st.counts as Record<string, number>).reduce(
+      (sum, count) => sum + count,
+      0,
+    ) + saved.st.level;
+  saved.by = 'another';
+  saved.st.last += 1;
+  saved.st.n = 0;
+  saved.st.pearls = 7;
+  version++;
+  await clock.advance(1100);
+  // with nothing in hand it is there all the same, and does nothing
+  expect((await shop.find({key: 'follow'}))?.text).toBe('Follow the advice');
+  // and what a press of it does and does not do is said beside it
+  expect(
+    await shop.find({type: 'Text', text: /rides no spring tide/}),
+  ).toBeTruthy();
+  const idle = held();
+  await shop.press({key: 'follow'});
+  expect(held()).toBe(idle);
+  saved.by = 'another';
+  saved.st.last += 1;
+  saved.st.n = 1e9;
+  version++;
+  await clock.advance(1100);
+  await shop.press({key: 'follow'});
+  expect(saved.by).not.toBe('another');
+  expect(held()).toBeGreaterThan(idle + 25);
+  expect(saved.st.n).toBeLessThan(1e9);
+  expect(saved.st.pearls).toBe(7);
+  expect(saved.st.spent ?? 0).toBe(0);
+  expect(saved.st.springs ?? 0).toBe(0);
+  expect(saved.st.hab ?? 'tide').toBe('tide');
+  // what it did is said in the pane's own line
+  expect(
+    await shop.find({
+      type: 'Text',
+      text: /^(New arrival: .+! )?Followed the advice: creatures \+\d+/,
+    }),
+  ).toBeTruthy();
+  // and in Chinese the button is named in Chinese
+  await shop.press({key: 'lang'});
+  expect((await shop.find({key: 'follow'}))?.text).toBe('照建議做');
+  await shop.press({key: 'lang'});
   await shop.unmount();
+  // the small seat has no button for it: a glance is for looking
+  const seat = await $.ui.mount({
+    ...PANE,
+    props: {...PANE.props, placement: 'widget'},
+    surface: 'desktop',
+  });
+  expect(await seat.find({key: 'follow'})).toBeFalsy();
+  await seat.unmount();
 });
 
 test('residents in the pane: an egg comes, hatches by a press, and two sessions molt it once', async ($, on) => {

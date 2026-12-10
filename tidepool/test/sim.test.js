@@ -5,6 +5,8 @@ import * as R from '../src/domain/residents.js';
 import * as S from '../src/domain/sim.js';
 
 const st = () => S.newState(0);
+/** The pearls the reef asks. */
+const REEF_AT = S.HABITATS.find(habitat => habitat.id === 'reef').pearls;
 const TIDE_MS = C.TIDE_S * 1000;
 /** The moment so far through a tide (0 low water, 0.5 high), some tides on. */
 const tideAt = (phi, tides = 0) => (tides + phi) * TIDE_MS;
@@ -255,9 +257,32 @@ const tideAt = (phi, tides = 0) => (tides + phi) * TIDE_MS;
   s.level = 2;
   s.decor.push({id: 'wood', x: 0.5, y: 0.5, f: 0});
   assert.strictEqual(S.switchTo(s, 'reef', 1000), -1);
-  s.pearls = 250;
+  // the reef asks what the tenth spring tide brings (650 to 653 pearls), three weeks in: more than
+  // a pool gathers in its first fortnight and fewer than one without it can hold. A pool with it
+  // open holds 4000
+  assert.strictEqual(REEF_AT, 650);
+  assert.ok(REEF_AT < 1200);
+  s.pearls = REEF_AT - 1;
+  assert.deepStrictEqual(S.openHabitats(s), []);
+  assert.strictEqual(S.pearlMax(s), 1200);
+  s.pearls = REEF_AT;
   assert.deepStrictEqual(S.openHabitats(s), ['reef']);
-  assert.strictEqual(S.pearlMax(s), 2000);
+  assert.strictEqual(S.pearlMax(s), 4000);
+  // a pool kept by the rules before these had it at 250, and has it still
+  {
+    const before = S.newState(0);
+    before.pearls = 249;
+    S.openHabitatsAsBefore(before);
+    assert.ok(!S.habOpen(before, 'reef'));
+    before.pearls = 250;
+    S.openHabitatsAsBefore(before);
+    assert.ok(S.habOpen(before, 'reef'));
+    assert.deepStrictEqual(
+      S.openHabitats(before),
+      [],
+      'and is not opened twice',
+    );
+  }
   // open is not yet seen: a shore is seen once the player has stood on it
   assert.ok(S.habSeen(s, 'tide') && !S.habSeen(s, 'reef'));
   const alone = S.rates(s).total;
@@ -991,7 +1016,7 @@ const raised = (form, gauge = {}, ready = true) => {
   }
   // a shore set aside is rated by the same sea, with its own good time
   const s = st();
-  s.pearls = 250;
+  s.pearls = REEF_AT;
   S.openHabitats(s);
   s.counts.algae = 10;
   S.switchTo(s, 'reef', 0);
@@ -1153,7 +1178,7 @@ const raised = (form, gauge = {}, ready = true) => {
     const alone = phi => pool(phi);
     const beside = phi => {
       const s = pool(phi);
-      s.pearls = 250;
+      s.pearls = REEF_AT;
       S.openHabitats(s);
       assert.strictEqual(S.switchTo(s, 'reef', 0), 0);
       s.counts.coral = 4;
@@ -1194,7 +1219,7 @@ const raised = (form, gauge = {}, ready = true) => {
       ),
     );
     const both = pool(0.3);
-    both.pearls = 250;
+    both.pearls = REEF_AT;
     S.openHabitats(both);
     assert.strictEqual(S.switchTo(both, 'reef', 0), 0);
     both.counts.coral = 0;
@@ -1209,6 +1234,176 @@ const raised = (form, gauge = {}, ready = true) => {
       ),
     );
   }
+}
+
+// the pace of weeks: the kinds a pool meets after its first day are each dearer than the last, and
+// each takes a stronger pool to be worth its price (its price over what one makes), so that they are
+// met one after another and not all at once
+{
+  const late = [
+    'otter',
+    'seal',
+    'clown',
+    'trigger',
+    'lion',
+    'mantis',
+    'ray',
+    'grouper',
+    'shark',
+    'dolphin',
+    'orca',
+  ];
+  const worth = id => S.BY_ID[id].cost / S.BY_ID[id].prod;
+  for (let i = 1; i < late.length; i++) {
+    assert.ok(S.BY_ID[late[i]].cost > S.BY_ID[late[i - 1]].cost, late[i]);
+    assert.ok(worth(late[i]) > worth(late[i - 1]), late[i]);
+    // and none so much more than the last that the wait for it is out of all proportion
+    assert.ok(worth(late[i]) < worth(late[i - 1]) * 2000, late[i]);
+  }
+  // the figures the pace of weeks rests on, each as it was measured (docs/pacing.md): a slip of an
+  // exponent here moves a kind by days or weeks, and is found by this and not by a run of months
+  const paced = {
+    otter: [4e17, 9e10],
+    seal: [7.5e20, 2e12],
+    clown: [4.8e24, 3e13],
+    trigger: [1.8e25, 6e13],
+    lion: [7e25, 1e14],
+    mantis: [3e27, 4e14],
+    ray: [1.6e29, 2e15],
+    grouper: [2.1e31, 1e16],
+    shark: [3e33, 3e16],
+    dolphin: [2.3e36, 1e17],
+    orca: [1e40, 5e17],
+  };
+  assert.deepStrictEqual(Object.keys(paced), late);
+  for (const [id, [cost, prod]] of Object.entries(paced)) {
+    assert.strictEqual(S.BY_ID[id].cost, cost, id);
+    assert.strictEqual(S.BY_ID[id].prod, prod, id);
+  }
+  // the first day is as it was: the first ten kinds and the reef's first three cost what they did
+  assert.strictEqual(S.BY_ID.eel.cost, 1.5e14);
+  assert.strictEqual(S.BY_ID.lobster.cost, 1.2e12);
+  assert.deepStrictEqual(
+    ['coral', 'urchin', 'shrimp'].map(id => S.BY_ID[id].cost),
+    [10, 150, 2e3],
+  );
+  assert.strictEqual(S.PRESTIGE_AT, 1.6e8);
+  assert.strictEqual(S.CARE_STEP, 0.03);
+  assert.strictEqual(S.CARE_SECONDS, 3700);
+}
+
+// the last level of three upgrades is what the pearls of the third month are for: each costs more
+// than any level there was before, and all the upgrades together cost more than a pool without the
+// reef can hold and less than one with it can
+{
+  const sumOf = (id, max) =>
+    Array.from({length: max}, (_, level) => S.upCost(id, level)).reduce(
+      (a, b) => a + b,
+      0,
+    );
+  const last = {harmony: 324, bloom: 400, shells: 320};
+  const dearestBefore = Math.max(
+    ...S.UPGRADES.flatMap(up =>
+      Array.from({length: up.max - (up.id in last ? 1 : 0)}, (_, level) =>
+        S.upCost(up.id, level),
+      ),
+    ),
+  );
+  for (const [id, cost] of Object.entries(last)) {
+    const up = S.UPGRADES.find(u => u.id === id);
+    assert.strictEqual(S.upCost(id, up.max - 1), cost, id);
+    assert.ok(cost > dearestBefore, id);
+  }
+  const all = S.UPGRADES.reduce((sum, up) => sum + sumOf(up.id, up.max), 0);
+  assert.strictEqual(all, 2969);
+  assert.ok(all > 1200 && all < 4000);
+  // the last level can be bought, and no further
+  const s = st();
+  s.pearls = 4000;
+  s.up = {harmony: 4, bloom: 3, shells: 2};
+  for (const id of Object.keys(last)) {
+    assert.ok(S.canUpgrade(s, id), id);
+    assert.ok(S.upgrade(s, id), id);
+    assert.ok(!S.canUpgrade(s, id), id);
+  }
+  assert.strictEqual(s.spent, 324 + 400 + 320);
+}
+
+// a shore kept as before (one whose creatures are from the rules before these) costs and makes what
+// it did; the mark goes with the shore when it is set aside, and with the spring tide that washes it
+{
+  const s = st();
+  s.pearls = REEF_AT;
+  S.openHabitats(s);
+  S.switchTo(s, 'reef', 0);
+  s.counts.coral = 30;
+  s.counts.shrimp = 4;
+  s.counts.clown = 2;
+  assert.strictEqual(s.asBefore, false);
+  const now = S.rates(s).per.clown.out;
+  assert.strictEqual(now, 2 * S.BY_ID.clown.prod);
+  assert.strictEqual(S.price(s, 'clown'), S.cost('clown', 2));
+  assert.strictEqual(S.kindOn(s, 'clown'), S.BY_ID.clown);
+  S.keepShoresAsBefore(s);
+  assert.strictEqual(s.asBefore, true);
+  assert.strictEqual(S.rates(s).per.clown.out, 2 * 800);
+  assert.strictEqual(S.price(s, 'clown'), Math.ceil(3e4 * 1.15 ** 2));
+  assert.strictEqual(S.kindOn(s, 'clown').prod, 800);
+  // a kind whose figures did not change is as it is
+  assert.strictEqual(S.kindOn(s, 'coral'), S.BY_ID.coral);
+  assert.strictEqual(S.price(s, 'coral'), S.cost('coral', 30));
+  // done twice, it is done once
+  S.keepShoresAsBefore(s);
+  assert.strictEqual(s.asBefore, true);
+  // set aside, the reef is rated as before and the pool as today
+  S.switchTo(s, 'tide', 0);
+  assert.strictEqual(s.asBefore, false);
+  assert.strictEqual(s.away.reef.asBefore, true);
+  s.counts.lobster = 3;
+  s.counts.starfish = 6;
+  s.counts.anemone = 12;
+  s.counts.barnacle = 48;
+  s.counts.algae = 200;
+  s.counts.otter = 1;
+  assert.strictEqual(S.rates(s).per.otter.out, S.BY_ID.otter.prod);
+  const reef = S.rates({...s, ...s.away.reef, hab: 'reef'});
+  assert.strictEqual(reef.per.clown.out, 2 * 800);
+  assert.ok(S.everyShore(s) < S.rates(s).total + 2 * S.BY_ID.clown.prod);
+  // the pool's own spring tide leaves the reef kept as before
+  s.life = S.lifeFor(S.pearlsEarned(s) + 1);
+  assert.ok(S.springTide(s) > 0);
+  assert.strictEqual(s.asBefore, false);
+  assert.strictEqual(s.away.reef.asBefore, true);
+  // the reef's washes it: what comes after is today's, and the best that reef ever made is
+  // forgotten with it, so that a tending is priced by the shore that is left and not by one that
+  // will not be seen again for weeks
+  S.switchTo(s, 'reef', 0);
+  assert.strictEqual(s.asBefore, true);
+  s.peak = {tide: 5e6, reef: 9e20};
+  assert.strictEqual(S.careCost(s), Math.ceil(S.CARE_SECONDS * 9e20));
+  s.life = S.lifeFor(S.pearlsEarned(s) + 1);
+  assert.ok(S.springTide(s) > 0);
+  assert.strictEqual(s.asBefore, false);
+  assert.strictEqual(S.price(s, 'clown'), S.cost('clown', 0));
+  assert.deepStrictEqual(s.peak, {tide: 5e6});
+  assert.strictEqual(S.careCost(s), Math.ceil(S.CARE_SECONDS * 5e6));
+  // a shore of today keeps its best through its spring tides, as ever
+  s.counts.coral = 5;
+  S.tick(s, 1);
+  const best = s.peak.reef;
+  assert.ok(best > 0);
+  s.life = S.lifeFor(S.pearlsEarned(s) + 1);
+  assert.ok(S.springTide(s) > 0);
+  assert.strictEqual(s.peak.reef, best);
+  // a shore with none of the kinds that changed is not marked, and a new pool never is
+  const plain = st();
+  plain.counts.algae = 5;
+  plain.away = {reef: {...st(), counts: {...st().counts, coral: 9}}};
+  S.keepShoresAsBefore(plain);
+  assert.strictEqual(plain.asBefore, false);
+  assert.strictEqual(plain.away.reef.asBefore, false);
+  assert.strictEqual(st().asBefore, false);
+  assert.ok(!S.KEPT.includes('asBefore'));
 }
 
 console.log('sim tests passed');

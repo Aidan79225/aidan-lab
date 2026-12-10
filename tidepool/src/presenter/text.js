@@ -268,6 +268,14 @@ const TEXT = {
     toastMile: '{0} ×{1} — output and food doubled!',
     toastNew: 'New arrival: {0}!',
     toastExpand: 'The pool grew!',
+    follow: 'Follow the advice',
+    followHint:
+      'One press buys all the line above would name, one thing after another, while the nutrients last: creatures, room and tending on this shore. It rides no spring tide, spends no pearls and crosses to no shore.',
+    toastFollow: 'Followed the advice: {0}',
+    followKinds: 'creatures +{0}',
+    followRoom: 'the pool grew ×{0}',
+    followCare: 'tended ×{0}',
+    comma: ', ',
     hintSpring: 'A spring tide is ready: start over with permanent pearls.',
     h: 'h',
     m: 'm',
@@ -442,6 +450,8 @@ const TEXT = {
     formUnseen: '???',
     noteRealTime:
       'The pool now keeps your time: its light follows your day, and the tide comes in twice a day.',
+    notePace:
+      'The pool keeps a slower pace now: the reef asks more pearls and the later kinds cost more. What you have opened and what you own are still yours, and a shore that already holds those later kinds keeps their old prices until a spring tide washes it.',
     toastEgg: 'An egg has settled in the sand: it is yours to raise.',
     toastHatchReady: '{0} is ready to hatch.',
     toastReady: '{0} is ready to molt.',
@@ -706,6 +716,14 @@ const TEXT = {
     toastMile: '{0}滿 {1} 隻 — 產量和食物量翻倍！',
     toastNew: '新成員：{0}！',
     toastExpand: '潮池變大了！',
+    follow: '照建議做',
+    followHint:
+      '按一下，就照上面那行建議一樣一樣買下去，直到手上的養分買不起它會建議的東西為止：這片海岸的生物、格子和照料。不會迎來大潮，不會花珍珠，也不會換海岸。',
+    toastFollow: '照建議做了：{0}',
+    followKinds: '生物 +{0}',
+    followRoom: '潮池擴大 {0} 次',
+    followCare: '照料 {0} 次',
+    comma: '、',
     hintSpring: '大潮準備好了：重新開始可以拿到永久的珍珠。',
     h: '小時',
     m: '分',
@@ -863,6 +881,8 @@ const TEXT = {
     formUnseen: '？？？',
     noteRealTime:
       '潮池現在跟著你的時間走：光線隨你的一天變化，潮水一天漲落兩次。',
+    notePace:
+      '潮池的步調放慢了：珊瑚礁需要更多珍珠，後面的生物也更貴。你已經開啟的、已經擁有的都還是你的；已經養著後面那些生物的海岸照舊價，直到大潮沖過那片海岸為止。',
     toastEgg: '沙裡多了一顆蛋，交給你養大。',
     toastHatchReady: '{0}可以孵化了。',
     toastReady: '{0}可以蛻變了。',

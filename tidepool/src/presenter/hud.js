@@ -81,7 +81,7 @@ function presentCard(session, rates, t, mode, species, previous) {
     .concat(sim.MILESTONES)
     .filter(m => m <= owned)
     .pop();
-  const each = species.prod * sim.milestoneMult(owned);
+  const each = sim.kindOn(state, id).prod * sim.milestoneMult(owned);
   const info = [t('each', sim.fmt(each))];
   if (next) {
     info.push(t('nextAt', next));
@@ -206,6 +206,12 @@ export function presentHud(session, t, mode) {
         Math.round(sim.CARE_SECONDS / 60),
       ),
       canTend: sim.canTend(state),
+    },
+    // one press that does what the next step advises, while it advises buying
+    follow: {
+      text: t('follow'),
+      hint: t('followHint'),
+      canFollow: session.canFollow(),
     },
     spring: {
       isReady: gain >= 1,

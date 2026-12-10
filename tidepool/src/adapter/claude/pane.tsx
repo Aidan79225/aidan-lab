@@ -87,6 +87,13 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
           label={'💧 ' + t('hintTap')}
           onPress={host.act(() => game.tap())}
         />
+        <Button
+          key="follow"
+          label={hud.follow.text}
+          variant={hud.follow.canFollow ? 'primary' : 'secondary'}
+          dimColor={!hud.follow.canFollow}
+          onPress={host.act(() => game.follow())}
+        />
         {game.session.drifts.length > 0 && (
           <Button
             key="bubble"
@@ -104,6 +111,9 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
           />
         )}
       </Box>
+      <Text key="follow-hint" size="footnote" dimColor>
+        {hud.follow.hint}
+      </Text>
       <Text italic>{game.word || hud.hint}</Text>
       <Box flexDirection="row" gap="xs" flexWrap="wrap">
         {tabs.map(tab => (

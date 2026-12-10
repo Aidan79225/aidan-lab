@@ -43,6 +43,13 @@ session after that.
 - **Buying** goes one at a time, ten at a time, or as many as you can afford
   (at most 500 at once). Buying ten or the most stops before a creature that
   would leave the pool making less than it did.
+- **Follow the advice** is one button that spends the nutrients in hand as
+  the next-step line would have them spent, one thing after another, until
+  they pay for nothing it would name: creatures, room and tending on the
+  shore you stand on. It rides no spring tide, spends no pearls and crosses
+  to no shore, and stops by itself after 500 purchases. With it a pool
+  looked at for five seconds an hour is about a week behind one glanced at
+  all day, after two months.
 - **The pool** has room for so many creatures; expanding it makes room for
   more.
 - **The tide** is a real one: it comes in twice a day, 12 hours 25 minutes
@@ -83,7 +90,7 @@ session after that.
 
 - **Pearls** come with a spring tide, from all the life the tides have ever
   carried off, so when a tide is ridden changes nothing. Each pearl adds 2%
-  to everything, spent or not. A pool holds at most 1,200 pearls, 2,000 once
+  to everything, spent or not. A pool holds at most 1,200 pearls, 4,000 once
   the reef is open.
 - **The shell** holds 20 new pearls the first time and 10 more after each
   tide. What it cannot hold waits for the next one.
@@ -92,12 +99,20 @@ session after that.
   nutrients start afresh.
 - **Pearl upgrades** make taps, bubbles, room, prices, high water, harmony,
   bloom, visitors, visitors' gifts (Generous guests), fading bubbles (Helpful
-  current), time away and a new pool's start better.
+  current), time away and a new pool's start better. All of them together
+  cost 2,969 pearls.
 
 ### The reef
 
-At 250 pearls the reef opens. Both shores keep working wherever you stand,
-they share one store of nutrients, and time away pays for both.
+At 650 pearls the reef opens: with the tenth spring tide, about three weeks
+in for a pool open through a working day. Both shores keep working wherever
+you stand, they share one store of nutrients, and time away pays for both.
+Its first three kinds are there the day it opens; the nine after them cost
+what a pool grown for weeks can pay, and are met a day apart at first,
+then two or three, then a week and more, the orca about two months in.
+
+The pool's own last two kinds are priced for the weeks as well: the otter is
+met about day 4 and the seal about day 12.
 
 ### Tending
 
@@ -323,6 +338,25 @@ loaded:
 The next-step line tells what was done, beside the next step, until a pearl is
 spent or a spring tide ridden. Saves from 0.2 on load as they are.
 
+The pace was set for weeks after 0.6.0 went onto real time, and a save from
+before it keeps all it holds:
+
+- the reef asked 250 pearls and asks 650 now: a save that had 250 has the
+  reef, open as it was or opened as it is read;
+- the otter and the seal cost far more than they did, and the nine reef
+  kinds from the clownfish on cost and make far more: a shore that holds any
+  of them from before goes on by the old prices and outputs until a spring
+  tide washes it, so the pool makes on the day of the change what it made
+  the day before, and what is bought there after the tide is at today's;
+- when that tide washes the shore, the best it ever made is forgotten with
+  it, so a tending costs an hour of the shores as they are. Such a pool has
+  fewer tendings than one grown by these rules, and waits five to ten days
+  for its next spring tide, once, tending meanwhile;
+- a pool with the reef open holds 4,000 pearls where it held 2,000, and
+  Close neighbours, Deep bloom and Generous guests each have one level more.
+
+A note says so once.
+
 A save from 0.5 or before, whose day lasted six minutes and whose tide a
 minute and a half, is put on real time when it is first loaded, and a note
 says so once. Everything in it is kept. The count of tides seen stands, and
@@ -344,13 +378,13 @@ Dependencies point inwards only: domain, application and presenter know
 nothing of the layers below them in this list. The adapters reach the
 infrastructure they need.
 
-| Layer          | Folder                                    | What it holds                                                                                                                                                                                |
-| -------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Domain         | `src/domain/`                             | The rules: species, prices, tides, pearls, visitors (`sim.js`) and residents (`residents.js`). Pure functions over a plain state object.                                                     |
-| Application    | `src/application/`                        | One sitting at the pool (`Session`): time passing, visitors and bubbles, buying, spring tides, residents; and what a save is. No screen, sound or storage.                                   |
-| Presenter      | `src/presenter/`                          | What the player is told and shown: the words (`text.js`), the HUD, the nest and the book as view models, the creatures (`art.js`, `resident_art.js`) and the whole pool (`pool_painter.js`). |
-| Adapter        | `src/adapter/web/`, `src/adapter/claude/` | One front end each. The web one owns the DOM, the canvas and the pointer. The Claude one owns the pane, and a 2D context that writes SVG, so the same painter draws there.                   |
-| Infrastructure | `src/infrastructure/`                     | The outside world: `localStorage` and Web Audio for the web, Claude's store for the mod.                                                                                                     |
+| Layer          | Folder                                    | What it holds                                                                                                                                                                                                  |
+| -------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain         | `src/domain/`                             | The rules: species, prices, tides, pearls, visitors (`sim.js`) and residents (`residents.js`). Pure functions over a plain state object.                                                                       |
+| Application    | `src/application/`                        | One sitting at the pool (`Session`): time passing, visitors and bubbles, buying, spring tides, residents; what the nutrients are best spent on (`advice.js`); and what a save is. No screen, sound or storage. |
+| Presenter      | `src/presenter/`                          | What the player is told and shown: the words (`text.js`), the HUD, the nest and the book as view models, the creatures (`art.js`, `resident_art.js`) and the whole pool (`pool_painter.js`).                   |
+| Adapter        | `src/adapter/web/`, `src/adapter/claude/` | One front end each. The web one owns the DOM, the canvas and the pointer. The Claude one owns the pane, and a 2D context that writes SVG, so the same painter draws there.                                     |
+| Infrastructure | `src/infrastructure/`                     | The outside world: `localStorage` and Web Audio for the web, Claude's store for the mod.                                                                                                                       |
 
 `hooks/register.tsx` is the mod's entry point and only wires the Claude
 adapter to Claude's events.
@@ -380,14 +414,22 @@ fortnight, so with `dates` every seed is played from that many start dates,
 `STEP` days apart, and the figures are the spread over them; `PHI=0` starts a
 pool at low water and `PHI=0.34` as high water comes in.
 
-`docs/pacing.md` holds what was measured as the pool went onto real time,
-with nothing retuned: the pace is 0.5.4's (beside a working day the last
-kind is met on about day 14, the reef opens on day 6, and a pool only
-glanced at on the hour takes three times as long); a new pool's first spring
-tide comes a fifth sooner begun at high water and a fifth later at low; and
-a nine-to-five day gathers between about two thirds and one and a half times
-what an even tide would bring it, evened out over a fortnight. It also lists
-what the job that sets the pace would turn. Resident numbers are placeholders
+A press, for these players, is the button that follows the advice;
+`FOLLOW=0` has them press the shop's own buttons instead. `STRAT=eager` is a
+player who buys every new kind on sight, and `FROM=file` plays on from a
+pool as it was kept.
+
+`docs/pacing.md` holds the pace as it was set for weeks, how it was reached
+and what the next kinds should be priced by. Beside a working day (open nine
+to five, glanced at every ten minutes) the first ten kinds are met on the
+first day, the otter about day 4, the seal about day 12, the reef opens on
+day 21 to 22 and the last kind, the orca, is met on day 60 to 61; a pool
+only glanced at for five seconds on the hour meets it on day 68, and one
+visited for ten minutes three times a day on day 100. A new pool's first
+spring tide comes after two to two and two thirds hours open, sooner begun
+at high water than at low; and a nine-to-five day gathers
+between about two thirds and one and a half times what an even tide would
+bring it, evened out over a fortnight. Resident numbers are placeholders
 until they are paced.
 
 ### Style

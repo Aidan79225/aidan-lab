@@ -1,19 +1,19 @@
-# The pace on real time (0.6.0)
+# The pace (0.6.0, set for weeks)
 
 Measured on 2026-12-11 with `tools/pacing.js`, which plays the game by itself
-through the very rules and sitting the page and the mod use. Nothing was
-retuned for it: the prices, the pearls and every bonus are those of 0.5.4.
-The figures "before" are 0.5.4's own tool on 0.5.4's rules (the six-minute
-day, the ninety-second tide), run again the same day, two seeds each; they
-give back the figures that were on record (the mod player: first spring tide
-after 130 minutes open, the reef on day 6, the last kind on day 14, 1897 of
-2000 pearls on day 60; the idle one: 16 hours, day 20, day 43, 651 pearls).
+through the very rules and sitting the page and the mod use. This is the pace
+as it was set that day: a pool open beside a working day meets its last kind
+in two months, where it met it in two weeks. The figures "0.5.4" are that
+version's own tool on its own rules (a six-minute day, a ninety-second tide);
+"0.6.0 on real time" are the same day's rules before anything was retuned,
+which are 0.5.4's numbers on the real clock.
 
 ## How it is measured
 
 ```sh
 node tools/pacing.js [days=30] [seeds=5] [player] [dates=1]
-START=2026-01-05 ZONE=480 STEP=1 PHI=0.5 node tools/pacing.js 60 1 mod 15
+START=2026-01-05 ZONE=480 STEP=3 node tools/pacing.js 76 1 mod 6
+PHI=0 node tools/pacing.js 1 3 keen
 ```
 
 - A player sits down at hours of the clock: `sittings` are
@@ -21,320 +21,497 @@ START=2026-01-05 ZONE=480 STEP=1 PHI=0.5 node tools/pacing.js 60 1 mod 15
   being 5 January 2026) in a zone (`ZONE`, minutes east of UTC, 480 unless
   said). The pool is begun as the player first sits down, is handed that
   moment (`Session.keepTime`), keeps its own time a second at a time while it
-  is open, and is paid for time away between sittings (`welcomeBack`), which
-  moves its moment on as far.
+  is open, and is paid for time away between sittings (`welcomeBack`).
 - The sea is fifty minutes later each day and comes round in about a
   fortnight, so one start date tells of one place in that beat only. `dates`
-  plays every seed from that many start dates, `STEP` days apart, and the
-  figures are the spread over all of them. `PHI` moves the start to the day,
-  of the first fifteen, on which the player first sits down nearest that
-  point of the tide (0 is low water, 0.5 high).
-- The lines that begin `R` are the real clock's: where in the tide each run
-  began, the day every kind had been met, pearls on days 30 and 60, hours of
-  good water in a day's sittings, bubbles in a day and their share of what
-  was gathered, jellyfish, the day each of the tides' deeds and the fifth
-  visitor's came, what the tide did to a day against an even tide, and the
-  pool after one, two and three hours open.
-- A 60-day run of the mod player takes one thread under three minutes; every
-  run has a thread of its own, so fifteen start dates take as long as one
-  where there are cores for them.
+  plays every seed from that many start dates, `STEP` days apart. `PHI`
+  moves the start to the day, of the first fifteen, on which the player
+  first sits down nearest that point of the tide (0 is low water, 0.5 high).
+- **A press is the button that follows the advice** (`Session.follow`): all
+  the next-step line would name, a purchase at a time, until the nutrients
+  in hand pay for nothing it would. `FOLLOW=0` has a press buy as a button
+  of the shop does: one thing, or up to ten of a kind.
+- `STRAT=eager` is a player who does not wait for the advice: any kind the
+  shore has none of is bought the moment it can be paid for.
+- `FROM=file` begins from a pool as it was kept (a save's JSON, or one with
+  the pool under `save.st`), read back by today's rules and taken up at the
+  run's first moment with no time away. It is how an old save is played on.
+- A day is told as a number: day 22.0 is the moment the player sits down on
+  the twenty-third day, and day 22.3 is seven hours on.
+- The lines that begin `R` are the real clock's and the pace's: the day
+  every kind was first met and every spring tide ridden, each run; the first
+  week's waiting by itself; how long a shore set aside stood hungry; pearls
+  on days 30 and 60; and the pool after one, two and three hours open.
+- A 76-day run of the mod player takes one thread about two minutes; every
+  run has a thread of its own.
 
 The players:
 
-| Player     | Sits                                    | Does                                                                                 |
-| ---------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
-| `mod`      | 09:00 to 17:00                          | Glances half a minute in every ten, one press a second on ×10, work stirs the water. |
-| `modNight` | 21:00 to 05:00                          | The same, by night.                                                                  |
-| `modIdle`  | 09:00 to 17:00                          | Five seconds on the hour, and nothing else.                                          |
-| `keen`     | 19:00 to 22:00                          | Looks the whole time, taps every second.                                             |
-| `casual`   | ten minutes at 08:00, 12:30 and 20:00   | Looks the whole time, a tap every five seconds.                                      |
-| `daily5`   | five minutes at 12:30                   | Looks the whole time, never taps.                                                    |
-| `hourly5`  | five seconds on every hour of the clock | Buys, and is otherwise away.                                                         |
-| `hourly5w` | the same, 07:00 to 22:00                | The same.                                                                            |
+| Player     | Sits                                    | Does                                                                          |
+| ---------- | --------------------------------------- | ----------------------------------------------------------------------------- |
+| `mod`      | 09:00 to 17:00                          | Glances half a minute in every ten, one press a second, work stirs the water. |
+| `modNight` | 21:00 to 05:00                          | The same, by night.                                                           |
+| `modIdle`  | 09:00 to 17:00                          | Five seconds on the hour, and nothing else.                                   |
+| `keen`     | 19:00 to 22:00                          | Looks the whole time, taps every second.                                      |
+| `casual`   | ten minutes at 08:00, 12:30 and 20:00   | Looks the whole time, a tap every five seconds.                               |
+| `daily5`   | five minutes at 12:30                   | Looks the whole time, never taps.                                             |
+| `hourly5`  | five seconds on every hour of the clock | Buys, and is otherwise away.                                                  |
 
-## The table
+## The pace as it stands
 
-Each figure is the median run, with the least and the most in brackets. The
-mod player was run from fifteen start dates a day apart; the others from
-five, three days apart; one seed each (the seed moves these figures less than
-the start date does: before, two seeds differed by a tenth of a day at
-most).
+One seed for each start date. `mod` from ten start dates, 76 days each: 5,
+8, 10, 13 and 20 January, 3 March, 9 April and 2 May at UTC+8, 19 July at
+UTC-5 and 27 September at UTC+1. `modIdle` from three (5 and 10 January, 9
+April), 100 days; `modNight` from two (5 and 10 January), 75 days. A figure
+is the median, with the least and the most in brackets.
 
-Sixty days:
+| Figure                              | 0.5.4 `mod`  | 0.6.0 on real time, `mod` | `mod` now            | `modNight` now | `modIdle` before | `modIdle` now       |
+| ----------------------------------- | ------------ | ------------------------- | -------------------- | -------------- | ---------------- | ------------------- |
+| First spring tide, time open        | 130 min      | 150 min (110 to 160)      | 160 min (120 to 160) | 160 min        | 15 h             | 8 h (7 to 8)        |
+| First otter, day                    | 1.1          | 1.2                       | 4.3 (4.1 to 5.0)     | 4.3            | 7.1              | 7.2 (7.2 to 7.3)    |
+| First seal, day                     | 3.0          | 3.0 (2.2 to 3.0)          | 12.1 (11.1 to 12.2)  | 11.3 to 12.1   | 11.0             | 16.0 (15.1 to 16.0) |
+| The reef opens, day                 | 6.3          | 6.3 (6.1 to 7.2)          | 22.0 (21.2 to 22.3)  | 22.0 to 22.1   | 20.2             | 27.0 (26.2 to 27.1) |
+| Every kind met (the orca), day      | 14.1         | 14.2 (13.3 to 15.0)       | 60.2 (60.0 to 61.1)  | 60.0 to 60.1   | 43.3             | 68.1 (68.0 to 68.2) |
+| Pearls on day 30                    | not kept     | not kept                  | 903 (901 to 905)     | 901 to 902     | not kept         | 650                 |
+| Pearls on day 60                    | 1897 of 2000 | 1898 of 2000              | 2098 of 4000         | 2095 to 2097   | 651 of 2000      | 1700                |
+| Glances that found something to buy | 45%          | 40%                       | 38%                  | 38%            | 99%              | 100%                |
+| Looked-at time, nothing in a minute | 28%          | 33%                       | 36% (35 to 37)       | 35 to 36%      | 0%               | 0%                  |
+| Longest such wait, looked at        | not kept     | not kept                  | 2 min (2 to 4)       | 2 to 3 min     | 0                | 0                   |
+| Presses in the run                  | not kept     | 7715 in 60 days           | 2454 in 76 days      | not kept       | 2264 in 60 days  | 1390 in 100 days    |
+| Tendings bought                     | not kept     | 1070 in 60 days           | 1370 in 76 days      | not kept       | not kept         | 1662 in 100 days    |
 
-| Figure                                  | `mod` before | `mod`                 | `modNight`            | `modIdle` before | `modIdle`             |
-| --------------------------------------- | ------------ | --------------------- | --------------------- | ---------------- | --------------------- |
-| First spring tide, time open            | 130 min      | 150 min (110 to 160)  | 150 min (120 to 150)  | 16 h             | 15 h                  |
-| First otter, day                        | 1.1          | 1.2                   | 1.1                   | 7.2              | 7.1                   |
-| First seal (the pool's last kind), day  | 3.0          | 3.0 (2.2 to 3.0)      | 3.0 (2.2 to 3.0)      | 11.0             | 11.0                  |
-| The reef opens, day                     | 6.3          | 6.3 (6.1 to 7.2)      | 6.3 (6.2 to 7.0)      | 20.3             | 20.2 (20.0 to 21.0)   |
-| Every kind met (the orca), day          | 14.1         | 14.2 (13.3 to 15.0)   | 14.0 (13.3 to 15.0)   | 43.0             | 43.3 (42.3 to 44.0)   |
-| Pearls on day 60, of 2000               | 1897         | 1898 (1894 to 2000)   | 1897 (1894 to 2000)   | 651              | 651 (650 to 770)      |
-| Good water in the eight hours, mean     | 2.7 to 3.6 h | 3.25 h (0.11 to 5.59) | 3.29 h (0.03 to 5.59) | 2.7 to 3.6 h     | 2.96 h (0.11 to 5.59) |
-| Bubbles come in a day                   | not counted  | 1702 (612 to 2745)    | 1739 (609 to 2743)    | not counted      | 1923 (606 to 2744)    |
-| Taps and bubbles, of a day's gathering  | 1.5%         | 1.4 to 1.5%           | 1.4 to 1.5%           | 0.5 to 0.6%      | 0.3 to 1.7%           |
-| Time away, of a day's gathering         | 41%          | 44% (42 to 46)        | 44% (42 to 46)        | 48%              | 46% (45 to 49)        |
-| Glances that found something to buy     | 45%          | 40%                   | 40%                   | 100%             | 99%                   |
-| Jellyfish met in sixty days             | not counted  | 0                     | 556 to 616            | not counted      | 0                     |
-| Deed for the fifth kind of visitor, day | not counted  | never                 | 11.8 (5.1 to 21.2)    | not counted      | never                 |
-| Deeds for 2, 14 and 60 tides, day       | in 5 h open  | 1.0, 7.1, 31.0        | 1.0, 7.1, 31.0        | in 5 h open      | 1.0, 7.1, 31.0        |
+The idle player meets the last kind 1.13 to 1.14 times as late as the mod
+player from the same start date (day 68.2 against 60.0, 68.1 against 60.3,
+68.0 against 60.0). It was 3.05 times.
 
-Thirty days:
+### The road, kind by kind
 
-| Figure                                  | `keen` before | `keen`              | `casual` before | `casual`            | `daily5` before | `daily5`          |
-| --------------------------------------- | ------------- | ------------------- | --------------- | ------------------- | --------------- | ----------------- |
-| First spring tide, time open            | 47 min        | 57 min (36 to 57)   | 20 to 25 min    | 24 min (20 to 30)   | 15 min          | 15 min (15 to 19) |
-| First otter, day                        | 1.0           | 1.1 (1.0 to 1.1)    | 3.0             | 3.0 (3.0 to 3.2)    | 10.0            | 11.0 (10 to 11)   |
-| First seal, day                         | 3.0           | 3.0 (2.0 to 3.0)    | 4.7 to 5.0      | 5.2 (5.0 to 5.5)    | 16.0            | 17.0 (16 to 17)   |
-| The reef opens, day                     | 6.1 to 7.0    | 6.1 (5.0 to 8.0)    | 11.0 to 11.3    | 12.0 (11.2 to 12.0) | not in 30 days  | not in 30 days    |
-| Every kind met, day                     | 14.0          | 14.0 (13.1 to 14.1) | 22.7            | 24.5 (24.2 to 25.2) | not in 30 days  | not in 30 days    |
-| Pearls on day 30                        | 1055          | 1051 (1048 to 1055) | 652             | 542 (541 to 544)    | 200             | 201 (200 to 201)  |
-| Good water in a day's sittings, mean    | a third       | 1.25 of 3 h         | a third         | 0.19 of 0.5 h       | a third         | 0.03 of 0.08 h    |
-| Days with no good water in them         | none          | 31%                 | none            | 24%                 | none            | 63%               |
-| Taps and bubbles, of a day's gathering  | 23 to 25%     | 20 to 22%           | 2.2 to 2.4%     | 1.9 to 2.2%         | 0.4%            | 0.3 to 2.1%       |
-| Time away, of a day's gathering         | 48 to 52%     | 58% (55 to 60)      | 91%             | 92%                 | 97%             | 96% (93 to 97)    |
-| Jellyfish met in thirty days            | not counted   | 1065 to 1163        | not counted     | 43 to 60            | not counted     | 0                 |
-| Deed for the fifth kind of visitor, day | not counted   | 1.7 (0.1 to 5.1)    | not counted     | 12.1 (2.2 to 22.5)  | not counted     | never             |
+The day each kind was first met by `mod`, from each start date. The first
+ten kinds are all met on the first day (the lobster after 60 to 80 minutes
+open, the eel after three and a half to five hours).
 
-`hourly5` and `hourly5w`, over sixty days, are what they were to the tenth of
-a day: the reef on day 37.6 (37.7 before) and day 53.2 (53.3), 350 and 270
-pearls on day 60 both before and now. Nearly all they gather is time away,
-which the tide has no part in.
+| Start | Otter | Seal | Reef, with coral, urchin and shrimp | Clownfish | Triggerfish | Lionfish | Mantis shrimp | Ray  | Grouper | Shark | Dolphin | Orca |
+| ----- | ----- | ---- | ----------------------------------- | --------- | ----------- | -------- | ------------- | ---- | ------- | ----- | ------- | ---- |
+| 01-05 | 4.3   | 12.1 | 22.0                                | 23.1      | 24.1        | 26.0     | 28.2          | 31.3 | 36.0    | 41.3  | 49.1    | 60.0 |
+| 01-08 | 5.0   | 12.0 | 22.0                                | 23.0      | 24.0        | 25.3     | 28.0          | 31.2 | 36.2    | 41.2  | 50.0    | 60.0 |
+| 01-10 | 4.3   | 11.3 | 22.0                                | 23.0      | 23.3        | 25.1     | 28.0          | 31.3 | 36.1    | 41.2  | 50.0    | 60.3 |
+| 01-13 | 4.1   | 11.1 | 21.2                                | 22.1      | 23.2        | 25.2     | 28.0          | 31.1 | 35.2    | 40.3  | 49.0    | 60.1 |
+| 01-20 | 4.3   | 12.1 | 22.0                                | 23.1      | 24.1        | 26.1     | 28.2          | 31.2 | 36.0    | 42.1  | 49.3    | 60.2 |
+| 03-03 | 4.1   | 12.1 | 22.0                                | 23.0      | 24.0        | 26.1     | 29.0          | 32.1 | 36.3    | 43.0  | 50.0    | 61.1 |
+| 04-09 | 5.0   | 11.3 | 22.0                                | 22.2      | 23.2        | 25.1     | 28.0          | 31.1 | 36.0    | 41.1  | 49.2    | 60.0 |
+| 05-02 | 4.1   | 12.2 | 22.0                                | 23.0      | 24.1        | 26.1     | 28.2          | 32.1 | 36.0    | 42.1  | 49.2    | 61.0 |
+| 07-19 | 5.0   | 12.1 | 22.1                                | 23.1      | 24.2        | 26.0     | 28.2          | 31.2 | 36.0    | 42.0  | 49.1    | 60.0 |
+| 09-27 | 5.0   | 12.0 | 22.3                                | 23.2      | 24.0        | 26.1     | 28.3          | 32.1 | 36.3    | 42.0  | 50.0    | 60.3 |
 
-## What real time alone did to the pace
+The wait for each, in days, the median with the least and the most:
 
-Next to nothing, over weeks. The share of a tide each shore is good for and
-what the good time pays are what they were, time away pays as it did, and
-the tool bears the sum out: over a whole run the tide gave every player
-between 98.2% and 101.9% of what an even tide would have. The mod player
-meets the last kind on day 14.2 where it was 14.1, the idle one on day 43.3
-where it was 43.0, and both end day 60 on the pearls they had before.
+| Otter (after the eel) | Seal             | Reef               | Clownfish        | Triggerfish      | Lionfish         | Mantis shrimp    | Ray              | Grouper          | Shark            | Dolphin          | Orca                |
+| --------------------- | ---------------- | ------------------ | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ---------------- | ------------------- |
+| 4.1 (3.9 to 4.8)      | 7.0 (6.3 to 8.1) | 10.0 (9.8 to 10.7) | 1.0 (0.2 to 1.1) | 1.0 (0.3 to 1.1) | 1.9 (1.3 to 2.1) | 2.5 (2.1 to 2.9) | 3.1 (3.0 to 3.9) | 4.8 (3.9 to 5.0) | 5.5 (5.0 to 6.7) | 7.9 (7.0 to 8.8) | 10.9 (10.0 to 11.8) |
 
-What did move:
+- The longest stretch with nothing new is the last, 11.8 days at most.
+- The reef's opening starts the count over: three kinds at once after ten
+  days, then the clownfish a day later.
+- From there the waits run a day, a day, two days, two and a half, three,
+  and on up to eleven. In eight runs of the ten the clownfish came 0.9 to
+  1.1 days after the reef and the triggerfish 0.8 to 1.1 after it; in the
+  other two one of them came the same day as the kind before (0.2 and 0.3
+  days), because a kind is met in whichever sitting the tide first lets it
+  pay.
+- So the lionfish's wait, two days, is once 2.6 times the triggerfish's
+  (2.1 days after 0.8) and after a wait of hours many times: more than
+  twice by the ratio, and two days in size. From the mantis shrimp on, no
+  wait in any run is more than 2.1 times the one before it (the seal's,
+  against the otter's, is 2.1 at most as well).
+- Before the clownfish, the triggerfish and the lionfish were priced again
+  (they were 3e24, 1.4e25 and 9e25), the clownfish came 0.1 to 1.1 days
+  after the reef, 0.3 at the median, and the lionfish 1.9 to 2.9 days after
+  the triggerfish.
 
-- **The first spring tide** now depends on where the sea stands as the pool
-  is begun. For the mod player it comes after 110 minutes open from a start
-  at high water and after 160 from one at low, where it was always 130; for
-  the keen one after 37 and 57, where it was 47. By the reef's opening the
-  difference is a day at most, and by the last kind it is inside what a
-  spring tide ridden a little sooner or later does anyway.
-- **The casual player is slower by about two days in 24, and a spring tide
-  behind on day 30** (542 pearls against 652). That is the hours and not the
-  tide: three visits used to be spread evenly, 7 hours 50 minutes apart, and
-  are now at eight, half past twelve and eight in the evening, so the night
-  between is 11 hours 50 minutes long and more of it runs past what time
-  away pays for (four hours, more with its upgrade).
-- **Bubbles** came only at high tide and now come in all waters, a third of
-  the pool's at low water where each is worth less. Their share of a mod
-  player's day went from 1.5% to between 1.4% and 1.5%, and of a keen
-  player's (taps included) from about 24% to about 21%. It does not show in
-  any day a kind is met.
-- **A glance finds a little less to do**: 40% of the mod player's glances
-  found something to buy or ride, where 45% did, and 33% of the time looked
-  at had nothing within a minute's reach, where 28% had. A glance in the
-  hours of low water finds the pool gathering at as little as two thirds of
-  its mean.
-- **The three deeds for tides** come on days 1, 7 and 31 for everyone (a
-  player open or not: the tides of time away count). They used to come
-  within the first five hours open, so the 6% they add to all output is
-  missing from the first month, a part at a time. It cannot be seen in the
-  figures above.
-- **The jellyfish and the deed for a fifth kind of visitor** now belong to
-  whoever is there after half past six in the evening. The night player
-  meets about ten jellyfish a night and has the deed on day 12 (5 to 21);
-  the keen player, three evening hours looked at throughout, meets 37 an
-  evening and has it in the first days; the casual one meets two an evening
-  and has it between days 2 and 22. The nine-to-five players and the one
-  who looks in at lunch never meet one. A jellyfish brings the pool straight
-  into bloom, and that did nothing to the night player's pace: it ends day
-  60 where the day player does.
+`modIdle`, from 5 and 10 January and 9 April: otter 7.3, 7.2, 7.2; seal
+15.1, 16.0, 16.0; reef 26.2, 27.0, 27.1; clownfish 29.1, 28.3, 29.3;
+triggerfish 29.1, 30.3, 30.2; lionfish 30.3, 32.1, 31.0; mantis shrimp 33.2,
+34.3, 34.2; ray 37.1, 38.0, 38.0; grouper 41.3, 42.0, 42.0; shark 47.3,
+49.0, 48.1; dolphin 56.3, 57.0, 56.0; orca 68.2, 68.1, 68.0.
 
-So the pace is where 0.5.4 left it, and that is not where it is wanted: see
-the last section.
+`modNight`, from 5 and 10 January: reef 22.1, 22.0; clownfish 23.1, 22.2;
+triggerfish 24.1, 23.3; lionfish 26.0, 25.2; mantis shrimp 28.1, 28.0; ray
+31.1, 31.3; grouper 36.0, 36.1; shark 42.0, 41.2; dolphin 49.2, 50.0; orca
+60.1, 60.0.
 
-## The spread
+### Spring tides and pearls
 
-**Over start dates** (the mod player, fifteen of them a day apart, sixty days
-each): the first spring tide after 110 to 160 minutes open; the reef on day
-6.1 to 7.2; every kind met on day 13.3 to 15.0, mean 14.3; 1894 to 2000
-pearls on day 60, fourteen runs of the fifteen within 1894 to 1904. The
-steps are a day wide because a kind or a tide a few hours short at five
-o'clock waits for the morning.
+`mod` from 13 January, 120 days asked for (the run ends on day 116, with
+nothing left to buy):
 
-**A day's income against the average**, for the nine-to-five player now that
-both shores are good at high water. The owner was told to expect a day
-between about 67% and 118% of average, a beat of about two weeks. That holds
-for the tide pool alone with the tide upgrade full; with the reef open it is
-a little wider at the top, because the reef's good time is longer and a
-sitting can hold up to 5.6 hours of it:
+| Spring tide | Day   | Pearls after | Life it carried off |
+| ----------- | ----- | ------------ | ------------------- |
+| 1           | 0.1   | 20           | 107T (1.1e14)       |
+| 3           | 2.0   | 90           | 362Qa (3.6e17)      |
+| 6           | 9.0   | 270          | 1.01Sx (1.0e21)     |
+| 8           | 15.2  | 441          | 233Sx (2.3e23)      |
+| 10          | 21.2  | 651          | 84.8Sp (8.5e25)     |
+| 12          | 28.2  | 901          | 51.5Oc (5.2e28)     |
+| 14          | 34.3  | 1191         | 57.3No (5.7e31)     |
+| 16          | 42.0  | 1522         | 152Dc (1.5e35)      |
+| 18          | 52.2  | 1895         | 509Ud (5.1e38)      |
+| 20          | 64.0  | 2306         | 4.95Td (5.0e42)     |
+| 23          | 84.0  | 2999         | not printed         |
+| 25          | 100.0 | 3511         | 821Sxd (8.2e53)     |
+| 27          | 115.0 | 4000         | 21.4Ocd (2.1e58)    |
 
-| A day's tide against an even tide's          | Least | Most |
-| -------------------------------------------- | ----- | ---- |
-| By the rule: the pool alone, no tide upgrade | 86%   | 108% |
-| By the rule: the pool alone, upgrade full    | 67%   | 118% |
-| By the rule: the reef alone, upgrade full    | 73%   | 122% |
-| By the rule: both alike, upgrade full        | 70%   | 120% |
-| Played (`mod`, 448 days at upgrade 1 to 3)   | 70%   | 122% |
-| Played (`mod`, 452 days at upgrade full)     | 66%   | 125% |
-| Played, five days running                    | 78%   | 121% |
-| Played, fourteen days running                | 98%   | 103% |
+- The life a tide carries off is what it was before the pace was set (the
+  eighteenth: 5.1e38 then and now): the pool grows as it did, ten times
+  about every three days, and only what it meets on the way has moved. A
+  spring tide comes every three days in the first month, every four to six
+  in the second and every six to eight in the third.
+- **Day 60:** 2096 of 4000 pearls, 171 unspent; three upgrades not yet full
+  (the last levels of Close neighbours, Deep bloom and Generous guests, 324,
+  400 and 320 pearls); nine deeds not done, among them the twentieth spring
+  tide (day 64) and four hundred of one kind.
+- **Day 84:** the last upgrade is bought, with the twenty-third spring tide
+  (every one together costs 2969).
+- **Day 92:** 3000 pearls, six deeds not done, all of them ones this player
+  never does (a thousand and ten thousand taps, the three for ornaments, the
+  fifth kind of visitor, who comes by night).
+- **Day 115:** the pearls are at their 4000. From day 84 to then a pool has
+  pearls at 2% each, tending, more of each kind and the residents to want,
+  and no more; after it, tending and the residents. That is where the next
+  update's new kinds and something more for pearls to buy are needed.
 
-- "By the rule" is ten years of days reckoned from the tide's hours alone;
-  "played" is the tool, each second of a sitting counted alike, every shore's
-  output with the tide against the same with the tide evened out. The played
-  figures run a little past the rule's because the player's two shores do not
-  weigh alike all day: one just washed by a spring tide makes nothing for a
-  while.
-- The beat is a fortnight, and over any fourteen days running it is gone: 98%
-  to 103%. Five thin days running come to 78% at worst.
-- **What a day actually gathers swings wider than that: 63% to 145%** of what
-  an even tide would have brought it (the same days, each second counted by
-  what it gathered). A pool grows through its day, most of all one being
-  rebuilt after a spring tide, so the day leans on its last hours, and it
-  matters whether high water is in the morning or the afternoon. This is the
-  figure a player would feel, and the one to tell the owner.
-- The night player's days are the same (61% to 147% by what was gathered).
-  The keen player's three hours are another matter: an evening holds no good
-  water at all on 31% of days and nothing else on others, so its day runs
-  from 60% to 158%, and five evenings running from 61% to 143%; a fortnight
-  still comes to 96% to 104%.
-- The idle player before the tide upgrade: 86% to 108% each second alike, as
-  the rule has it.
+### The first day and the first week
 
-## The first three hours of a new pool
+The keen player's first three hours, three seeds, and the mod player's first
+day, begun at low water (`PHI=0`) and as high water comes in (`PHI=0.34`).
+"Before" is 0.6.0 on real time, run again the same day.
 
-The keen player, looking and tapping throughout, three seeds, begun at seven
-in the evening on a day chosen for its tide:
+| After three hours open          | Low water, before | Low water, now | High water, before | High water, now |
+| ------------------------------- | ----------------- | -------------- | ------------------ | --------------- |
+| `keen`: first lobster           | 18 min            | 18 min         | 12 min             | 13 min          |
+| `keen`: first spring tide       | 57 min            | 57 min         | 37 min             | 37 min          |
+| `keen`: first eel               | 104 min           | 104 min        | 62 min             | 63 min          |
+| `keen`: kinds met               | 10                | 10             | 10                 | 10              |
+| `keen`: gathered in all         | 2.93Qa            | 3.04Qa         | 20.3Qa             | 20.7Qa          |
+| `keen`: spring tides ridden     | 1                 | 1              | 2                  | 2               |
+| `keen`: longest wait            | 14 min            | 14 min         | 7 min              | 7 min           |
+| `keen`: nothing within a minute | 52%               | 51%            | 43%                | 41%             |
+| `keen`: presses                 | 512               | 360            | 742                | 505             |
+| `mod`: first spring tide        | 150 min           | 160 min        | 110 min            | 120 min         |
+| `mod`: first lobster            | 80 min            | 80 min         | 70 min             | 60 min          |
+| `mod`: first eel                | 4.5 h             | 4.8 h          | 3.5 h              | 3.5 h           |
+| `mod`: kinds met                | 9                 | 9              | 9                  | 9               |
+| `mod`: gathered in all          | 110T              | 113T           | 158T               | 156T            |
 
-| After three hours open            | From low water | From high water | Before real time     |
-| --------------------------------- | -------------- | --------------- | -------------------- |
-| First lobster                     | 18 min         | 12 min          | 15 min               |
-| First spring tide                 | 57 min         | 37 min          | 47 min               |
-| First eel                         | 104 min        | 62 min          | 81 min               |
-| Spring tides ridden               | 1              | 2               | 1 (the 2nd at 2.8 h) |
-| Kinds met                         | 10             | 10              | 10                   |
-| Gathered in all                   | 2.93Qa         | 20.3Qa          | not kept             |
-| Bubbles come                      | 526            | 1020            | not counted          |
-| Visitors come                     | 143            | 144             | not counted          |
-| Deeds done                        | 26             | 27              | not counted          |
-| Good water                        | none           | 2 h 57 min      | an hour              |
-| Longest wait with nothing to buy  | 14 min         | 7 min           | not kept             |
-| Time with nothing within a minute | 52%            | 43%             | not kept             |
+Nothing of the first day's rules was touched: the first ten kinds, the first
+pearls and tending are as they were. The mod player's first spring tide is
+one glance (ten minutes) later because a press now spends all the line
+names and leaves less in hand as the shell fills; after an hour from low
+water it holds 182 creatures where it held 275, and after three hours it has
+gathered what it did.
 
-- "From low water" began at 0.99 of a tide, so high water was four hours off;
-  a start just after high water (0.66, eight hours to wait) gives the same
-  three hours to the minute. "From high water" began at 0.33, as it came in.
-- A new pool at low water is a fifth slower to its first spring tide than it
-  was, and one at high water a fifth quicker. Both meet the same ten kinds
-  in three hours; the one at high water has gathered seven times as much,
-  which a growing pool makes of a rate half as large again.
-- What carries a low-water start is what the design said would: a bubble
-  every twenty seconds (every ten and a half at high water), a visitor every
-  75 seconds whatever the tide, and something to buy within a minute for
-  half the time. What is gone for certain: the tide turning under the
-  player's eyes, a night and a jellyfish within six minutes (unless it is
-  evening), and the first two deeds for tides.
-- The mod player's first day, nine to five: the first spring tide after 160
-  minutes open from low water (0.99 and 0.66 alike) and after 110 from high
-  (0.32), where it was 130; after three hours 9 kinds either way, 117T
-  gathered from low water and 158T from high, 687 bubbles against 1298.
+The mod player's first week, from three start dates five days apart, by the
+same count before and now:
 
-## For the job that sets the pace
+| The first seven days                | 0.6.0 on real time     | Now                    |
+| ----------------------------------- | ---------------------- | ---------------------- |
+| Looked-at time, nothing in a minute | 22% (runs: 30, 21, 22) | 31% (runs: 34, 29, 29) |
+| Longest such wait, looked at        | 8 min (runs: 13, 4, 8) | 2 min in every run     |
+| Glances that found something        | 58%                    | 51%                    |
 
-The pace wanted: the mod player meets the last kind in about two months, the
-first day stays lively, and idling is within one and a half times. Nothing
-here was changed for it. Where it starts from:
+Over the ten start dates of the road it is 32% (28 to 35), 2 minutes and
+51% (47 to 53). From other dates and another zone, three runs each, before
+and now: from 2 May a week apart at UTC+8, 25% and 30%, a longest wait of 6
+minutes and 2, glances that found something 59% and 52%; from 19 July four
+days apart at UTC-5, 24% and 31%, 9 minutes and 2, 60% and 51%.
 
-| Figure                        | Now                        | Wanted           |
-| ----------------------------- | -------------------------- | ---------------- |
-| `mod` meets the last kind     | day 14.2 (13.3 to 15.0)    | about day 60     |
-| `modIdle` meets the last kind | day 43.3, 3.05 times `mod` | within 1.5 times |
-| `modIdle`'s pearls on day 60  | 651 against 1898           |                  |
-| `mod`'s first spring tide     | 110 to 160 min open        | lively           |
-| `keen`'s first spring tide    | 37 to 57 min               | lively           |
+So the first week has five to nine points more of its looked-at time with
+nothing within a minute than it had, and seven to nine glances in a hundred
+fewer find something; its longest wait is 2 minutes where it was 4 to 13.
+The week is thinner by what was taken out of it: before, the otter, the
+seal and the reef all came inside it, and now only the otter does. It is
+not the press: with the shop's own buttons (`FOLLOW=0`) the same runs give
+30% and 32%. No wait is long, because tending and room always come round
+within minutes.
 
-The mod player's road, the median of fifteen start dates: the pool's own
-kinds are all met by day 3.0 (the seal); the reef opens on day 6.3 with the
-sixth spring tide (270 pearls, the reef asking 250); every reef kind up to
-the shark is bought within the hour, since the two shores share their
-nutrients and the pool's income is far past the reef's early prices; the
-dolphin on day 8.2 and the orca on day 14.2. Pearls and the life carried off
-by then, by spring tide:
+A cheaper otter was tried for it and left:
 
-| Spring tide | Day  | Pearls after | Life it carried off |
-| ----------- | ---- | ------------ | ------------------- |
-| 1           | 0.1  | 20           | 110T (1.1e14)       |
-| 3           | 2.0  | 90           | 312Qa (3.1e17)      |
-| 6           | 6.3  | 270          | 949Qi (9.5e20)      |
-| 8           | 14.0 | 441          | 292Sx (2.9e23)      |
-| 10          | 18.1 | 652          | 85.3Sp (8.5e25)     |
-| 12          | 25.1 | 902          | 51.7Oc (5.2e28)     |
-| 14          | 34.0 | 1193         | 57.4No (5.7e31)     |
-| 16          | 45.2 | 1525         | 122Dc (1.2e35)      |
-| 18          | 57.0 | 1897         | 510Ud (5.1e38)      |
+- At 1.5e17 or 2e17 the otter is met on day 3. The week then has 24% to 27%
+  with nothing within a minute from the May dates and 27% to 33% from
+  January ones: one to six points better, by the date.
+- It leaves the seal's wait, nine days, three times the otter's. With the
+  seal brought forward to day 10 or 11 as well (3.2e20) every kind of the
+  reef came up to a day later and less evenly (a stronger pool shore makes
+  a tending dearer, and a reef kind is named when it pays as soon as a
+  tending does), and the wait for the reef was eleven days and more.
+- So the two months were kept as they are. What the week wants is something
+  new in it, which is for the next update.
 
-The levers, in the order they would be tried:
+### The other players
 
-1. **What the reef asks** (`HABITATS`: 250 pearls). The reef's whole chain
-   hangs on it, and the table above says roughly what each figure would mean with
-   nothing else touched: 900 pearls is day 25, 1200 is day 34, 1525 is day
-   45 (roughly, because the reef's own output is in those later tides and
-   would be missing). The first days are not touched at all. Its cost: `pearlMax` is 1200
-   until the reef opens, so the gate cannot go past that without it.
-2. **The last kinds' prices** (the dolphin at 2.5e19, the orca at 4e22). A
-   pool on day 14 has carried off 2.9e23 in one tide and on day 57 5.1e38:
-   the pool outgrows any one price by fifteen places of ten in six weeks, so
-   an orca for day 60 costs somewhere near 1e38 as things are. A price so far from
-   its prey's wants the reef's chain respaced with it, or the growth under
-   it slowed first (the next two).
-3. **Tending** (`CARE_STEP` 3%, `CARE_SECONDS` 3700). The mod player buys
-   1070 tendings in sixty days (1035 to 1089), each adding 2.71% to all
-   output for good: over twelve places of ten between them, most of the growth
-   after the first week. A tending that costs more of the shore's best hour,
-   or adds less, slows everything late and nothing early.
-4. **The pearl curve** (`PRESTIGE_AT` 1.6e8, `PEARL_POWER` 4.3, `PEARL_SPAN`
-   50, `PEARL_BONUS` 2% a pearl). 1900 pearls are worth 39 times, and every
-   upgrade together costs 1925. `PEARL_SPAN` sets how much more life each
-   later pearl takes and so how the tides after the sixth are spaced (two
-   days each on day 6, six days each on day 57); `PRESTIGE_AT` moves the
-   first spring tide and should be left alone for the first day's sake.
-5. **For idling**, what one press buys. The idle player is not short of
-   nutrients: time away is 46% of its day against the mod player's 44%, and
-   99% of its glances find something to buy. It is short of presses: five on
-   the hour, 40 a day, 2264 in sixty days against the mod player's 7715. It
-   reaches each spring tide with the same life carried off as the mod player
-   and takes three times the days over it. A press that buys all the next
-   step advises (or a ×100 beside ×10), or fewer and larger purchases on the
-   way up (`COST_GROWTH` 1.15, `EXPAND_GROWTH` 1.5, the room each expanding
-   gives: the mod player presses 1558 times for room alone), brings it
-   closer; nothing about time away or bubbles will, since both players have
-   those alike.
-6. **Not a lever for the pace: bubbles** (`DRIFT_SECONDS` 2.5), which the
-   real-time design named. They are 1.4% of a mod player's day; doubled or
-   halved, no kind moves by a day. They are a lever for how lively the
-   first hours feel, where taps and bubbles are a fifth of what the keen
-   player gathers.
-7. **Leave for the spread, not the pace:** `TIDE_BONUS` (1.5) and the tide
-   upgrade (a quarter a level). They set how far a thin day is from a fat
-   one (63% to 145% of an even day at the full upgrade, by what is
-   gathered); the mean is the same whatever they are only if the shares of
-   a tide move with them.
+One seed, two start dates five days apart unless said. "Was" is 0.6.0 on
+real time.
 
-Whatever is changed, run it from several start dates: `node tools/pacing.js
-60 1 mod 15` for the spread, and `PHI=0` and `PHI=0.34` with `1 3 keen` for
-the first three hours at low water and at high.
+| Figure                   | `keen`, 30 days             | `casual`, 30 days  | `casual`, 112 days, one date | `daily5`, 30 days  | `hourly5`, 60 days, one date |
+| ------------------------ | --------------------------- | ------------------ | ---------------------------- | ------------------ | ---------------------------- |
+| First spring tide, open  | 36 to 57 min                | 20 min             | 20 min                       | 15 to 20 min       | at once                      |
+| First otter, day         | 4.0 to 5.0 (was 1.0)        | 7.5 (was 3.0)      | 7.5                          | 21 to 23 (was 11)  | 7.1                          |
+| First seal, day          | 11.1 to 12.1 (was 2 to 3)   | 19.0 (was 5.2)     | 19.0                         | not in 30 days     | 18.9                         |
+| The reef opens, day      | 21.0 to 22.0 (was 5 to 6)   | not in 30 days     | 35.0                         | not in 30 days     | 35.5 (was 37.6)              |
+| Last kind met in the run | mantis shrimp, day 27 to 28 | seal               | orca, day 100.0              | otter              | ray, day 52.2                |
+| Pearls at the end        | 913 to 915 (was 1055)       | 543, 544 (was 542) | 2316 (2099 on day 97)        | 200, 201 (was 201) | 1190 (was 350)               |
+| Nothing within a minute  | 83 to 85% (was 84 to 85%)   | 71%                | 75%                          | 47 to 51%          | 0%                           |
+| Longest such wait        | 44 to 45 min (was 51 to 60) | 9 min              | 9 min                        | 4 min              | 0                            |
+
+- The keen player, three evening hours a day, keeps the mod player's days to
+  within one: a pool is paced by the days it has lived more than by the
+  hours it is watched.
+- The casual player, the web page's, opens the reef on day 35 and meets the
+  dolphin on day 82 and the orca on day 100: slower than the mod, as it was
+  (24 days against 14).
+- `hourly5` has more than three times the pearls on day 60 that it had: the
+  follow press again.
+
+## Old saves
+
+A save keeps all it holds: creatures on both shores, pearls spent and
+unspent, tendings, upgrades, ornaments, deeds, residents. Two things are done
+for one marked by rules before the fourth (0.6.0 and earlier), in
+`restoreState`:
+
+1. **The reef it opened is open.** It asked 250 pearls then and asks 650
+   now; a save with 250 has it, whether it had been looked at since or not.
+2. **A shore that holds kinds whose figures changed is kept as before.** The
+   otter and the seal on the pool shore, and the nine reef kinds from the
+   clownfish on, cost and make on that shore what they did (`BEFORE` in
+   `sim.js`), until a spring tide washes it; what is bought there after is
+   at today's figures. So a pool makes on the day of the change what it made
+   the day before, neither more nor less. When that shore is washed its best
+   output is forgotten with it (`peak`), so that a tending is priced by the
+   shores as they are: a tending costs an hour of the best a shore ever
+   made, and a shore of seals at 5e17 made what none will make at 7.5e20
+   for weeks.
+
+A note says once that the pace is slower (`notePace`).
+
+What old pools meet, each played on as `mod` (`FROM`), with no time away:
+
+| The pool                                                                                                                 | On loading                                                            | Played on                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The owner's (first rules, 200 pearls, 5 spring tides, 49 creatures, 12 kinds met, nothing on the reef, no otter or seal) | 270 pearls of 4000, the reef open, 41 tendings: all as 0.6.0 reads it | Coral, urchin and shrimp at once; seal day 7.0; clownfish 17.2; lionfish 20.0; ray 27.0; shark 37.0; dolphin 44.1; orca 55.3. Spring tides three or four days apart in the first month. 1263 pearls on day 30, 2386 on day 60. |
+| 0.6.0's `mod` after 4 days (140 pearls, no tendings, 4 otters, 4 seals, no reef)                                         | The pool shore kept as before                                         | Spring tides on days 0.2 and 8.0, then one every two to five days. The reef on day 20.0, at 24 days old; 901 pearls at 31 days old.                                                                                            |
+| The same after 6 days (200 pearls, 3 tendings, 21 otters, 22 seals, no reef)                                             | The pool shore kept as before                                         | Spring tides on days 0.3 and 10.0, then one every three or four days. The reef on day 19.0, at 25 days old; 1043 pearls at 36 days old. As `modIdle`: tides on days 1.0 and 10.1, the reef on day 21.0.                        |
+| The same after 9 days (270 pearls, 27 tendings, every kind to the dolphin, 40 otters, 32 seals)                          | 9.8e16 a second, as before; both shores kept as before                | Spring tides on days 2.0, 7.1, 12.2 and 16.0, then one every three or four days. 654 pearls at 25 days old; a new pool has them at 22.                                                                                         |
+| The same after 20 days (653 pearls, 258 tendings, every kind)                                                            | 1.8e22 a second, as before; the new orca costs 1e40                   | A tide on day 1.1, the next on day 9.0, then every three to five days: 904 pearls at 29 days old, as a new pool has.                                                                                                           |
+| The same after 35 days (1194 pearls, 551 tendings)                                                                       | 3.7e27 a second, as before                                            | A tide every three to eight days from the first, on day 5.0; 2539 pearls at 72 days old, where a new pool has 2529 at 70.                                                                                                      |
+
+- No old pool's income dwarfs the new prices: growth was left alone, so an
+  old pool is as strong as a new one of its age and finds the same prices
+  waiting. It has already met the kinds, so the two months are not new to
+  it; it buys them again as they come to pay.
+- The owner's pool is about five days ahead of a new one for having the reef
+  open already, and is on the same road: 36% of its looked-at time has
+  nothing within a minute (41% of its first week's), and the longest wait
+  is 2 minutes.
+- **An old pool is short of tendings, and waits once for it.** 0.6.0's
+  pools grew by cheap kinds and tended little (3 tendings after six days,
+  where a pool of these rules has about sixty). After its first spring
+  tide under these rules such a pool waits five to ten days for the next,
+  tending every few minutes meanwhile: 38% to 46% of that first week's
+  looked-at time has nothing within a minute, and the longest wait is 2
+  minutes in every one. It then runs as a new pool does, one to three
+  days behind one of its age.
+- **The best output of a washed shore has to go with it.** Before it did,
+  the 20-day pool rode one tide and then none for 25 days: a tending cost an
+  hour of a reef that no longer was. And while that was done for the reef
+  only, the 6-day pool rode a tide on day 1.0 and the next on day 25.1,
+  with 62% of its first week's looked-at time empty, waits of 17 minutes
+  and no reef by day 40: a tending cost an hour of seals bought at 5e17. So
+  the otter and the seal are in `BEFORE` too, though only their prices
+  changed.
+- A shore kept as before stays so until it is washed, and a spring tide
+  washes only the shore stood on: the 9-day pool went on buying the reef's
+  kinds at the old prices from the pool shore's side and met its orca on
+  day 7. That is 0.6.0's own pace, kept for what 0.6.0 had begun.
+- A session of the old code still open marks the pool by its own rules again
+  and drops the mark of a shore kept as before. The mark is found again on
+  the next load (a shore that holds the old kinds), and the note is not told
+  twice. Such a session shows and sells every kind by the old figures, and
+  the pool is read back as it showed it: a kind bought at today's price and
+  then kept by the old code is kept as before as well, until a spring tide
+  washes its shore.
+
+## How it was reached
+
+The pool grows as it did. What was turned:
+
+| What                                          | 0.6.0 before              | Now                                   | Why                                                    |
+| --------------------------------------------- | ------------------------- | ------------------------------------- | ------------------------------------------------------ |
+| The reef asks (`HABITATS`)                    | 250 pearls                | 650                                   | It opens with the tenth spring tide, day 21 to 22      |
+| Pearls a pool with the reef holds             | 2000                      | 4000                                  | They were at the cap about day 60; now on day 115      |
+| Otter, price                                  | 2e16                      | 4e17                                  | Met on day 4, was day 1                                |
+| Seal, price                                   | 5e17                      | 7.5e20                                | Met on day 12, was day 3                               |
+| Clownfish, price and output                   | 3e4, 800                  | 4.8e24, 3e13                          | A day after the reef's opening, day 23                 |
+| Triggerfish                                   | 5e5, 8e3                  | 1.8e25, 6e13                          | Day 24                                                 |
+| Lionfish                                      | 9e6, 1e5                  | 7e25, 1e14                            | Day 25 to 26                                           |
+| Mantis shrimp                                 | 1.6e8, 1.3e6              | 3e27, 4e14                            | Day 28 to 29                                           |
+| Ray                                           | 1.4e10, 2e7               | 1.6e29, 2e15                          | Day 31 to 32                                           |
+| Grouper                                       | 1.6e12, 3.4e8             | 2.1e31, 1e16                          | Day 36                                                 |
+| Shark                                         | 2e15, 2e10                | 3e33, 3e16                            | Day 41 to 43                                           |
+| Dolphin                                       | 2.5e19, 2e12              | 2.3e36, 1e17                          | Day 49 to 50                                           |
+| Orca                                          | 4e22, 1e14                | 1e40, 5e17                            | Day 60 to 61                                           |
+| Close neighbours, Deep bloom, Generous guests | 4, 3 and 2 levels         | 5, 4 and 3                            | Something for the pearls of days 60 to 84              |
+| What one press can buy                        | one kind, room or tending | all the line names (`Session.follow`) | The idle player was short of presses, not of nutrients |
+| `RULES`                                       | 3                         | 4                                     | Marks a pool kept by the pace of weeks                 |
+
+Not touched: the first ten kinds and the reef's first three, tending
+(`CARE_STEP` 3%, `CARE_SECONDS` 3700), the pearl curve (`PRESTIGE_AT`,
+`PEARL_POWER`, `PEARL_SPAN`, `PEARL_BONUS`), the shell, `COST_GROWTH`, room,
+the tide's bonus and shares, the clock, the light, time away, bubbles,
+visitors and the residents.
+
+Why these and not the growth:
+
+- **A kind is met when the line names it**, and the line names a kind when
+  it pays for itself as soon as a tending does (within a quarter). A tending
+  always costs about an hour of the best shore, so that moment is set by the
+  kind's price over what one makes: the pool has to be so many times
+  stronger, by pearls and tending and deeds, for the kind to be worth it.
+  That strength doubles about every day. So a kind's day is moved by its
+  price over its output, a day for every doubling, and the tries bore it
+  out to within half a day.
+- **Slowing the growth was tried and left** (three candidates were built
+  and judged side by side). A tending worth 1% in place of 3% gave only day
+  28 by itself, and a washed shore took seven or eight hours open to rebuild
+  where it takes under two; a tending four times as dear left three glances
+  in four with nothing to do after the reef (64% of the looked-at time,
+  waits of 30 to 49 minutes) and a spring tide a fortnight. With the growth
+  left alone the pool stays as busy as it was: a spring tide every few days,
+  about eighteen tendings a day, room.
+- **The gate alone** (the reef at 900 pearls and nothing else, one of the
+  first tries) put the reef and every kind on it on day 31. The reef's own
+  kinds had to be spread.
+- **The press.** On these prices with the shop's own buttons (`FOLLOW=0`,
+  from 5 January) the idle player opens the reef on day 58 and has not met
+  the grouper by day 100; it has the nutrients and not the presses. With
+  the follow press it is within 1.14 times. The mod player without it opens
+  the reef on day 23.0 and meets the orca on day 63.0, against 22.0 and
+  60.0 with it, in 7304 presses for 2495: its pace does not rest on the
+  button.
+- **A player who does not wait for the advice** (`STRAT=eager`, from 5
+  January) meets the otter on day 3.0 for 4.3 and the seal on 11.0 for 12.1,
+  a day ahead, and is no sooner after: the reef on day 23.0 for 22.0, the
+  lionfish on 32.2 for 26.0 and the orca on 62.0 for 60.0. A kind bought
+  before it is worth its price leaves less for tending. (Why its lionfish
+  is so late was not looked into; it is one crude player from one date.)
+- **A shore set aside hungry.** A shore keeps its hunger and its bloom as
+  they were when it was set aside, and from across the water nothing says to
+  go back and feed it. A press of many at once can buy a kind a little past
+  what its food allows, and a player who then crosses leaves it so for days
+  (it was found while trying a press of 25). The follow press buys one at a
+  time and only what leaves the pool making more: in every run here a shore
+  set aside stood hungry for 0.0% of the time open (the
+  `R time open with a shore set aside hungry` line). The rule itself is as
+  it was.
+
+## For the next update, with new creatures
+
+- **Price a new kind by the day it should come.** On the reef, for a pool
+  open through a working day, price over output is about 1e11 on day 22.5
+  and doubles every day after: 2e22 on day 60 (the orca: 1e40 over 5e17),
+  about 2e25 on day 70, 2e28 on day 80, 2e31 on day 90. The output decides
+  how much the kind matters once it is there: each of the last kinds makes
+  two to five times what the one before it does. The price itself should
+  stay within a few hundredths of the life a spring tide carries off by then
+  (the table above: 5e42 on day 64, 8e53 on day 100), or the advice will
+  name it before it can be paid for. On the pool shore the clock is a little
+  slower early on: 4.4e6 on day 4 (the otter), 3.8e8 on day 12 (the seal).
+  Run it; the tool tells the day to within half a day.
+- **One shore's prices move the other's days.** A tending costs an hour of
+  the best shore, and a kind is named when it pays as soon as a tending
+  does. With the seal at 3.2e20 for 7.5e20 (met on day 10 to 11) the reef's
+  kinds came up to a day later, the clownfish two or three days after the
+  reef in place of one. Run the whole road after any change, not the kind
+  alone.
+- **A kind is met in a sitting.** By the price it may be due at any hour,
+  and it comes in whichever sitting the tide first lets it pay: a kind due
+  less than a day after another comes the same day in some runs and the
+  next in others. A day apart is as close as two kinds can be put and still
+  come apart in most runs (eight of ten here).
+- **Gaps.** The waits after the reef run 1.0, 1.0, 1.9, 2.5, 3.1, 4.8, 5.5,
+  7.9 and 10.9 days. A kind after the orca wants a wait of twelve days or
+  less, so day 70 to 72 for the first.
+- **A third shore's gate** falls on a spring tide: they bring 2306 pearls on
+  day 64, 2529 on day 70, 2759 on day 77, 2999 on day 84, 3250 on day 92. A
+  gate between two of them opens with the later one, a day or two either way
+  by the start date. The reef's own gate is the same: any figure from 543 to
+  650 opens it with the tenth tide, which brings 650 to 653.
+- **Pearls need something to buy.** Every upgrade is bought by day 84 and
+  the 4000 are full on day 115 (`PEARL_MAX_SHORE` is the room a shore
+  adds).
+- **Repricing a kind that pools already own** goes through `BEFORE`: put its
+  old figures there, raise `RULES`, and have `restoreState` keep shores as
+  before for saves below the new mark. The tests for it are built on saves
+  in the old shape (`fromRulesBefore` in `test/session.test.js`).
+- **The numbers.** A mod pool makes 4.7e53 a second on day 116 and has
+  carried off 2.1e58; names for numbers run to 1e75 (`SUFFIX` in `sim.js`),
+  which its gathering reaches about day 170.
+- **The first week** is the part with least in it now (the otter alone
+  between the first day and day 12), and has five to nine points more of
+  its looked-at time with nothing within a minute than it had. A kind or a
+  small thing to do about day 7 or 8 would mend that without touching the
+  two months; moving the otter and the seal does not (see the first week,
+  above).
+- **Residents** were not paced here and are not played by the tool. They
+  count tendings, spring tides and creatures eaten, and tendings and spring
+  tides come as often as they did (about eighteen tendings a day).
+
+## What real time did to the pace
+
+Measured as 0.6.0 went onto real time, before the pace was set; the tide's
+rules are unchanged since, so these stand.
+
+- Over weeks, next to nothing: over a whole run the tide gave every player
+  between 98.2% and 101.9% of what an even tide would have.
+- **The first spring tide** depends on where the sea stands as the pool is
+  begun: for the mod player after 120 minutes open from a start at high
+  water and 160 from one at low; for the keen one after 37 and 57.
+- **A day's income against the average**, for the nine-to-five player: by
+  the rule, between 67% and 118% of an even tide's with the tide upgrade
+  full and the pool alone, 70% to 120% with both shores; played, 66% to
+  125%; over any fourteen days running, 98% to 103%. What a day actually
+  gathers swings wider, 63% to 145%, because a growing pool leans on its
+  last hours.
+- **The casual player** is about two days in 24 slower than on 0.5.4's
+  clock: its three visits are no longer evenly spread, and more of the night
+  runs past what time away pays for.
+- **Bubbles** come in all waters and are 1.4% to 1.5% of a mod player's
+  day, about a fifth of a keen player's with taps.
+- **The three deeds for tides** come on days 1, 7 and 31 for everyone.
+- **The jellyfish and the deed for a fifth kind of visitor** belong to
+  whoever is there after half past six in the evening: the nine-to-five
+  players never meet one.
 
 ## Not measured
 
-- One seed for each start date. Two seeds differed little before real time;
-  with it, luck and the start date were not told apart beyond that.
-- One zone (UTC+8) and one season of start dates (January 2026). The tide is
-  on UTC and the rule's figures are over ten years of days, so another zone
-  shifts which days are thin, not how thin.
+- One seed for each start date. `mod` was run in three zones and from
+  January to September 2026; every other player at UTC+8 only, from
+  January and April.
 - The players are the tool's: one who follows the next step's advice to the
-  letter and rides the spring tide as the shell fills. Nobody was watched
-  playing.
-- The first three hours "before" have no count of bubbles, deeds or waits:
-  0.5.4's tool kept none by the hour.
-- Residents are not played at all, as before; their numbers are still
-  placeholders.
+  letter and rides the spring tide as the shell fills, and one crude eager
+  one from a single date. Nobody was watched playing, and a player who
+  hoards for one kind was not tried.
+- The follow button was pressed in the pane's tests and, by hand, on the web
+  page in a browser; not by a person in the Claude desktop app. A press of
+  500 purchases was not timed there.
+- `modNight`, `keen`, `casual`, `daily5` and `hourly5` were run from one or
+  two dates, and only `casual` past day 75.
+- The old pools played on are five made by 0.6.0's own `mod` player and
+  the owner's, one date each, with no time away at the handover. A real
+  0.6.0 save with residents was not played on (the residents are read back
+  as they are whatever the rules' mark; a test holds that).
+- Residents are not played at all; their numbers are still placeholders.
+  On a young reef a resident that eats fish sleeps until the clownfish is
+  within reach, days after the reef opens: the next step no longer names a
+  food that far off (`asleepStep`), and what a resident eats there is for
+  the pacing of residents to settle.
+- `hourly5w` was not run again.

@@ -19,8 +19,17 @@
  * for itself soonest, expands a full pool, spends pearls on the cheapest
  * upgrade, tends the shores when that pays soonest, rides the spring tide
  * when the shell is full, and crosses to a shore it has not seen or to the
- * one with something better to buy. A press buys one, or up to the player's `mode` of the kind advised, as the
- * pane's x10 button does. Where the nutrients came from is one run's split,
+ * one with something better to buy. A press is the button that follows
+ * the advice (`Session.follow`): it buys what the line names, one thing
+ * after another, until the nutrients in hand pay for nothing it would, the
+ * tool taking each step itself so as to count it. With FOLLOW=0 a press
+ * buys one, or up to the player's `mode` of the kind advised, as the pane's
+ * x10 button does. STRAT=eager is a player who does not wait for the
+ * advice: any kind the shore has none of is bought the moment it can be
+ * paid for. FROM=file begins from a pool as it was kept (a save's JSON, or
+ * one with the pool under `save.st`), read back by today's rules and taken
+ * up at the run's first moment, with no time away. Where the nutrients came
+ * from is one run's split,
  * up to the moment nothing was left to buy; the most any one stage between
  * two spring tides got from taps, bubbles caught, bubbles the current
  * brought in (auto) and visitors is taken over all runs.
@@ -28,13 +37,12 @@
 
 import {Worker, isMainThread, parentPort, workerData} from 'worker_threads';
 
-import {Session} from '../src/application/session.js';
-import {
-  bestSpending,
-  isWithin,
-  shoreAdvice,
-  spendings,
-} from '../src/presenter/next_step.js';
+import {readFileSync} from 'fs';
+
+import {bestSpending, isWithin, spendings} from '../src/application/advice.js';
+import {restoreState, standAt} from '../src/application/save.js';
+import {MOST_FOLLOWED, Session} from '../src/application/session.js';
+import {shoreAdvice} from '../src/presenter/next_step.js';
 import * as sim from '../src/domain/sim.js';
 import {tidePhase} from '../src/domain/clock.js';
 
@@ -194,6 +202,14 @@ const TENDW = Number(process.env.TENDW || 1);
 const PCT = Number(process.env.PCT || 0.03);
 /** A big purchase counts when it is within this many seconds of the pool's own output (T2). */
 const BIG_WITHIN = Number(process.env.BIG_WITHIN || 900);
+/**
+ * FOLLOW=0 has the player press the shop's own buttons, a kind, the room
+ * or the tending at a time; otherwise a press is the one that follows the
+ * advice.
+ */
+const FOLLOWS = process.env.FOLLOW !== '0';
+/** A pool as it was kept, to begin from in place of a new one. */
+const FROM = process.env.FROM || '';
 const SEED0 = Number(process.env.SEED0 || 0);
 /** The day the first run begins on, where its clock stands, and how far apart the start dates are. */
 const START = process.env.START || '2026-01-05';
@@ -293,6 +309,14 @@ function purchases(state, rates) {
 function choose(state, rates) {
   const ranked = purchases(state, rates);
   const within = purchase => isWithin(state, purchase);
+  if (STRAT === 'eager') {
+    const fresh = sim
+      .speciesOf(state)
+      .find(s => state.counts[s.id] === 0 && sim.canBuy(state, s.id));
+    if (fresh) {
+      return {id: fresh.id, price: sim.price(state, fresh.id), more: 0};
+    }
+  }
   if (STRAT === 'cheap') {
     if (sim.total(state) >= sim.cap(state) && sim.canExpand(state)) {
       return {isRoom: true};
@@ -350,6 +374,21 @@ function shop(session, mode) {
   return session.buy(purchase.id, process.env.KIND1 ? 1 : mode).count > 0
     ? 'kind'
     : '';
+}
+
+/**
+ * The pool a run begins with: a new one, or with FROM the one kept in that
+ * file, read back by today's rules and standing at the run's first moment.
+ * @param {number} now Milliseconds.
+ */
+function firstPool(now) {
+  if (!FROM) {
+    return sim.newState(now);
+  }
+  const kept = JSON.parse(readFileSync(FROM, 'utf8'));
+  const state = restoreState(kept.save ? kept.save.st : kept, now);
+  standAt(state, now);
+  return state;
 }
 
 /** Spends pearls on the cheapest upgrade within reach, while any is. */
@@ -451,7 +490,7 @@ function play(name, seed, days, start) {
   tendings = {sum: 0, count: 0};
   // the pool is begun as the player first sits down
   const born = start + player.sittings[0][0] * 3600;
-  const session = new Session(sim.newState(born * 1000), chanceFrom(seed));
+  const session = new Session(firstPool(born * 1000), chanceFrom(seed));
   session.keepTime(born * 1000, ZONE);
   const state = session.state;
   // seconds on the wall since 1970, and seconds with the pool open, and
@@ -467,6 +506,8 @@ function play(name, seed, days, start) {
     visitors: 0,
     jellyCame: 0,
     goodOpen: 0,
+    openFor: 0,
+    awayHungry: 0,
     hours: [],
     springs: [],
     firsts: {},
@@ -516,6 +557,7 @@ function play(name, seed, days, start) {
       tideUp: 0,
       looked: 0,
       waited: 0,
+      longest: 0,
       glances: 0,
       busy: 0,
       dead: [0, 0, 0, 0, 0],
@@ -527,6 +569,7 @@ function play(name, seed, days, start) {
   const endIdle = () => {
     const waited = Math.max(0, idle - SOON);
     today().waited += waited;
+    today().longest = Math.max(today().longest, waited);
     log.longestWait = Math.max(log.longestWait, waited);
     idle = 0;
   };
@@ -592,6 +635,12 @@ function play(name, seed, days, start) {
     if (shores[0].r.tideMult > 1) {
       d.good++;
       log.goodOpen++;
+    }
+    // a shore set aside keeps its hunger and its bloom as they were left:
+    // one left hungry stays so until the player comes back to it
+    log.openFor++;
+    if (shores.slice(1).some(({r}) => r.kinds >= 2 && r.harmony < 0.999)) {
+      log.awayHungry++;
     }
     for (const id of DEEDS) {
       if (state.ach[id] && !log.deeds[id]) {
@@ -673,17 +722,25 @@ function play(name, seed, days, start) {
     // presses come at the player's rate: some players press less than once a second
     buysOwed = Math.min(Math.max(1, buys), buysOwed + buys);
     for (; pressed < Math.floor(buysOwed); pressed++) {
-      const what = shop(session, player.mode ?? 1);
-      if (!what) {
+      // one press does all the line advises, a thing at a time, as
+      // `Session.follow` does; or one thing, as a button of the shop does
+      let steps = 0;
+      for (; steps < (FOLLOWS ? MOST_FOLLOWED : 1); steps++) {
+        const what = shop(session, FOLLOWS ? 1 : (player.mode ?? 1));
+        if (!what) {
+          break;
+        }
+        log.bought[what]++;
+        if (what === 'care') {
+          didCare = true;
+        } else {
+          gotKind = true;
+        }
+      }
+      if (!steps) {
         break;
       }
-      log.bought[what]++;
       log.presses++;
-      if (what === 'care') {
-        didCare = true;
-      } else {
-        gotKind = true;
-      }
       did = true;
     }
     const hadPresses = Math.floor(buysOwed);
@@ -957,6 +1014,9 @@ function play(name, seed, days, start) {
     allTime: state.allTime,
     achievements: sim.achCount(state),
     ofAchievements: sim.ACHIEVEMENTS.length,
+    deedsLeft: sim.ACHIEVEMENTS.filter(deed => !state.ach[deed.id]).map(
+      deed => deed.id,
+    ),
     jelly: (state.visits || {}).jelly || 0,
     tides: state.tides,
   };
@@ -1081,7 +1141,9 @@ function report(name, runs) {
       `${end.pearls}/${end.pearlMax} pearls, ${end.springs} spring tides, ` +
       `level ${end.level}, ${end.kinds} kinds, ${end.creatures} creatures, ` +
       `${sim.fmt(end.rate)}/s, ${end.achievements}/${end.ofAchievements} deeds, ` +
-      `upgrades not full: ${end.upgradesLeft.join(' ') || 'none'}`,
+      `upgrades not full: ${end.upgradesLeft.join(' ') || 'none'}; ` +
+      `pearls unspent: ${end.unspent}; ` +
+      `deeds not done: ${end.deedsLeft.join(' ') || 'none'}`,
   );
   // a day's gathering is many times the day before's, so each day counts
   // the same: the share of each day's gathering, averaged over the days
@@ -1471,6 +1533,54 @@ function realTime(runs, shareOf) {
   console.log(
     `  R the same, each second alike, over a whole run, each run: ${each(overRun)}%`,
   );
+  // the first week by itself: the days the pace must not let down
+  const week = runs.map(run => {
+    const first = run.days.slice(0, 7).filter(Boolean);
+    const sum = pick => first.reduce((a, day) => a + pick(day), 0);
+    const looked = Math.max(
+      1,
+      sum(day => day.looked),
+    );
+    return {
+      waited: (100 * sum(day => day.waited)) / looked,
+      longest: Math.max(0, ...first.map(day => day.longest)) / 60,
+      busy:
+        (100 * sum(day => day.busy)) /
+        Math.max(
+          1,
+          sum(day => day.glances),
+        ),
+    };
+  });
+  const weekly = (pick, digits = 0) =>
+    spread(week.map(pick), digits) +
+    ` (runs: ${week.map(w => fixed(pick(w), digits)).join(' ')})`;
+  console.log(
+    `  R the first week, time looked at with nothing to buy within ${SOON} s: ${weekly(w => w.waited)}%`,
+  );
+  console.log(
+    `  R the first week, longest such wait, minutes looked at: ${weekly(w => w.longest)}`,
+  );
+  console.log(
+    `  R the first week, glances that found something to buy or ride: ${weekly(w => w.busy)}%`,
+  );
+  console.log(
+    `  R time open with a shore set aside hungry, each run: ${runs.map(run => fixed((100 * run.awayHungry) / Math.max(1, run.openFor))).join(' ')}%`,
+  );
+  for (const run of runs) {
+    console.log(
+      `  R kinds first met, day (${new Date((run.born + ZONE * 60) * 1000).toISOString().slice(5, 10)}): ` +
+        sim.SPECIES.map(
+          s => `${s.id} ${fixed(run.firsts[s.id]?.day ?? null)}`,
+        ).join(', '),
+    );
+    console.log(
+      `  R spring tides, day and pearls after: ` +
+        run.springs.map(s => `${fixed(s.day)} ${s.pearls}`).join(', ') +
+        `; the reef opens on day ${fixed(run.reefAt?.day ?? null)}` +
+        `; tendings ${run.tendings.count}; presses ${run.presses}`,
+    );
+  }
   const mid = (n, pick) =>
     median(runs.map(run => run.hours[n]?.[pick] ?? null));
   for (let n = 0; n < 3; n++) {
@@ -1540,7 +1650,9 @@ function waiting(runs) {
     `  a tending pressed added ${fixed((100 * tended.sum) / Math.max(1, tended.count), 2)}% to the pool's output on average (seed ${runs[0].seed})`,
   );
   console.log(
-    `  bought (seed ${runs[0].seed}): ${rows[0].bought.kind} presses for creatures, ${rows[0].bought.care} for tending, ${rows[0].bought.room} for room`,
+    FOLLOWS
+      ? `  bought (seed ${runs[0].seed}): ${rows[0].bought.kind} creatures, ${rows[0].bought.care} tendings, ${rows[0].bought.room} times more room, in ${runs[0].presses} presses`
+      : `  bought (seed ${runs[0].seed}): ${rows[0].bought.kind} presses for creatures, ${rows[0].bought.care} for tending, ${rows[0].bought.room} for room`,
   );
 }
 

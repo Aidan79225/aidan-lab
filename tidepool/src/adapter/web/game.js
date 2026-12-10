@@ -22,6 +22,7 @@ import {
   decodeSave,
 } from '../../application/save.js';
 import {presentHud} from '../../presenter/hud.js';
+import {presentFollowed} from '../../presenter/next_step.js';
 import {presentTimeAway} from '../../presenter/time_away.js';
 import {
   EFFECT_SECONDS,
@@ -739,6 +740,10 @@ function refresh() {
       cd.info.appendChild(h);
     }
   }
+  const fo = $('btnFollow');
+  fill(fo, hud.follow.text);
+  fo.title = hud.follow.hint;
+  fo.className = 'wide' + (hud.follow.canFollow ? ' can' : '');
   const ex = $('btnExpand');
   fill(ex, hud.expand.text);
   ex.className = 'wide' + (hud.expand.canExpand ? ' can' : '');
@@ -1202,6 +1207,18 @@ function goTo(hab) {
   save();
 }
 
+$('btnFollow').onclick = () => {
+  const done = session.follow();
+  const said = presentFollowed(done, t);
+  if (!said) {
+    beep(160, 0.08, 0.04);
+    return;
+  }
+  beep(520, 0.12, 0.05);
+  toast(said, false);
+  refresh();
+  save();
+};
 $('btnExpand').onclick = () => {
   if (session.expand()) {
     beep(440, 0.2, 0.06);

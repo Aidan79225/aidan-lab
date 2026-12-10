@@ -25,6 +25,7 @@ import {
   readyNews,
   residentName,
 } from '../../presenter/nest.js';
+import {presentFollowed} from '../../presenter/next_step.js';
 import {presentTimeAway} from '../../presenter/time_away.js';
 import {
   isLanguage,
@@ -1089,6 +1090,11 @@ export class Game {
 
   tend(): void {
     this.session.tend(BUY_MODES[this.mode] ?? 1);
+  }
+
+  /** Does what the next step advises, for as long as it advises buying. */
+  follow(): void {
+    this.word = presentFollowed(this.session.follow(), this.t);
   }
 
   greet(): void {

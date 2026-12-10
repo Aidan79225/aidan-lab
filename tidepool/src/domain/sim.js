@@ -14,55 +14,77 @@ const SPECIES = [
   {id: 'octopus', cost: 1e10, prod: 1.4e7, eats: 'goby', need: 3},
   {id: 'lobster', cost: 1.2e12, prod: 2.4e8, eats: 'starfish', need: 2},
   {id: 'eel', cost: 1.5e14, prod: 4.5e9, eats: 'octopus', need: 2},
-  {id: 'otter', cost: 2e16, prod: 9e10, eats: 'lobster', need: 3},
-  {id: 'seal', cost: 5e17, prod: 2e12, eats: 'eel', need: 2},
-  // the reef: a second shore with a chain of its own
+  // The last kinds of each shore are priced for the weeks, not the day: tending and pearls make a pool
+  // about ten times stronger every three days, and a kind is worth its price once the pool is strong
+  // enough for it to pay for itself as soon as a tending does. The otter is met about day 4 and the
+  // seal about day 12 by a pool open through a working day (docs/pacing.md).
+  {id: 'otter', cost: 4e17, prod: 9e10, eats: 'lobster', need: 3},
+  {id: 'seal', cost: 7.5e20, prod: 2e12, eats: 'eel', need: 2},
+  // the reef: a second shore with a chain of its own. Its first three kinds are there the day it opens;
+  // the nine after them are met a day or two apart, then a week and more, the orca about day 60.
   {id: 'coral', hab: 'reef', cost: 10, prod: 1, eats: null, need: 0},
   {id: 'urchin', hab: 'reef', cost: 150, prod: 11, eats: 'coral', need: 3},
   {id: 'shrimp', hab: 'reef', cost: 2e3, prod: 90, eats: 'coral', need: 4},
-  {id: 'clown', hab: 'reef', cost: 3e4, prod: 800, eats: 'shrimp', need: 2},
-  {id: 'trigger', hab: 'reef', cost: 5e5, prod: 8e3, eats: 'urchin', need: 4},
-  {id: 'lion', hab: 'reef', cost: 9e6, prod: 1e5, eats: 'clown', need: 3},
+  {id: 'clown', hab: 'reef', cost: 4.8e24, prod: 3e13, eats: 'shrimp', need: 2},
   {
-    id: 'mantis',
+    id: 'trigger',
     hab: 'reef',
-    cost: 1.6e8,
-    prod: 1.3e6,
+    cost: 1.8e25,
+    prod: 6e13,
     eats: 'urchin',
-    need: 3,
+    need: 4,
   },
-  {id: 'ray', hab: 'reef', cost: 1.4e10, prod: 2e7, eats: 'mantis', need: 2},
-  {
-    id: 'grouper',
-    hab: 'reef',
-    cost: 1.6e12,
-    prod: 3.4e8,
-    eats: 'lion',
-    need: 2,
-  },
-  {id: 'shark', hab: 'reef', cost: 2e15, prod: 2e10, eats: 'ray', need: 2},
+  {id: 'lion', hab: 'reef', cost: 7e25, prod: 1e14, eats: 'clown', need: 3},
+  {id: 'mantis', hab: 'reef', cost: 3e27, prod: 4e14, eats: 'urchin', need: 3},
+  {id: 'ray', hab: 'reef', cost: 1.6e29, prod: 2e15, eats: 'mantis', need: 2},
+  {id: 'grouper', hab: 'reef', cost: 2.1e31, prod: 1e16, eats: 'lion', need: 2},
+  {id: 'shark', hab: 'reef', cost: 3e33, prod: 3e16, eats: 'ray', need: 2},
   {
     id: 'dolphin',
     hab: 'reef',
-    cost: 2.5e19,
-    prod: 2e12,
+    cost: 2.3e36,
+    prod: 1e17,
     eats: 'grouper',
     need: 3,
   },
-  {id: 'orca', hab: 'reef', cost: 4e22, prod: 1e14, eats: 'shark', need: 2},
+  {id: 'orca', hab: 'reef', cost: 1e40, prod: 5e17, eats: 'shark', need: 2},
 ];
+// What the last kinds of each shore cost and made under the rules before these (RULES 3 and earlier),
+// where that was something else. A shore that holds any of them from then goes on by these figures
+// until a spring tide washes it, so that nobody's creatures make more or less on the day the rules
+// change than they did the day before. The otter and the seal make what they did and only cost more;
+// they are here so that the pool shore that holds them is washed as the reef is (springTide).
+const BEFORE = {
+  otter: {cost: 2e16, prod: 9e10},
+  seal: {cost: 5e17, prod: 2e12},
+  clown: {cost: 3e4, prod: 800},
+  trigger: {cost: 5e5, prod: 8e3},
+  lion: {cost: 9e6, prod: 1e5},
+  mantis: {cost: 1.6e8, prod: 1.3e6},
+  ray: {cost: 1.4e10, prod: 2e7},
+  grouper: {cost: 1.6e12, prod: 3.4e8},
+  shark: {cost: 2e15, prod: 2e10},
+  dolphin: {cost: 2.5e19, prod: 2e12},
+  orca: {cost: 4e22, prod: 1e14},
+};
 for (const s of SPECIES) {
   s.hab = s.hab || 'tide';
 }
 // Each shore keeps its own creatures, size and decorations; nutrients, pearls and the book are shared.
 // Both stand in one sea (clock.js) and do best while the tide is in: the pool for the third of a tide
 // its water is high, the reef for the 45% of one that has high water in its middle.
+// The reef opens with the tenth spring tide, about three weeks in for a pool open through a working day.
 const HABITATS = [
   {id: 'tide', pearls: 0, good: HIGH_WATER},
-  {id: 'reef', pearls: 250, good: [0.275, 0.725]},
+  {id: 'reef', pearls: 650, good: [0.275, 0.725]},
 ];
+// What the reef asked under the rules before these (RULES 3 and earlier): a pool that had as many has it.
+const REEF_PEARLS_BEFORE = 250;
+// The most pearls a pool holds, and how many more for each shore beyond the first.
+const PEARL_MAX = 1200;
+const PEARL_MAX_SHORE = 2800;
 const HAB_BY_ID = Object.fromEntries(HABITATS.map(h => [h.id, h]));
-const RUN = ['life', 'counts', 'level', 'bloom', 'decor'];
+const RUN = ['life', 'counts', 'level', 'bloom', 'decor', 'asBefore'];
 const BY_ID = Object.fromEntries(SPECIES.map(s => [s.id, s]));
 const COST_GROWTH = 1.15;
 const MILESTONES = [10, 25, 50, 100, 200, 300, 400];
@@ -82,8 +104,9 @@ const PEARL_SPAN = 50;
 // first has it come twice as often.
 const CARE_STEP = 0.03;
 const CARE_SECONDS = 3700;
-// The rules a pool is kept by; a pool from before there was a mark was kept by the first.
-const RULES = 3;
+// The rules a pool is kept by; a pool from before there was a mark was kept by the first. The fourth
+// are the pace of weeks: the reef asks more pearls and the last kinds cost more.
+const RULES = 4;
 const OFFLINE_CAP = 4 * 3600;
 const OFFLINE_RATE = 0.5;
 const PEARL_BONUS = 0.02; // what each pearl adds to all output
@@ -108,13 +131,15 @@ const UPGRADES = [
   {id: 'room', max: 5, base: 2, grow: 2}, // ten more places in the pool
   {id: 'cheap', max: 5, base: 3, grow: 2}, // creatures cost 5% less
   {id: 'tide', max: 4, base: 3, grow: 3}, // high tide is worth a quarter more
-  {id: 'harmony', max: 4, base: 4, grow: 3}, // each kind adds 5% more when all are fed
+  // the last level of this one, of `bloom` and of `shells` costs more than any other: they are what the
+  // pearls of the third month are for
+  {id: 'harmony', max: 5, base: 4, grow: 3}, // each kind adds 5% more when all are fed
   {id: 'offline', max: 5, base: 2, grow: 2}, // four more hours of time away
   {id: 'start', max: 4, base: 2, grow: 4}, // a new pool starts with nutrients in hand
   {id: 'auto', max: 1, base: 25, grow: 1}, // drifting bubbles collect themselves
   {id: 'guests', max: 3, base: 40, grow: 2}, // visitors come a fifth sooner
-  {id: 'bloom', max: 3, base: 50, grow: 2}, // a pool in bloom gives half as much again
-  {id: 'shells', max: 2, base: 80, grow: 2}, // every visitor leaves one more shell
+  {id: 'bloom', max: 4, base: 50, grow: 2}, // a pool in bloom gives half as much again
+  {id: 'shells', max: 3, base: 80, grow: 2}, // every visitor leaves one more shell
 ];
 const VISIT_GAIN = 2.4;
 // Visitors pass through on their own. Greeting one pays `gain` glowing bubbles' worth; some bring more.
@@ -223,6 +248,8 @@ function newState(now) {
     care: 0,
     last: now || 0,
     bloom: 0,
+    // whether the shore's creatures are from the rules before these (BEFORE)
+    asBefore: false,
     // these outlive a spring tide
     // the moment the pool is at, on the wall's clock: milliseconds since 1970, how many minutes east of
     // UTC the player's clock stands, and the high waters begun by then, each of which has been counted
@@ -295,12 +322,15 @@ const total = st => SPECIES.reduce((a, s) => a + st.counts[s.id], 0);
 const capacity = level => 25 * (level + 1);
 const cap = st => capacity(st.level) + 10 * upLevel(st, 'room');
 const expandCost = level => Math.round(400 * Math.pow(EXPAND_GROWTH, level));
-const cost = (id, owned) =>
-  Math.ceil(BY_ID[id].cost * Math.pow(COST_GROWTH, owned));
+// what a kind costs and makes on the shore the player stands on
+const kindOn = (st, id) => (st.asBefore && BEFORE[id]) || BY_ID[id];
+const cost = (id, owned, kind = BY_ID[id]) =>
+  Math.ceil(kind.cost * Math.pow(COST_GROWTH, owned));
 // what the next one (or the one `ahead` after it) costs this player
 const price = (st, id, ahead) =>
   Math.ceil(
-    cost(id, st.counts[id] + (ahead || 0)) * (1 - 0.05 * upLevel(st, 'cheap')),
+    cost(id, st.counts[id] + (ahead || 0), kindOn(st, id)) *
+      (1 - 0.05 * upLevel(st, 'cheap')),
   );
 const milestoneMult = owned =>
   Math.pow(2, MILESTONES.filter(m => owned >= m).length);
@@ -348,8 +378,9 @@ const habOpen = (st, hab) => hab === 'tide' || !!(st.habs && st.habs[hab]);
 // a shore is seen once the player has stood on it: where they are now, or one set aside
 const habSeen = (st, hab) => habOf(st) === hab || !!(st.away && st.away[hab]);
 const pearlMax = st =>
-  1200 +
-  800 * HABITATS.filter(h => h.id !== 'tide' && habOpen(st, h.id)).length;
+  PEARL_MAX +
+  PEARL_MAX_SHORE *
+    HABITATS.filter(h => h.id !== 'tide' && habOpen(st, h.id)).length;
 // Opens whatever shore the pearls now reach, and returns the new ones.
 function openHabitats(st) {
   const fresh = [];
@@ -361,6 +392,23 @@ function openHabitats(st) {
     }
   }
   return fresh;
+}
+// For a pool kept by the rules before these: the reef is open to one that had the pearls it asked then,
+// whether or not the pool had been looked at since they came.
+function openHabitatsAsBefore(st) {
+  st.habs = st.habs || {};
+  if (st.pearls >= REEF_PEARLS_BEFORE) {
+    st.habs.reef = true;
+  }
+}
+// For a pool kept by the rules before these: each shore that holds a kind whose price or output has
+// changed keeps the old figures (BEFORE) until a spring tide washes it. Done twice, it is done once.
+function keepShoresAsBefore(st) {
+  const holds = counts => Object.keys(BEFORE).some(id => counts[id] > 0);
+  st.asBefore = holds(st.counts);
+  for (const shore of Object.values(st.away || {})) {
+    shore.asBefore = holds(shore.counts);
+  }
 }
 
 const food = (st, id) => st.counts[id] * milestoneMult(st.counts[id]);
@@ -420,7 +468,11 @@ function rates(st) {
     const fed = s.eats ? supply[s.eats] : 1;
     // hunger bites twice: a half-fed creature does a quarter of its work
     const out =
-      st.counts[s.id] * s.prod * milestoneMult(st.counts[s.id]) * fed * fed;
+      st.counts[s.id] *
+      kindOn(st, s.id).prod *
+      milestoneMult(st.counts[s.id]) *
+      fed *
+      fed;
     per[s.id] = {fed, out};
     sum += out;
   }
@@ -780,6 +832,12 @@ function springTide(st) {
   for (const k of KEPT) {
     fresh[k] = st[k];
   }
+  if (st.asBefore) {
+    // a shore kept as before made what none will make at today's prices for weeks: its best goes with
+    // it, so that a tending costs what the shores that are left can pay for
+    fresh.peak = {...st.peak};
+    delete fresh.peak[habOf(st)];
+  }
   fresh.pearls = st.pearls + gain;
   // the life the shell had no room for waits for the next tide
   const earned = pearlsEarned(st);
@@ -816,12 +874,16 @@ function switchTo(st, hab, now) {
     level: 0,
     bloom: 0,
     decor: [],
+    asBefore: false,
     last: 0,
   };
   delete st.away[hab];
   for (const k of RUN) {
     st[k] = next[k];
   }
+  // a shore set aside before there was such a mark has none
+  stash.asBefore = !!stash.asBefore;
+  st.asBefore = !!next.asBefore;
   // a shore set aside before nutrients were shared still has its own: they join the rest
   st.n += next.n || 0;
   st.hab = hab;
@@ -962,6 +1024,9 @@ export {
   habOpen,
   habSeen,
   openHabitats,
+  openHabitatsAsBefore,
+  keepShoresAsBefore,
+  kindOn,
   speciesOf,
   phase,
   setMoment,
