@@ -1,30 +1,12 @@
-/**
- * @fileoverview The one thing most worth doing now, as a single line. The
- * hint says what is going on in the pool; this says what to do about it.
- */
-
 import {bestSpending, spendings} from '../application/advice.js';
 import * as sim from '../domain/sim.js';
 import {asleepStep, asleepWaitStep, readyStep} from './nest.js';
-import {spanText} from './translator.js';
+import {minutesText} from './translator.js';
 
-/**
- * A spring tide is only named when the shell is full, the first one too:
- * a tide washes the pool away, and a full shell is the most one tide can
- * bring. A first shell holds this many.
- */
-const FIRST_SPRING_PEARLS = 20;
+const FIRST_SPRING_PEARLS = sim.shellRoom({springs: 0});
 
-/**
- * The other shore is crossed to for a creature or for room there that pays
- * for itself this many times sooner than anything here.
- */
-const SHORE_SOONER = 2;
+const CROSS_WHEN_TIMES_SOONER = 2;
 
-/**
- * @param {!Object<string, *>} state
- * @return {boolean} Whether the first spring tide of all is worth riding.
- */
 export function isFirstSpringDue(state) {
   return (
     (state.springs || 0) === 0 &&
@@ -32,29 +14,17 @@ export function isFirstSpringDue(state) {
   );
 }
 
-/**
- * @param {function(string, ...*): string} t
- * @param {number} seconds
- * @return {string} About that long, as a wait is told.
- */
-function waitText(t, seconds) {
+function waitInSecondsThenMinutes(t, seconds) {
   return seconds < 60
     ? `${Math.max(1, Math.ceil(seconds))}${t('s')}`
-    : spanText(t, Math.ceil(seconds / 60));
+    : minutesText(t, Math.ceil(seconds / 60));
 }
 
-/** @return {boolean} Whether the game itself would have the tide come now. */
 function isSpringWorthIt(state) {
   return sim.isShellFull(state) || isFirstSpringDue(state);
 }
 
-/**
- * @param {!Object<string, *>} state
- * @return {?Object<string, *>} What was done for the pool when the rules
- *     changed, while it is still told: until a pearl is spent again or a
- *     spring tide is ridden.
- */
-function refundToTell(state) {
+function refundStillTold(state) {
   const refund = state.refund;
   const isOver =
     !refund ||
@@ -63,7 +33,6 @@ function refundToTell(state) {
   return isOver ? null : refund;
 }
 
-/** What was given when the rules changed, and why. */
 function refundStep(refund, t) {
   const names = (refund.ups || []).map(id => t('up_' + id)).join(t('and'));
   return [
@@ -80,12 +49,13 @@ function refundStep(refund, t) {
     .join(t('gap'));
 }
 
-/** The cheapest thing the unspent pearls can buy now, of those not passed over. */
-function pearlStep(state, t, passOver = []) {
+function pearlStep(state, t, justRefundedUpgrades = []) {
   const costOf = up => sim.upCost(up.id, sim.upLevel(state, up.id));
-  const within = sim.UPGRADES.filter(up => sim.canUpgrade(state, up.id));
-  const rather = within.filter(up => !passOver.includes(up.id));
-  const list = rather.length ? rather : within;
+  const affordable = sim.UPGRADES.filter(up => sim.canUpgrade(state, up.id));
+  const notJustRefunded = affordable.filter(
+    up => !justRefundedUpgrades.includes(up.id),
+  );
+  const list = notJustRefunded.length ? notJustRefunded : affordable;
   if (list.length === 0) {
     return '';
   }
@@ -93,16 +63,6 @@ function pearlStep(state, t, passOver = []) {
   return t('nextPearl', sim.pearlsFree(state), t('up_' + up.id), costOf(up));
 }
 
-/**
- * The shore to cross to, and why: one never seen; or the other one, when a
- * creature or room there, which the nutrients in hand pay for, would pay
- * for itself much sooner than anything to be had here. Tending is the same
- * on every shore, and so is never a reason to cross.
- * @param {!Object<string, *>} state
- * @param {number} now Milliseconds.
- * @param {?Object} spending What `bestSpending` has for this shore.
- * @return {?{id: string, key: string}} The shore and the line's key.
- */
 export function shoreAdvice(state, now, spending) {
   const here = sim.habOf(state);
   const other = sim.HABITATS.find(
@@ -117,18 +77,27 @@ export function shoreAdvice(state, now, spending) {
   if (spending && spending.isRoom) {
     return null;
   }
-  // the other shore as it would be found on crossing now
-  const there = structuredClone(state);
-  sim.switchTo(there, other.id, now);
-  const buy = bestSpending(there, sim.rates(there));
-  const isSooner =
-    buy &&
-    !buy.isCare &&
-    (buy.isRoom || !spending || buy.payback * SHORE_SOONER < spending.payback);
-  return isSooner ? {id: other.id, key: 'nextCross'} : null;
+  const poolAsFoundOnCrossing = structuredClone(state);
+  sim.switchTo(poolAsFoundOnCrossing, other.id, now);
+  const buy = bestSpending(
+    poolAsFoundOnCrossing,
+    sim.rates(poolAsFoundOnCrossing),
+  );
+  return isWorthCrossingFor(buy, spending)
+    ? {id: other.id, key: 'nextCross'}
+    : null;
 }
 
-/** The dearest piece the shells in hand can pay for; of equals, the later. */
+function isWorthCrossingFor(buy, spending) {
+  return (
+    !!buy &&
+    !buy.isCare &&
+    (buy.isRoom ||
+      !spending ||
+      buy.payback * CROSS_WHEN_TIMES_SOONER < spending.payback)
+  );
+}
+
 function decorStep(state, t) {
   const priceOf = piece => sim.decorPrice(state, piece.id);
   const within = sim.DECOR.filter(piece => sim.canDecorate(state, piece.id));
@@ -139,16 +108,15 @@ function decorStep(state, t) {
   return t('nextDecor', state.shells, t('d_' + piece.id), priceOf(piece));
 }
 
-/** A full pool with nothing to tend can only grow, once it has gathered enough. */
-function fullStep(state, t) {
+function waitForRoomStep(state, t) {
   const cost = sim.expandCost(state.level);
-  // every shore gathers into the same nutrients, through high water and low
   const wait = sim.secondsToGather(state, cost - state.n);
   const isGrowing = state.level < sim.MAX_LEVEL && isFinite(wait);
-  return isGrowing ? t('nextExpandWait', sim.fmt(cost), waitText(t, wait)) : '';
+  return isGrowing
+    ? t('nextExpandWait', sim.fmt(cost), waitInSecondsThenMinutes(t, wait))
+    : '';
 }
 
-/** Buying `purchase` now, as a line. */
 function buyStep(state, t, purchase) {
   if (purchase.isCare) {
     return t('nextTend', sim.fmt(purchase.price));
@@ -163,26 +131,18 @@ function buyStep(state, t, purchase) {
   return t(key, t(purchase.id), sim.fmt(purchase.price));
 }
 
-/** Waiting for `purchase`, the best there is, as a line. */
-function saveStep(state, t, purchase) {
+function waitForBestStep(state, t, purchase) {
   const wait = sim.secondsToGather(state, purchase.price - state.n);
   const price = sim.fmt(purchase.price);
   if (purchase.isCare) {
-    return t('nextTendWait', price, waitText(t, wait));
+    return t('nextTendWait', price, waitInSecondsThenMinutes(t, wait));
   }
   const name = t(purchase.id);
   return isFinite(wait)
-    ? t('nextSave', name, price, waitText(t, wait))
+    ? t('nextSave', name, price, waitInSecondsThenMinutes(t, wait))
     : t('nextTap', name, sim.fmt(purchase.price - state.n));
 }
 
-/**
- * @param {{creatures: number, tendings: number, rooms: number}} done What
- *     one press of `Session.follow` did.
- * @param {function(string, ...*): string} t A translator.
- * @return {string} That, as a line, a kind never kept before coming first;
- *     '' when it did nothing.
- */
 export function presentFollowed(done, t) {
   const parts = [
     done.creatures ? t('followKinds', done.creatures) : '',
@@ -201,86 +161,115 @@ export function presentFollowed(done, t) {
     .join(t('gap'));
 }
 
-/**
- * @param {!Session} session
- * @param {function(string, ...*): string} t A translator.
- * @return {string} The single most useful thing to do now; '' when there is
- *     nothing to say. For a while after the rules changed, what was done
- *     about it comes first.
- */
 export function presentNextStep(session, t, now = Date.now()) {
   const state = session.state;
-  const refund = refundToTell(state);
+  const refund = refundStillTold(state);
   const step = nextStep(session, t, now, refund ? refund.ups : []);
   return refund
     ? [refundStep(refund, t), step].filter(Boolean).join(t('gap'))
     : step;
 }
 
-/**
- * @param {!Session} session
- * @param {function(string, ...*): string} t
- * @param {number} now Milliseconds.
- * @param {!Array<string>} passOver Upgrades the pearls are better spent
- *     on something other than, if anything.
- * @return {string} The single most useful thing to do now.
- */
-function nextStep(session, t, now, passOver) {
-  const state = session.state;
-  // whoever is passing will not wait
-  if (session.canGreet()) {
-    return t('nextGreet', t(session.visitor.id));
+function visitorWontWait({session, t}) {
+  return session.canGreet() ? t('nextGreet', t(session.visitor.id)) : '';
+}
+
+function bubbleWorthCatching({session, t}) {
+  return session.drifts.length > 0 ? t('nextBubble') : '';
+}
+
+function residentWaitsForAHand({state, t}) {
+  return readyStep(state, t);
+}
+
+function unspentPearlsOrDueSpring({state, t, justRefundedUpgrades}) {
+  return (
+    pearlStep(state, t, justRefundedUpgrades) ||
+    (isSpringWorthIt(state) ? t('nextSpring', sim.pearlsOnReset(state)) : '')
+  );
+}
+
+function wakeSleeperByBuying({state, t}) {
+  return asleepStep(state, t);
+}
+
+function shoreNeverSeen({t, shore}) {
+  return shore && shore.key === 'nextShore'
+    ? t(shore.key, t('h_' + shore.id))
+    : '';
+}
+
+function bestSpendingHere({state, t, spending}) {
+  if (!spending) {
+    return '';
   }
-  // the current only brings in the ones nobody caught, for a twentieth
-  if (session.drifts.length > 0) {
-    return t('nextBubble');
-  }
-  // a resident ready to hatch or molt waits for a hand
-  const molt = readyStep(state, t);
-  if (molt) {
-    return molt;
-  }
-  // then what is in hand and unspent, and what is ready to be done
-  const ready =
-    pearlStep(state, t, passOver) ||
-    (isSpringWorthIt(state) ? t('nextSpring', sim.pearlsOnReset(state)) : '');
-  if (ready) {
-    return ready;
-  }
-  // a resident asleep for want of food is woken by buying it some
-  const asleep = asleepStep(state, t);
-  if (asleep) {
-    return asleep;
-  }
-  // then what the nutrients in hand are best spent on, here or across
-  const rates = sim.rates(state);
-  const ranked = spendings(state, rates);
-  const spending = bestSpending(state, rates, ranked);
-  const shore = shoreAdvice(state, now, spending);
-  if (shore && shore.key === 'nextShore') {
-    return t(shore.key, t('h_' + shore.id));
-  }
-  if (spending) {
-    return spending.isRoom
-      ? t('nextExpand', sim.fmt(sim.expandCost(state.level)))
-      : buyStep(state, t, spending);
-  }
-  if (shore) {
-    return t(shore.key, t('h_' + shore.id));
-  }
-  // or else the wait for it, which is a moment for shells too
-  const shells = decorStep(state, t);
-  if (shells) {
-    return shells;
-  }
-  // a full pool waits for room when room is the nearer of the two
+  return spending.isRoom
+    ? t('nextExpand', sim.fmt(sim.expandCost(state.level)))
+    : buyStep(state, t, spending);
+}
+
+function crossForBetter({t, shore}) {
+  return shore ? t(shore.key, t('h_' + shore.id)) : '';
+}
+
+function shellsWhileWaiting({state, t}) {
+  return decorStep(state, t);
+}
+
+function waitForRoomOrBest({state, t, ranked}) {
   const isFull = sim.total(state) >= sim.cap(state);
   const next = ranked[0];
   const room =
     isFull && (!next || sim.expandCost(state.level) <= next.price)
-      ? fullStep(state, t)
+      ? waitForRoomStep(state, t)
       : '';
+  return room || (next ? waitForBestStep(state, t, next) : '');
+}
+
+function sleeperWaits({state, t}) {
+  return asleepWaitStep(state, t);
+}
+
+const BEFORE_SPENDING = [
+  visitorWontWait,
+  bubbleWorthCatching,
+  residentWaitsForAHand,
+  unspentPearlsOrDueSpring,
+  wakeSleeperByBuying,
+];
+
+const ABOUT_SPENDING = [
+  shoreNeverSeen,
+  bestSpendingHere,
+  crossForBetter,
+  shellsWhileWaiting,
+  waitForRoomOrBest,
+  sleeperWaits,
+];
+
+function firstSaid(rungs, ask) {
+  for (const rung of rungs) {
+    const line = rung(ask);
+    if (line) {
+      return line;
+    }
+  }
+  return '';
+}
+
+function withSpendingWeighed(ask) {
+  const state = ask.state;
+  const rates = sim.rates(state);
+  const ranked = spendings(state, rates);
+  const spending = bestSpending(state, rates, ranked);
+  const shore = shoreAdvice(state, ask.now, spending);
+  return {...ask, ranked, spending, shore};
+}
+
+function nextStep(session, t, now, justRefundedUpgrades) {
+  const ask = {session, state: session.state, t, now, justRefundedUpgrades};
   return (
-    room || (next ? saveStep(state, t, next) : '') || asleepWaitStep(state, t)
+    firstSaid(BEFORE_SPENDING, ask) ||
+    firstSaid(ABOUT_SPENDING, withSpendingWeighed(ask))
   );
 }

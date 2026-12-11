@@ -1,8 +1,3 @@
-// Little Tide Pool — the residents: one egg's line, the Tide Roe, drawn as armoured tide knights.
-// Each form is drawn as art.js draws a creature, (c, tm, r, mood), in the same units and facing
-// right: a walker stands with its feet at 0,0 and a swimmer is centred on 0,0. The style is
-// art.js's (chunky shapes, a darker outline, a soft highlight, big eyes) in plate and rivets, with
-// glowing seams where the armour joins. Only the canvas calls the pane's SVG context answers.
 import {ICON, rnd, blob} from './art.js';
 import {FORM_BY_ID} from '../domain/residents.js';
 
@@ -24,19 +19,15 @@ function grad(c, x0, y0, x1, y1, a, b) {
   return g;
 }
 
-// mood 1 is awake. Asleep (mood 0: nothing it eats is left in the pool) its eyes shut, its glow
-// sinks to embers and it slumps a little. The form being drawn sets these two before it starts.
 let lit = 1;
 let asleep = false;
 
-// A lit colour, `r,g,b`, dimmed toward dark as its owner sleeps.
 function lamp(col) {
   const k = 0.45 + 0.55 * lit;
   const [r, g, b] = col.split(',').map(v => Math.round(v * k));
   return `rgb(${r},${g},${b})`;
 }
 
-// The house eye: it blinks now and then and is a shut, curved lid while its owner sleeps.
 function eye(c, x, y, r, tm, seed, mood, lid) {
   if (asleep) {
     c.strokeStyle = '#26323a';
@@ -61,7 +52,6 @@ function eye(c, x, y, r, tm, seed, mood, lid) {
   blob(c, x + r * 0.2, y + r * 0.12, r * 0.55, r * 0.55, '#1b2228');
   blob(c, x + r * 0.42, y - r * 0.25, r * 0.2, r * 0.2, '#fff');
 }
-// A smile awake; asleep, a small slack mouth.
 function smile(c, x, y, r, mood) {
   c.strokeStyle = '#26323a';
   c.lineWidth = 1.1;
@@ -77,7 +67,7 @@ function smile(c, x, y, r, mood) {
 const blush = (c, x, y, q) =>
   blob(c, x, y, q, q * 0.6, 'rgba(255,120,150,0.45)');
 
-const CY = '120,240,255'; // the cyan of a working seam
+const SEAM_CYAN = '120,240,255';
 const GOLD = '255,206,96';
 const STORM = '255,246,160';
 const DEEPLIGHT = '170,255,90';
@@ -102,7 +92,6 @@ function glow(c, x, y, q, col, a) {
   c.fillStyle = g;
   c.fill();
 }
-// A glowing line: a soft halo, a bright core and a white heart. `path` lays it down.
 function seam(c, path, col, p, w) {
   const k = w || 1;
   c.lineCap = 'round';
@@ -124,7 +113,6 @@ function rivet(c, x, y, q) {
   blob(c, x, y, q, q, '#e4edf2', '#33434f', 0.3);
   blob(c, x - q * 0.3, y - q * 0.3, q * 0.35, q * 0.35, '#fff');
 }
-// Two strokes, dark under light: an armoured limb.
 function limb(c, path, dark, light, w) {
   c.lineCap = 'round';
   c.lineJoin = 'round';
@@ -138,7 +126,6 @@ function limb(c, path, dark, light, w) {
   c.stroke();
 }
 const shut = (tm, seed) => asleep || (tm + seed * 7.3) % 4.2 < 0.13;
-// A glowing eye in a helm: a slanted almond that closes to a line when it blinks.
 function visorEye(c, x, y, w, h, col, tm, seed, tilt) {
   glow(c, x, y, w * 2.3, col, 0.5);
   c.save();
@@ -157,8 +144,6 @@ function visorEye(c, x, y, w, h, col, tm, seed, tilt) {
   }
   c.restore();
 }
-// A cartoon eye under a hard brow: still the house eye, but meaning business.
-// slope > 0 lowers the brow toward +x.
 function sternEye(c, x, y, q, tm, seed, mood, lid, slope) {
   eye(c, x, y, q, tm, seed, mood, lid);
   if (shut(tm, seed)) {
@@ -187,7 +172,6 @@ function sternEye(c, x, y, q, tm, seed, mood, lid, slope) {
   c.lineTo(x + q + 0.9, yr - 0.2);
   c.stroke();
 }
-// A crab's pincer at the origin pointing to +x; snap 0..1 opens it.
 function pincer(c, P, trim, snap, teeth) {
   c.beginPath();
   c.moveTo(-6, 2);
@@ -224,7 +208,6 @@ function pincer(c, P, trim, snap, teeth) {
   c.stroke();
   blob(c, -2.2, -2.4, 2.6, 1.3, 'rgba(255,255,255,0.35)');
 }
-// Battlements along the top of a wall, from x0 to x1 at height top.
 function crenel(c, x0, x1, base, top, n) {
   const w = (x1 - x0) / (n * 2 - 1);
   c.beginPath();
@@ -243,8 +226,6 @@ function crenel(c, x0, x1, base, top, n) {
   c.closePath();
 }
 
-// Plate lames, back to front: each [x, y, half-width, half-height, tilt].
-// The front edge of each plate is a glowing seam.
 function lames(c, segs, P, O, col, p, spike) {
   const plate = s => {
     c.beginPath();
@@ -301,8 +282,7 @@ const P_TEAL = ['#9ff3dc', '#2fa58a', '#0d3a31', '#176a57'];
 const P_BLUE = ['#c4e2ff', '#3f7fd6', '#0f2450', '#1d3f80'];
 const TRIM = ['#fff1b8', '#eab43e', '#7a5212'];
 
-const FORM = {
-  // ---------- Slack Water: the egg ----------
+const SLACK_WATER = {
   rivetroe(c, tm, r, mood) {
     const p = 0.5 + 0.5 * Math.sin(tm * 2.2 + r * 5);
     const rock = Math.sin(tm * 1.3 + r * 9) * 0.07;
@@ -311,7 +291,7 @@ const FORM = {
     c.save();
     c.translate(0, -1);
     c.rotate(rock);
-    glow(c, 0, -14, 20, CY, 0.1 + 0.14 * p);
+    glow(c, 0, -14, 20, SEAM_CYAN, 0.1 + 0.14 * p);
     c.beginPath();
     c.moveTo(-3, -27.5);
     c.quadraticCurveTo(0, -37, 6.5, -35.5);
@@ -366,7 +346,7 @@ const FORM = {
     c.fill();
     const look = Math.sin(tm * 0.7 + r * 11) * 1.8;
     for (const x of [-2.6, 2.6]) {
-      glow(c, x + look, -14.6, 3.6, CY, 0.8);
+      glow(c, x + look, -14.6, 3.6, SEAM_CYAN, 0.8);
       if (!shut(tm, r)) {
         blob(c, x + look, -14.6, 1.25, 1.25, '#effeff');
       }
@@ -381,8 +361,9 @@ const FORM = {
     blob(c, 10, -0.4, 4.2, 2.3, '#b3aa96', '#5e574a', 0.9);
     blob(c, 5, 0, 2.4, 1.4, '#8f8878', '#5e574a', 0.8);
   },
+};
 
-  // ---------- Ripple: the hatchling ----------
+const RIPPLE = {
   scutlet(c, tm, r, mood) {
     const bob = Math.sin(tm * 2.2 + r * 9) * 1.2;
     c.save();
@@ -456,8 +437,9 @@ const FORM = {
     blush(c, 10.6, 5.8, 1.3);
     c.restore();
   },
+};
 
-  // ---------- Swell: the squires ----------
+const SWELL = {
   pincerpage(c, tm, r, mood) {
     const P = P_SHELL;
     c.lineCap = 'round';
@@ -552,7 +534,6 @@ const FORM = {
     c.stroke();
     eye(c, -4.2, -20.5, 3.2, tm, r, mood, P[0]);
     eye(c, 4.2, -20.5, 3.2, tm, r, mood, P[0]);
-    // a squire's kettle helm pulled down over its eyes, and a plume: no crab of the pool wears one
     c.save();
     c.translate(0, -32.4);
     c.rotate(-0.3 + Math.sin(tm * 2.6 + r * 9) * 0.12);
@@ -586,7 +567,6 @@ const FORM = {
     blush(c, 6.8, -6, 1.6);
   },
 
-  // The fish road is told by its outline: round, then tall, then long. This first one is round.
   finling(c, tm, r, mood) {
     const B = P_BLUE;
     const O = B[2];
@@ -677,8 +657,9 @@ const FORM = {
     smile(c, 11.4, 3.6, 1.5, mood);
     blush(c, 8.2, 4.2, 1.4);
   },
+};
 
-  // ---------- Crest: the knights ----------
+const CREST = {
   bulwark(c, tm, r, mood) {
     const P = P_SHELL;
     const p = 0.5 + 0.5 * Math.sin(tm * 2 + r * 5);
@@ -802,7 +783,6 @@ const FORM = {
     rivet(c, -6.5, -14.8, 0.7);
     rivet(c, 6.5, -14.8, 0.7);
     blob(c, -5, -7, 3.6, 1.4, 'rgba(255,255,255,0.3)');
-    // a knight now: its eyes shut away in a great helm, a red crest along the top
     const toss = Math.sin(tm * 2.2 + r * 9) * 0.8;
     c.beginPath();
     c.moveTo(7.5, -32.5);
@@ -830,8 +810,8 @@ const FORM = {
     c.closePath();
     c.fillStyle = '#0d151d';
     c.fill();
-    visorEye(c, -3.6, -24, 2.6, 1.3, CY, tm, r, 0.12);
-    visorEye(c, 3.6, -24, 2.6, 1.3, CY, tm, r, -0.12);
+    visorEye(c, -3.6, -24, 2.6, 1.3, SEAM_CYAN, tm, r, 0.12);
+    visorEye(c, 3.6, -24, 2.6, 1.3, SEAM_CYAN, tm, r, -0.12);
     c.beginPath();
     c.moveTo(-1.1, -33.6);
     c.lineTo(1.1, -33.6);
@@ -847,7 +827,6 @@ const FORM = {
     smile(c, 0, -7.6, 2, mood);
   },
 
-  // A deep-shelled prawn with its claw grown into a lance. Drawn stout so it reads in the pool.
   lanceprawn(c, tm, r, mood) {
     const P = P_TEAL;
     const O = P[2];
@@ -915,7 +894,7 @@ const FORM = {
       ],
       P,
       O,
-      CY,
+      SEAM_CYAN,
       p,
     );
     for (let j = 0; j < 3; j++) {
@@ -992,11 +971,11 @@ const FORM = {
         c.moveTo(4, 0);
         c.lineTo(24, 0);
       },
-      CY,
+      SEAM_CYAN,
       p,
       0.9,
     );
-    glow(c, 28, 0, 3.5, CY, 0.3 + 0.4 * p);
+    glow(c, 28, 0, 3.5, SEAM_CYAN, 0.3 + 0.4 * p);
     blob(c, 1, 0, 2.8, 5.8, brass(c, 0, -6, 0, 6), '#5c3a0c', 1);
     c.restore();
     c.strokeStyle = O;
@@ -1023,7 +1002,6 @@ const FORM = {
     c.quadraticCurveTo(-17, 5 + wag, -13, 1);
     c.closePath();
     paint(c, metal(c, -24, -12, -13, 12, '#e8f4ff', B[1], B[3]), O, 1.3);
-    // three blades on the back, a fourth below
     const blades = [
       [-8, -9, 9, -1.5],
       [-2, -12, 13, -1],
@@ -1051,7 +1029,7 @@ const FORM = {
           c.moveTo(s[0] + 3, s[1] + 0.6);
           c.lineTo(tx + 0.8, ty + 1.2);
         },
-        CY,
+        SEAM_CYAN,
         p,
         0.6,
       );
@@ -1132,13 +1110,13 @@ const FORM = {
         c.moveTo(-12, 0.6);
         c.quadraticCurveTo(-3, -1.6, 5.5, 0.2);
       },
-      CY,
+      SEAM_CYAN,
       p,
     );
     rivet(c, 8.6, -7, 0.8);
     rivet(c, 9, 6.6, 0.8);
     blob(c, -1.5, -8.5, 4.5, 1.3, 'rgba(255,255,255,0.4)');
-    visorEye(c, 13, -2.9, 3.6, 1.3, CY, tm, r, -0.12);
+    visorEye(c, 13, -2.9, 3.6, 1.3, SEAM_CYAN, tm, r, -0.12);
     c.strokeStyle = '#24323f';
     c.lineWidth = 1;
     c.beginPath();
@@ -1161,8 +1139,9 @@ const FORM = {
     );
     c.restore();
   },
+};
 
-  // ---------- Breaker ----------
+const BREAKER = {
   castellan(c, tm, r, mood) {
     const P = P_SHELL;
     const p = 0.5 + 0.5 * Math.sin(tm * 1.8 + r * 5);
@@ -1364,7 +1343,6 @@ const FORM = {
     blob(c, -6, -6.5, 4, 1.4, 'rgba(255,255,255,0.28)');
   },
 
-  // A mantis knight on a wide stance, its lance grown an axe head and a spike.
   halberd(c, tm, r, mood) {
     const P = P_TEAL;
     const O = P[2];
@@ -1408,7 +1386,7 @@ const FORM = {
         '#2a1e10',
         1,
       );
-      blob(c, -7, 0, 1.2, 1.2, `rgba(${CY},${0.4 + 0.5 * lit})`);
+      blob(c, -7, 0, 1.2, 1.2, `rgba(${SEAM_CYAN},${0.4 + 0.5 * lit})`);
       c.restore();
     }
     lames(
@@ -1422,7 +1400,7 @@ const FORM = {
       ],
       P,
       O,
-      CY,
+      SEAM_CYAN,
       p,
       2.8,
     );
@@ -1490,7 +1468,7 @@ const FORM = {
         '#2a1a55',
         1,
       );
-      c.strokeStyle = asleep ? '#2a1a55' : `rgba(${CY},1)`;
+      c.strokeStyle = asleep ? '#2a1a55' : `rgba(${SEAM_CYAN},1)`;
       c.lineWidth = 1;
       c.beginPath();
       c.moveTo(ex - 2.6, ey);
@@ -1551,7 +1529,7 @@ const FORM = {
         c.moveTo(16, 12);
         c.quadraticCurveTo(25, 18.5, 34, 12);
       },
-      CY,
+      SEAM_CYAN,
       p,
       1,
     );
@@ -1567,7 +1545,7 @@ const FORM = {
     c.lineTo(30, 2.6);
     c.closePath();
     paint(c, steel(c, 30, -2.6, 30, 2.6), '#1f2e3c', 0.9);
-    glow(c, 40, 0, 3.4, CY, 0.5 * p + 0.2);
+    glow(c, 40, 0, 3.4, SEAM_CYAN, 0.5 * p + 0.2);
     c.restore();
     blob(
       c,
@@ -1607,7 +1585,7 @@ const FORM = {
           c.moveTo(-31, sg * 17 + wag);
           c.quadraticCurveTo(-26.5, sg * 5 + wag, -25.6, wag * 0.8);
         },
-        CY,
+        SEAM_CYAN,
         p,
         0.6,
       );
@@ -1650,7 +1628,7 @@ const FORM = {
         0.9,
       ),
     );
-    tip.forEach(t => glow(c, t[0], t[1], 2.4, CY, 0.6 + 0.3 * p));
+    tip.forEach(t => glow(c, t[0], t[1], 2.4, SEAM_CYAN, 0.6 + 0.3 * p));
     const body = () => {
       c.beginPath();
       c.moveTo(25, 0.5);
@@ -1714,13 +1692,13 @@ const FORM = {
         c.moveTo(-18, 0.6);
         c.quadraticCurveTo(-5, -1.8, 6.5, 0.3);
       },
-      CY,
+      SEAM_CYAN,
       p,
     );
     blob(c, -1, -7.4, 7, 1.3, 'rgba(255,255,255,0.4)');
     rivet(c, 9.6, -6, 0.75);
     rivet(c, 10, 5, 0.75);
-    visorEye(c, 17.5, -2.2, 3.4, 1.1, CY, tm, r, -0.12);
+    visorEye(c, 17.5, -2.2, 3.4, 1.1, SEAM_CYAN, tm, r, -0.12);
     c.beginPath();
     c.moveTo(25, -2.6);
     c.lineTo(46, -1.3);
@@ -1768,8 +1746,9 @@ const FORM = {
     );
     c.restore();
   },
+};
 
-  // ---------- Deepcrown: the six last forms ----------
+const DEEPCROWN = {
   reefwall(c, tm, r, mood) {
     const P = P_SHELL;
     const p = 0.5 + 0.5 * Math.sin(tm * 1.6 + r * 5);
@@ -2022,8 +2001,6 @@ const FORM = {
     blob(c, -3.4, -31.4, 2.6, 0.9, 'rgba(255,255,255,0.6)');
   },
 
-  // Low and wide where the Reefwall is tall: a gatehouse that walks, its portcullis down and its
-  // two great round claws shut before it like a pair of doors.
   barbican(c, tm, r, mood) {
     const P = ['#e4ece6', '#8fa59c', '#24322e', '#566e66'];
     const IRON = ['#9fb0b4', '#4a5a5e', '#1c2628'];
@@ -2096,7 +2073,6 @@ const FORM = {
     ]) {
       barnacle(q[0], q[1], q[2]);
     }
-    // the gatehouse on its back
     crenel(c, -17, 17, -12, -30, 5);
     paint(c, stone(-17, 17), '#26313a', 1.3);
     c.strokeStyle = 'rgba(38,49,58,0.35)';
@@ -2149,7 +2125,6 @@ const FORM = {
     rivet(c, -13, -14, 0.8);
     rivet(c, 13, -14, 0.8);
     blob(c, -9, -27.6, 4, 0.9, 'rgba(255,255,255,0.45)');
-    // eyes on stalks, peering over the battlements
     for (const s of [-1, 1]) {
       c.strokeStyle = P[2];
       c.lineWidth = 2.6;
@@ -2159,7 +2134,6 @@ const FORM = {
       c.stroke();
       sternEye(c, s * 9.8, -33, 3.1, tm, r, mood, P[0], s * -0.4);
     }
-    // the two claws, shut like doors
     for (const s of [-1, 1]) {
       c.save();
       c.translate(s * open, 0);
@@ -2495,8 +2469,6 @@ const FORM = {
     }
   },
 
-  // Long and low where the Stormfist stands tall: a mantis sentinel lying in wait among the rocks,
-  // its pike laid out on the sand before it and its eyes watching from under a hood.
   thornlance(c, tm, r, mood) {
     const P = ['#d3dccb', '#6f8c78', '#1c2a22', '#42604c'];
     const O = P[2];
@@ -2522,7 +2494,6 @@ const FORM = {
       );
       c.restore();
     };
-    // the tail, curled up and over its back
     const segs = [
       [-17.6, -23.4, 2.8, 3.2, 2.6],
       [-20.6, -19.4, 3.1, 3.6, 2.0],
@@ -2553,7 +2524,7 @@ const FORM = {
       );
       c.restore();
     }
-    lames(c, segs.slice(0, 4), P, O, CY, p);
+    lames(c, segs.slice(0, 4), P, O, SEAM_CYAN, p);
     c.restore();
     for (let j = 0; j < 3; j++) {
       const x = -12 + j * 6.5;
@@ -2570,7 +2541,7 @@ const FORM = {
         2.8,
       );
     }
-    lames(c, segs.slice(4), P, O, CY, p);
+    lames(c, segs.slice(4), P, O, SEAM_CYAN, p);
     for (const s of segs.slice(2)) {
       const a = s[4];
       thorn(
@@ -2588,7 +2559,6 @@ const FORM = {
     ]) {
       blob(c, q[0], q[1], 1.3, 0.9, 'rgba(28,42,34,0.35)');
     }
-    // the pike, laid flat on the sand
     c.save();
     c.translate(lunge, 0);
     limb(
@@ -2634,13 +2604,12 @@ const FORM = {
         c.moveTo(44, -2);
         c.lineTo(54.5, -2);
       },
-      CY,
+      SEAM_CYAN,
       p,
       0.8,
     );
-    glow(c, 56, -2, 3, CY, 0.25 + 0.35 * p);
+    glow(c, 56, -2, 3, SEAM_CYAN, 0.25 + 0.35 * p);
     c.restore();
-    // the head under its hood
     blob(
       c,
       8,
@@ -2705,7 +2674,6 @@ const FORM = {
     blob(c, 8.6, -15.6, 3.8, 1, 'rgba(255,255,255,0.45)');
   },
 
-  // The Sabre's blue gone to gilded plate: a general now, not a duellist.
   tidecleaver(c, tm, r, mood) {
     const B = ['#fff0b8', '#d9952a', '#3a2006', '#7a4810'];
     const O = B[2];
@@ -2713,13 +2681,16 @@ const FORM = {
     const wag = Math.sin(tm * 4.2 + r * 9) * 2.8;
     c.lineJoin = 'round';
     c.lineCap = 'round';
-    glow(c, 0, -6, 40, CY, 0.08 + 0.06 * p);
+    glow(c, 0, -6, 40, SEAM_CYAN, 0.08 + 0.06 * p);
     for (const s of [0, 1]) {
       const w1 = Math.sin(tm * 2.4 + s * 1.3 + r * 9) * 3;
       const w2 = Math.sin(tm * 2.4 + 1.6 + s * 1.3 + r * 9) * 4;
       const rg = c.createLinearGradient(0, 0, -46, 0);
-      rg.addColorStop(0, s ? 'rgba(242,196,90,0.95)' : `rgba(${CY},0.95)`);
-      rg.addColorStop(1, s ? 'rgba(242,196,90,0)' : `rgba(${CY},0)`);
+      rg.addColorStop(
+        0,
+        s ? 'rgba(242,196,90,0.95)' : `rgba(${SEAM_CYAN},0.95)`,
+      );
+      rg.addColorStop(1, s ? 'rgba(242,196,90,0)' : `rgba(${SEAM_CYAN},0)`);
       c.beginPath();
       c.moveTo(-2 + s * 5, 8);
       c.bezierCurveTo(
@@ -2751,7 +2722,7 @@ const FORM = {
           c.moveTo(-38, sg * 24 + wag);
           c.quadraticCurveTo(-32.5, sg * 7 + wag, -31.2, wag * 0.8);
         },
-        CY,
+        SEAM_CYAN,
         p,
         0.8,
       );
@@ -2793,7 +2764,7 @@ const FORM = {
           c.moveTo(mx + nx * 0.9, my + ny * 0.9);
           c.lineTo(tx, ty);
         },
-        CY,
+        SEAM_CYAN,
         p,
         0.6,
       );
@@ -2892,16 +2863,16 @@ const FORM = {
         c.moveTo(-22, 0.6);
         c.quadraticCurveTo(-6, -2.2, 8, 0.4);
       },
-      CY,
+      SEAM_CYAN,
       p,
       1.2,
     );
-    glow(c, 2, 3.5, 6, CY, 0.45 + 0.4 * p);
+    glow(c, 2, 3.5, 6, SEAM_CYAN, 0.45 + 0.4 * p);
     blob(c, 2, 3.5, 2, 2.6, '#effeff', '#1f6a8a', 0.5);
     blob(c, -3, -11, 9, 1.7, 'rgba(255,255,255,0.4)');
     rivet(c, 12, -7.5, 0.85);
     rivet(c, 12.6, 7.5, 0.85);
-    visorEye(c, 20, -3.6, 4.6, 1.45, CY, tm, r, -0.14);
+    visorEye(c, 20, -3.6, 4.6, 1.45, SEAM_CYAN, tm, r, -0.14);
     c.save();
     c.translate(6, 6);
     c.rotate(0.4 + Math.sin(tm * 2.6 + r * 9) * 0.12);
@@ -2923,7 +2894,7 @@ const FORM = {
         c.moveTo(-9, 4);
         c.lineTo(-22, 7.8);
       },
-      CY,
+      SEAM_CYAN,
       p,
       0.55,
     );
@@ -2949,7 +2920,7 @@ const FORM = {
         c.lineTo(60, 2.4);
         c.lineTo(66, 0.4);
       },
-      CY,
+      SEAM_CYAN,
       p,
       0.8,
     );
@@ -2968,7 +2939,7 @@ const FORM = {
           c.lineTo(x + 2, 0.4);
           c.lineTo(x, 2);
         },
-        CY,
+        SEAM_CYAN,
         p,
         0.4,
       );
@@ -3205,8 +3176,16 @@ const FORM = {
   },
 };
 
-// Every form as the painter calls it. A sleeping one slumps: a walker settles onto its feet,
-// a swimmer sinks a little nose down, and everything about it moves slower.
+const FORM = {
+  ...SLACK_WATER,
+  ...RIPPLE,
+  ...SWELL,
+  ...CREST,
+  ...BREAKER,
+  ...DEEPCROWN,
+};
+
+const ASLEEP_PACE = 0.35;
 const RESIDENT_DRAW = {};
 for (const id of Object.keys(FORM)) {
   RESIDENT_DRAW[id] = (c, tm, r, mood) => {
@@ -3220,15 +3199,13 @@ for (const id of Object.keys(FORM)) {
     } else if (asleep) {
       c.scale(1.03, 0.94);
     }
-    FORM[id](c, asleep ? tm * 0.35 : tm, r, awake);
+    FORM[id](c, asleep ? tm * ASLEEP_PACE : tm, r, awake);
     c.restore();
     lit = 1;
     asleep = false;
   };
 }
 
-// How big each form is drawn in the pool, as art.js's creatures are put at u times a size
-// (a goby at 1.2): a goby's length is one, and each form is sized to its length in gobies.
 const RESIDENT_SCALE = {
   rivetroe: 0.95,
   scutlet: 1.15,
@@ -3248,8 +3225,6 @@ const RESIDENT_SCALE = {
   deeplight: 1.55,
 };
 
-// How far each form reaches to either side of its middle, in its own units, at its widest: the
-// painter keeps the residents on the sand that far apart.
 const RESIDENT_HALF = {
   rivetroe: 15,
   scutlet: 18,
@@ -3269,8 +3244,6 @@ const RESIDENT_HALF = {
   deeplight: 35,
 };
 
-// Where each form sits in an 88 by 88 picture of itself: x, y, scale. A long form is drawn big
-// enough to read, its blade or pike running off the right edge.
 const RESIDENT_ICON_AT = {
   rivetroe: [45, 76, 1.88],
   scutlet: [47, 48, 2.53],
@@ -3290,7 +3263,6 @@ const RESIDENT_ICON_AT = {
   deeplight: [41, 54, 1.2],
 };
 
-// As art.js's put, but a resident does not fade when it sleeps: its own drawing shows it.
 const STILL = {rivetroe: 1};
 function putResident(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
   c.save();
@@ -3306,10 +3278,8 @@ function putResident(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
   c.restore();
 }
 
-// The skin a resident leaves on the sand when it molts: a pale, split husk, a little bigger for
-// each stage it was. stage is the stage molted out of (1 to 4); fade runs from 1 to 0.
-function drawMoltShell(c, tm, r, stage, fade) {
-  const k = 0.85 + 0.13 * stage;
+function drawMoltShell(c, tm, r, stageMoltedOutOf, fade) {
+  const k = 0.85 + 0.13 * stageMoltedOutOf;
   const tip = Math.sin(r * 17) * 0.08;
   c.save();
   c.globalAlpha *= Math.max(0, Math.min(1, fade));
@@ -3328,7 +3298,6 @@ function drawMoltShell(c, tm, r, stage, fade) {
       c.stroke();
     }
   }
-  // the inside of the husk, seen through the split
   c.beginPath();
   c.moveTo(-11, -0.5);
   c.bezierCurveTo(-12, -17, 12, -17, 11, -0.5);
@@ -3348,7 +3317,6 @@ function drawMoltShell(c, tm, r, stage, fade) {
     c.lineTo(s * 1.8, -0.4);
     c.closePath();
     paint(c, 'rgba(222,240,248,0.72)', 'rgba(96,126,146,0.95)', 1);
-    // the empty visor band and an eye hole
     c.beginPath();
     c.moveTo(s * 2.2, -11.6);
     c.quadraticCurveTo(s * 8, -12.6, s * 12.4, -10.2);
@@ -3369,8 +3337,6 @@ function drawMoltShell(c, tm, r, stage, fade) {
   c.restore();
 }
 
-// Cracks over the Rivetroe as it warms, light showing through them; p is its warmth, 0 to 1,
-// and the painter starts calling at a half. Drawn in the egg's own place, rocking with it.
 const CRACKS = [
   [
     [-1, -28],
@@ -3403,14 +3369,21 @@ const CRACKS = [
     [-6.5, -5],
   ],
 ];
-function drawEggCracks(c, tm, r, p) {
-  const k = Math.max(0, Math.min(1, (p - 0.5) / 0.5));
+function drawEggCracks(c, tm, r, warmth) {
+  const k = Math.max(0, Math.min(1, (warmth - 0.5) / 0.5));
   const n = 1 + Math.floor(k * (CRACKS.length - 0.01));
   const pulse = 0.5 + 0.5 * Math.sin(tm * (3 + k * 5) + r * 5);
   c.save();
   c.translate(0, -1);
   c.rotate(Math.sin(tm * 1.3 + r * 9) * 0.07);
-  glow(c, 0, -16, 12 + k * 10, CY, (0.1 + 0.25 * k) * (0.6 + 0.4 * pulse));
+  glow(
+    c,
+    0,
+    -16,
+    12 + k * 10,
+    SEAM_CYAN,
+    (0.1 + 0.25 * k) * (0.6 + 0.4 * pulse),
+  );
   for (let i = 0; i < n; i++) {
     const line = CRACKS[i];
     c.strokeStyle = '#10202c';
@@ -3432,7 +3405,7 @@ function drawEggCracks(c, tm, r, p) {
           c.lineTo(q[0], q[1]);
         }
       },
-      CY,
+      SEAM_CYAN,
       pulse,
       0.55 + 0.35 * k,
     );
@@ -3440,7 +3413,6 @@ function drawEggCracks(c, tm, r, p) {
   c.restore();
 }
 
-// A resident's own picture, as art.js's icon88.
 function residentIcon88(c, formId, mood) {
   const a = RESIDENT_ICON_AT[formId];
   putResident(

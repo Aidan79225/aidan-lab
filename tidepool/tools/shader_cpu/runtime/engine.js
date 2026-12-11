@@ -1,14 +1,3 @@
-/**
- * @fileoverview The part of the shader language that draws, on the CPU:
- * the scene, buffers, the picture, shapes and their blending, the frame's
- * own numbers (time, size, ...) and `dx`/`dy`. An `Engine` holds one
- * shader's passes and runs them, in order, a frame at a time.
- *
- * Every texture is kept with y up, as the language has it: row 0 is the
- * foot. Where the types leave something open, the choice made here is
- * named in a comment that starts "Open:".
- */
-
 import {
   BUILTINS,
   OPERATORS,
@@ -18,37 +7,26 @@ import {
   numberOf,
 } from './language.js';
 
-/** How a texture keeps a lane. */
 const DEPTH = {
-  /** As written. */
   float: 'float',
-  /** Held to 0..1, in 8 bits. */
   byte: 'byte',
-  /** Held to 0..1. */
   unit: 'unit',
 };
 
-/** What `dx`, `dy` and `fwidth` do while a pixel is being shaded. */
 const DERIVING = {
-  /** Outside a pixel: they are errors. */
   none: 0,
-  /** Finding out whether the pass uses them: they answer 0. */
   probing: 1,
-  /** At a neighbour: what they are asked about is kept; they answer 0. */
   keeping: 2,
-  /** At the pixel itself: they answer the neighbour's less this one's. */
   answering: 3,
 };
 
-/** A grid of four-lane texels, y up. */
+const PICTURE_DEPTH_CLAMPED_NOT_8_BIT = DEPTH.unit;
+
+function hidesWholeShapeOutsideClipVolume(z, w) {
+  return !(w > 0) || Math.abs(z) > w;
+}
+
 export class Texture {
-  /**
-   * @param {number} width
-   * @param {number} height
-   * @param {{depth: (string|undefined), filter: (string|undefined),
-   *     wrap: (string|undefined)}=} options How lanes are kept (`DEPTH`),
-   *     'linear' or 'nearest', 'clamp' or 'repeat'.
-   */
   constructor(width, height, options = {}) {
     this.width = width;
     this.height = height;
@@ -56,16 +34,9 @@ export class Texture {
     this.isLinear = (options.filter ?? 'linear') !== 'nearest';
     this.isRepeating = options.wrap === 'repeat';
     this.data = new Float32Array(width * height * 4);
-    /** How many lanes were written as NaN or infinite (kept as 0). */
-    this.badWrites = 0;
+    this.nonFiniteWritesKeptAsZero = 0;
   }
 
-  /**
-   * @param {number} x A whole number, perhaps outside.
-   * @param {number} y
-   * @return {number} Where that texel starts in `data`: the nearest one's,
-   *     outside; or, repeating, the one it wraps round to.
-   */
   indexOf(x, y) {
     const {width, height} = this;
     const column = this.isRepeating
@@ -77,32 +48,19 @@ export class Texture {
     return (row * width + column) * 4;
   }
 
-  /**
-   * @param {number} x Across, in texels; any number.
-   * @param {number} y Up.
-   * @return {!Vec4} The texel that holds that point.
-   */
   read(x, y) {
     const i = this.indexOf(Math.floor(x), Math.floor(y));
     const d = this.data;
     return new Vec4(d[i], d[i + 1], d[i + 2], d[i + 3]);
   }
 
-  /**
-   * @param {number} x A texel inside.
-   * @param {number} y
-   * @param {number} r
-   * @param {number} g
-   * @param {number} b
-   * @param {number} a
-   */
   write(x, y, r, g, b, a) {
     const i = (y * this.width + x) * 4;
     const lanes = [r, g, b, a];
     for (let lane = 0; lane < 4; lane++) {
       let v = lanes[lane];
       if (!Number.isFinite(v)) {
-        this.badWrites++;
+        this.nonFiniteWritesKeptAsZero++;
         v = 0;
       }
       if (this.depth !== DEPTH.float) {
@@ -115,12 +73,6 @@ export class Texture {
     }
   }
 
-  /**
-   * @param {number} u 0 to 1 across.
-   * @param {number} v 0 to 1 up.
-   * @return {!Vec4} What is there: the texel's, or mixed from the four
-   *     about it.
-   */
   sample(u, v) {
     const x = u * this.width;
     const y = v * this.height;
@@ -148,13 +100,6 @@ export class Texture {
     );
   }
 
-  /**
-   * @param {!Uint8ClampedArray} bytes RGBA, the top row first, as a canvas
-   *     gives them.
-   * @param {number} width
-   * @param {number} height
-   * @return {!Texture} Those pixels, each lane 0 to 1.
-   */
   static ofBytes(bytes, width, height) {
     const texture = new Texture(width, height);
     for (let y = 0; y < height; y++) {
@@ -168,10 +113,6 @@ export class Texture {
   }
 }
 
-/**
- * @param {*} v A point's lanes: a vec2, or what `place` answers as `at`.
- * @return {!Vec2}
- */
 function vec2Of(v) {
   if (v instanceof Vec2) {
     return v;
@@ -183,83 +124,38 @@ function vec2Of(v) {
   return new Vec2(lanes[0], lanes[1]);
 }
 
-/**
- * @param {*} v What `place` answers as `a` or `b`: a number, a vector, or
- *     nothing.
- * @return {!Array<number>} Four lanes, 0 where it has none.
- */
 function fourOf(v) {
   const lanes = v === undefined ? [] : lanesOf(v);
   return [lanes[0] ?? 0, lanes[1] ?? 0, lanes[2] ?? 0, lanes[3] ?? 0];
 }
 
-/**
- * @param {!Object} a One corner, in the target's pixels.
- * @param {!Object} b The next.
- * @param {number} x A point.
- * @param {number} y
- * @return {number} Twice the area of the triangle a, b, point: above 0
- *     where the point is left of the way from a to b.
- */
 function sideOf(a, b, x, y) {
   return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x);
 }
 
-/**
- * @param {!Object} a One end of a triangle's side.
- * @param {!Object} b The other.
- * @return {boolean} Whether a pixel whose middle is on that side belongs
- *     to this triangle and not to the one across it: true for one way
- *     along a side, false for the other.
- */
 function ownsSide(a, b) {
   return b.y < a.y || (b.y === a.y && b.x < a.x);
 }
 
-/** One shader's passes, run on the CPU. */
 export class Engine {
-  /**
-   * @param {{scene: !Texture, size: !Array<number>,
-   *     values: (!Object<string, number>|undefined),
-   *     still: (number|undefined)}} options The Svg under the shader, one
-   *     texel a pixel of the target; the window, in points; what the mod
-   *     has set its `values` to; 1 under Reduce Motion.
-   */
   constructor({scene, size, values = {}, still = 0}) {
-    /** @private @const */
     this.scene_ = scene;
-    /** @private @const */
     this.set_ = values;
-    /** @private {!Array<!Object>} What `shader` was given. */
     this.passes_ = [];
-    /** Frames a second, as the shader asks. */
     this.fps = 30;
-    /** @private What shows over the Svg, premultiplied. Open: lanes are
-     * held to 0..1 after every draw, as an 8-bit target holds them, but
-     * not cut to 8 bits. */
     this.picture_ = new Texture(scene.width, scene.height, {
-      depth: DEPTH.unit,
+      depth: PICTURE_DEPTH_CLAMPED_NOT_8_BIT,
     });
-    /** @private How `dx` and `dy` are answered now (`DERIVING`). */
     this.deriving_ = DERIVING.none;
-    /** @private Whether the pixel being probed asked for a change. */
     this.isAsked_ = false;
-    /** @private What each call asked about, at the next pixel across. */
-    this.across_ = [];
-    /** @private The same, at the next pixel up. */
-    this.up_ = [];
-    /** @private Where the next call's is kept. */
-    this.kept_ = this.across_;
-    /** @private Which call this is, in the pixel being shaded. */
+    this.askedAcross_ = [];
+    this.askedUp_ = [];
+    this.askedInto_ = this.askedAcross_;
     this.call_ = 0;
-    /** What went on that a reader should know of, each counted. */
     this.notes = {};
-    /** How long each pass took in the last frame, in milliseconds. */
     this.timings = [];
 
     const sceneOf = {sample: uv => this.sample_(scene, uv)};
-    /** The module a shader imports as 'claude-code/shader'. The frame's
-     * numbers in it change as the engine runs. */
     this.api = {
       ...BUILTINS,
       time: 0,
@@ -298,21 +194,10 @@ export class Engine {
     };
   }
 
-  /**
-   * @param {string} what Something to tell the reader of.
-   * @param {number=} times How often it happened.
-   * @private
-   */
   note_(what, times = 1) {
     this.notes[what] = (this.notes[what] ?? 0) + times;
   }
 
-  /**
-   * @param {!Texture} texture
-   * @param {*} uv
-   * @return {!Vec4}
-   * @private
-   */
   sample_(texture, uv) {
     if (uv instanceof Vec2) {
       return texture.sample(uv.x, uv.y);
@@ -321,14 +206,6 @@ export class Engine {
     return texture.sample(at.x, at.y);
   }
 
-  /**
-   * @param {!Object<string, !Array<number>>} ranges Each name's low and
-   *     high.
-   * @return {!Object<string, number>} Each as the mod set it (or 0), held
-   *     to its range. Open: the app eases a value and keeps it to 10 bits;
-   *     here it is what was given.
-   * @private
-   */
   values_(ranges) {
     const names = Object.keys(ranges);
     if (names.length > 8) {
@@ -347,12 +224,6 @@ export class Engine {
     return held;
   }
 
-  /**
-   * @param {!Object} options As the language's `buffer` takes them.
-   * @param {(function(!Object): *)=} body Each texel's colour.
-   * @return {!Object} The buffer: a pass, and what a shader reads.
-   * @private
-   */
   buffer_(options, body) {
     const {size, res} = this.api;
     let width = res.x;
@@ -379,7 +250,6 @@ export class Engine {
       repeat: options.repeat ?? 1,
       isOnce: options.once === true,
       derives: [false, false],
-      // reading gives the last write: a body writes `next`, then they swap
       shown: new Texture(width, height, kept),
       next: new Texture(width, height, kept),
       size: new Vec2(width, height),
@@ -392,13 +262,6 @@ export class Engine {
     return pass;
   }
 
-  /**
-   * @param {!Object} options As the language's `shapes` takes them.
-   * @param {function(number, number): !Object} place
-   * @param {function(!Object): *} paint
-   * @return {!Object} The pass.
-   * @private
-   */
   shapes_(options, place, paint) {
     const draw = options.draw ?? 'triangles';
     if (!['triangles', 'strip', 'points', 'lines'].includes(draw)) {
@@ -422,17 +285,6 @@ export class Engine {
     };
   }
 
-  /**
-   * `dx`, `dy` or `fwidth`, by shading the next pixel across and up and
-   * matching each call there with the same call here, in order. So a call
-   * made on one branch only may meet the wrong one (noted when the numbers
-   * of calls differ); and the change of something that itself comes from
-   * a `dx` is taken as if that `dx` were 0 at the neighbours.
-   * @param {*} v What is asked about.
-   * @param {number} way 0 across, 1 up, 2 both added without sign.
-   * @return {*} Its change to the next pixel.
-   * @private
-   */
   derive_(v, way) {
     const pass = this.shading_;
     switch (this.deriving_) {
@@ -442,13 +294,13 @@ export class Engine {
         this.isAsked_ = true;
         break;
       case DERIVING.keeping:
-        this.kept_[this.call_++] = v;
+        this.askedInto_[this.call_++] = v;
         break;
       default: {
         const i = this.call_++;
         const {sub, add} = OPERATORS;
-        const across = () => sub(this.across_[i] ?? v, v);
-        const up = () => sub(this.up_[i] ?? v, v);
+        const across = () => sub(this.askedAcross_[i] ?? v, v);
+        const up = () => sub(this.askedUp_[i] ?? v, v);
         if (way === 0) {
           return across();
         }
@@ -467,18 +319,6 @@ export class Engine {
     return OPERATORS.mul(v, 0);
   }
 
-  /**
-   * Runs a pass's colour function for one pixel, and its neighbours first
-   * where the pass asks for `dx` or `dy`.
-   * @param {!Object} pass
-   * @param {function(!Object): *} color
-   * @param {function(number, number): !Object} spotAt What the function is
-   *     given at a pixel; also one past the target's edge.
-   * @param {number} x The pixel, across.
-   * @param {number} y Up.
-   * @return {!Vec4} Its colour.
-   * @private
-   */
   shade_(pass, color, spotAt, x, y) {
     this.shading_ = pass;
     const {derives} = pass;
@@ -494,10 +334,10 @@ export class Engine {
     if (out === null) {
       this.deriving_ = DERIVING.keeping;
       const counts = [0, 0];
-      [this.across_, this.up_].forEach((kept, way) => {
+      [this.askedAcross_, this.askedUp_].forEach((kept, way) => {
         kept.length = 0;
         if (derives[way]) {
-          this.kept_ = kept;
+          this.askedInto_ = kept;
           this.call_ = 0;
           color(spotAt(x + (way === 0 ? 1 : 0), y + way));
           counts[way] = this.call_;
@@ -520,14 +360,6 @@ export class Engine {
     return out;
   }
 
-  /**
-   * @param {!Texture} target
-   * @param {number} x A pixel of it, or one past its edge.
-   * @param {number} y
-   * @return {!Object} The language's `Pixel` there. Also sets the frame's
-   *     own `pixel`.
-   * @private
-   */
   pixelAt_(target, x, y) {
     const {size} = this.api;
     const uv = new Vec2((x + 0.5) / target.width, (y + 0.5) / target.height);
@@ -542,10 +374,6 @@ export class Engine {
     };
   }
 
-  /**
-   * @param {!Object} pass A buffer with a body.
-   * @private
-   */
   runBuffer_(pass) {
     const {api} = this;
     if (pass.body === undefined || (pass.isOnce && !api.fresh)) {
@@ -567,10 +395,6 @@ export class Engine {
     api.turn = 0;
   }
 
-  /**
-   * @param {!Object} pass The picture.
-   * @private
-   */
   runPicture_(pass) {
     const target = this.picture_;
     const spotAt = (x, y) => this.pixelAt_(target, x, y);
@@ -582,14 +406,6 @@ export class Engine {
     }
   }
 
-  /**
-   * @param {!Texture} target
-   * @param {number} x A pixel of it.
-   * @param {number} y
-   * @param {!Vec4} c A premultiplied colour.
-   * @param {string} blend 'over' or 'add'.
-   * @private
-   */
   blend_(target, x, y, c, blend) {
     const i = (y * target.width + x) * 4;
     const d = target.data;
@@ -604,15 +420,6 @@ export class Engine {
     );
   }
 
-  /**
-   * @param {!Object} pass A shapes pass.
-   * @param {!Texture} target
-   * @param {number} vertex
-   * @param {number} instance
-   * @return {!Object} Where `place` puts that vertex, in the target's
-   *     pixels, with its `a`, `b`, size and 1 / w; or that it is hidden.
-   * @private
-   */
   vertexAt_(pass, target, vertex, instance) {
     this.api.vertex = vertex;
     this.api.instance = instance;
@@ -626,44 +433,25 @@ export class Engine {
     }
     const z = at[2] ?? 0;
     const w = at[3] ?? 1;
-    // Open: a vertex behind the eye, or whose z is outside -w..w, hides
-    // its shapes whole; a GPU would cut them at that edge instead.
-    if (!(w > 0) || Math.abs(z) > w) {
+    if (hidesWholeShapeOutsideClipVolume(z, w)) {
       return {isHidden: true};
     }
     return {
       isHidden: false,
       x: (at[0] / w + 1) * 0.5 * target.width,
       y: (at[1] / w + 1) * 0.5 * target.height,
-      perW: 1 / w,
+      oneOverW: 1 / w,
       a: fourOf(placed.a),
       b: fourOf(placed.b),
       size: Math.min(64, Math.max(1, numberOf(placed.size ?? 1))),
     };
   }
 
-  /**
-   * Paints one pixel of a shape.
-   * @param {!Object} pass
-   * @param {!Texture} target
-   * @param {number} x
-   * @param {number} y
-   * @param {function(number, number): !Object} spotAt
-   * @private
-   */
   paint_(pass, target, x, y, spotAt) {
     const c = this.shade_(pass, pass.paint, spotAt, x, y);
     this.blend_(target, x, y, c, pass.blend);
   }
 
-  /**
-   * Fills a triangle: every pixel whose middle is in it, and on a side
-   * shared with another only once.
-   * @param {!Object} pass
-   * @param {!Texture} target
-   * @param {!Array<!Object>} corners Three vertices, none hidden.
-   * @private
-   */
   triangle_(pass, target, corners) {
     let [p, q, r] = corners;
     let area = sideOf(p, q, r.x, r.y);
@@ -674,7 +462,7 @@ export class Engine {
       [q, r] = [r, q];
       area = -area;
     }
-    const isFlat = p.perW === q.perW && q.perW === r.perW;
+    const isFlat = p.oneOverW === q.oneOverW && q.oneOverW === r.oneOverW;
     const mixed = (shares, lanes) =>
       new Vec4(
         shares[0] * lanes[0][0] +
@@ -700,10 +488,9 @@ export class Engine {
         sideOf(p, q, x + 0.5, y + 0.5) / area,
       ];
       if (!isFlat) {
-        // seen at a slant: each corner counts for less the further it is
-        shares[0] *= p.perW;
-        shares[1] *= q.perW;
-        shares[2] *= r.perW;
+        shares[0] *= p.oneOverW;
+        shares[1] *= q.oneOverW;
+        shares[2] *= r.oneOverW;
         const sum = shares[0] + shares[1] + shares[2];
         shares.forEach((share, i) => {
           shares[i] = share / sum;
@@ -736,18 +523,10 @@ export class Engine {
     }
   }
 
-  /**
-   * Draws a point: a square of its size about its place.
-   * @param {!Object} pass
-   * @param {!Texture} target
-   * @param {!Object} v A vertex, not hidden.
-   * @private
-   */
   point_(pass, target, v) {
     const half = v.size / 2;
     const a = new Vec4(...v.a);
     const b = new Vec4(...v.b);
-    // Open: `coord` is taken with y up, as every other place is.
     const spotAt = (x, y) => {
       const spot = this.pixelAt_(target, x, y);
       spot.a = a;
@@ -770,15 +549,6 @@ export class Engine {
     }
   }
 
-  /**
-   * Draws a line one pixel thick, a pixel for each step along its longer
-   * way; `a` and `b` go from one end's to the other's.
-   * @param {!Object} pass
-   * @param {!Texture} target
-   * @param {!Object} from A vertex, not hidden.
-   * @param {!Object} to The other.
-   * @private
-   */
   line_(pass, target, from, to) {
     const steps = Math.max(
       1,
@@ -806,10 +576,6 @@ export class Engine {
     }
   }
 
-  /**
-   * @param {!Object} pass A shapes pass.
-   * @private
-   */
   runShapes_(pass) {
     const isOnPicture = pass.into === undefined || pass.into === this.api.scene;
     const target = isOnPicture ? this.picture_ : pass.into.shown;
@@ -843,17 +609,13 @@ export class Engine {
     }
   }
 
-  /**
-   * Runs every pass, in order, for one frame.
-   * @param {{time: number, dt: number, frame: number,
-   *     isFirst: boolean}} at Seconds since the start, and since the last
-   *     frame; which frame; whether it is the first.
-   */
+  clearPictureEachFrame_() {
+    this.picture_.data.fill(0);
+  }
+
   run({time, dt, frame, isFirst}) {
     Object.assign(this.api, {time, dt, frame, first: isFirst, fresh: isFirst});
-    // Open: the picture starts each frame clear, and the `picture` pass
-    // writes all of it, whatever was drawn on it before.
-    this.picture_.data.fill(0);
+    this.clearPictureEachFrame_();
     this.timings = [];
     for (const pass of this.passes_) {
       const from = performance.now();
@@ -877,19 +639,18 @@ export class Engine {
         textures.push(pass.shown, pass.next);
       }
     }
-    const bad = textures.reduce((sum, t) => sum + t.badWrites, 0);
+    const bad = textures.reduce(
+      (sum, t) => sum + t.nonFiniteWritesKeptAsZero,
+      0,
+    );
     textures.forEach(t => {
-      t.badWrites = 0;
+      t.nonFiniteWritesKeptAsZero = 0;
     });
     if (bad > 0) {
       this.note_('lanes written as NaN or infinite (kept as 0)', bad);
     }
   }
 
-  /**
-   * @return {!Uint8ClampedArray} The frame as the window shows it: the
-   *     picture over the Svg, as RGBA, the top row first.
-   */
   shown() {
     const {width, height} = this.picture_;
     const over = this.picture_.data;

@@ -1,33 +1,11 @@
-/**
- * @fileoverview The shader language's values on the CPU: vectors, ints,
- * the operators a shader's `+ - * /` are rewritten to (transform.js), and
- * the built-in functions that need nothing of the frame being drawn. What
- * needs the frame (time, size, scene, buffers, passes) is in engine.js.
- *
- * Vectors never change once made: a lane is written by making a new vector
- * (`set`), so "vectors copy" holds however they are passed about. Numbers
- * are doubles, not the GPU's 32-bit floats.
- */
-
-/** A vector of two lanes. */
 export class Vec2 {
-  /**
-   * @param {number} x
-   * @param {number} y
-   */
   constructor(x, y) {
     this.x = x;
     this.y = y;
   }
 }
 
-/** A vector of three lanes. */
 export class Vec3 {
-  /**
-   * @param {number} x
-   * @param {number} y
-   * @param {number} z
-   */
   constructor(x, y, z) {
     this.x = x;
     this.y = y;
@@ -35,14 +13,7 @@ export class Vec3 {
   }
 }
 
-/** A vector of four lanes. */
 export class Vec4 {
-  /**
-   * @param {number} x
-   * @param {number} y
-   * @param {number} z
-   * @param {number} w
-   */
   constructor(x, y, z, w) {
     this.x = x;
     this.y = y;
@@ -51,14 +22,11 @@ export class Vec4 {
   }
 }
 
-/** A 32-bit int that wraps. It compares as its number. */
 export class Int {
-  /** @param {number} v Any number: cut toward zero and wrapped. */
   constructor(v) {
     this.v = v | 0;
   }
 
-  /** @return {number} */
   valueOf() {
     return this.v;
   }
@@ -68,10 +36,6 @@ const CLASSES = [null, null, Vec2, Vec3, Vec4];
 const LANES = ['x', 'y', 'z', 'w'];
 const NAMES = ['xyzw', 'rgba'];
 
-/**
- * @param {string} letters Lane names, of one set: 'zyx', 'rg'.
- * @return {!Array<string>} The fields they name: x, y, z or w each.
- */
 function fieldsOf(letters) {
   return [...letters].map(letter => {
     const at = Math.max(NAMES[0].indexOf(letter), NAMES[1].indexOf(letter));
@@ -79,13 +43,6 @@ function fieldsOf(letters) {
   });
 }
 
-/**
- * Gives a vector class its lanes under both sets of names, in any order
- * and number (`v.zyx`, `c.rgb`, `c.a`), and by index (`v[1]`). They are
- * read only: transform.js turns a write into a call of `set`.
- * @param {function(new:Object, ...number)} Class
- * @param {number} width How many lanes it has.
- */
 function nameLanes(Class, width) {
   const define = (name, get) => {
     if (!(name in Class.prototype)) {
@@ -130,10 +87,6 @@ nameLanes(Vec2, 2);
 nameLanes(Vec3, 3);
 nameLanes(Vec4, 4);
 
-/**
- * @param {*} value
- * @return {number} How many lanes it has: 1 for a number or an int.
- */
 export function widthOf(value) {
   if (typeof value === 'number' || value instanceof Int) {
     return 1;
@@ -150,10 +103,6 @@ export function widthOf(value) {
   throw new TypeError(`not a number or a vector: ${describe(value)}`);
 }
 
-/**
- * @param {*} value
- * @return {string} It, for an error's message.
- */
 function describe(value) {
   if (typeof value === 'function') {
     return 'a function';
@@ -165,10 +114,6 @@ function describe(value) {
   }
 }
 
-/**
- * @param {*} value A number or an int.
- * @return {number} It as a number. A vector, or anything else, is an error.
- */
 export function numberOf(value) {
   if (typeof value === 'number') {
     return value;
@@ -179,10 +124,6 @@ export function numberOf(value) {
   throw new TypeError(`not a number: ${describe(value)}`);
 }
 
-/**
- * @param {*} value A number, an int or a vector.
- * @return {!Array<number>} Its lanes.
- */
 export function lanesOf(value) {
   if (typeof value === 'number') {
     return [value];
@@ -199,21 +140,11 @@ export function lanesOf(value) {
   return [numberOf(value)];
 }
 
-/**
- * @param {!Array<number>} lanes
- * @return {number|!Vec2|!Vec3|!Vec4} The value with those lanes.
- */
 export function ofLanes(lanes) {
   return lanes.length === 1 ? lanes[0] : new CLASSES[lanes.length](...lanes);
 }
 
-/**
- * @param {*} value A number, an int or a vector.
- * @param {number} width
- * @return {*} It, a number where it was an int; an error where it is a
- *     vector of another width.
- */
-function fit(value, width) {
+function widenTo(value, width) {
   if (typeof value === 'number') {
     return value;
   }
@@ -228,11 +159,7 @@ function fit(value, width) {
   return value;
 }
 
-/**
- * @param {function(number): number} f
- * @return {function(*): *} `f` of each lane.
- */
-function one(f) {
+function laneWise1(f) {
   return a => {
     if (typeof a === 'number') {
       return f(a);
@@ -250,16 +177,11 @@ function one(f) {
   };
 }
 
-/**
- * @param {function(number, number): number} f
- * @return {function(*, *): *} `f` lane by lane; a number goes to every
- *     lane.
- */
-function two(f) {
+function laneWise2(f) {
   const wide = (a, b) => {
     const width = Math.max(widthOf(a), widthOf(b));
-    const p = fit(a, width);
-    const q = fit(b, width);
+    const p = widenTo(a, width);
+    const q = widenTo(b, width);
     const isP = typeof p === 'number';
     const isQ = typeof q === 'number';
     if (width === 1) {
@@ -280,17 +202,12 @@ function two(f) {
     typeof a === 'number' && typeof b === 'number' ? f(a, b) : wide(a, b);
 }
 
-/**
- * @param {function(number, number, number): number} f
- * @return {function(*, *, *): *} `f` lane by lane; a number goes to every
- *     lane.
- */
-function three(f) {
+function laneWise3(f) {
   const wide = (a, b, c) => {
     const width = Math.max(widthOf(a), widthOf(b), widthOf(c));
-    const p = lanesOf(fit(a, width));
-    const q = lanesOf(fit(b, width));
-    const r = lanesOf(fit(c, width));
+    const p = lanesOf(widenTo(a, width));
+    const q = lanesOf(widenTo(b, width));
+    const r = lanesOf(widenTo(c, width));
     const lanes = [];
     for (let i = 0; i < width; i++) {
       lanes.push(f(p[i % p.length], q[i % q.length], r[i % r.length]));
@@ -303,12 +220,6 @@ function three(f) {
       : wide(a, b, c);
 }
 
-/**
- * @param {*} a
- * @param {*} b
- * @return {boolean} Whether `a op b` is an int's: one is an int, and the
- *     other an int or a whole number.
- */
 function isIntPair(a, b) {
   if (a instanceof Int) {
     return b instanceof Int || Number.isInteger(b);
@@ -316,14 +227,8 @@ function isIntPair(a, b) {
   return b instanceof Int && Number.isInteger(a);
 }
 
-/**
- * @param {function(number, number): number} f An operator on numbers.
- * @param {?function(number, number): number} wrapped The same on ints, or
- *     null where an int has none of its own and is taken as a number.
- * @return {function(*, *): *} The operator on anything.
- */
 function operator(f, wrapped) {
-  const lanewise = two(f);
+  const lanewise = laneWise2(f);
   return (a, b) => {
     if (typeof a === 'number' && typeof b === 'number') {
       return f(a, b);
@@ -335,19 +240,10 @@ function operator(f, wrapped) {
   };
 }
 
-/**
- * @param {function(number, number): number} f A bitwise operator.
- * @return {function(*, *): !Int} It on ints or whole numbers.
- */
 function bitwise(f) {
   return (a, b) => new Int(f(numberOf(a), numberOf(b)));
 }
 
-/**
- * @param {function(number, number): boolean} f A comparison.
- * @return {function(*, *): boolean} It on numbers and ints: a vector is an
- *     error, never quietly false.
- */
 function comparison(f) {
   return (a, b) =>
     typeof a === 'number' && typeof b === 'number'
@@ -355,11 +251,6 @@ function comparison(f) {
       : f(numberOf(a), numberOf(b));
 }
 
-/**
- * @param {*} a
- * @param {*} b
- * @return {boolean} `a === b`, an int being its number.
- */
 function isSame(a, b) {
   const p = a instanceof Int ? a.v : a;
   const q = b instanceof Int ? b.v : b;
@@ -369,13 +260,6 @@ function isSame(a, b) {
   return p === q;
 }
 
-/**
- * @param {*} target A vector or a record.
- * @param {string} name A vector's lanes ('x', 'rgb'), or a record's field.
- * @param {*} value
- * @return {*} A vector as `target` with those lanes set; or the record
- *     itself, its field set.
- */
 function set(target, name, value) {
   if (!(
     target instanceof Vec2 ||
@@ -397,11 +281,6 @@ function set(target, name, value) {
   return next;
 }
 
-/**
- * @param {*} target A list or a vector.
- * @param {*} index
- * @return {*} `target[index]`.
- */
 function at(target, index) {
   const i = numberOf(index);
   const value = target[i];
@@ -411,12 +290,6 @@ function at(target, index) {
   return value;
 }
 
-/**
- * @param {*} target A list or a vector.
- * @param {*} index
- * @param {*} value
- * @return {*} The list, that entry set; or a vector with that lane set.
- */
 function setAt(target, index, value) {
   const i = numberOf(index);
   if (Array.isArray(target)) {
@@ -429,11 +302,6 @@ function setAt(target, index, value) {
   return set(target, LANES[i], value);
 }
 
-/**
- * What transform.js rewrites a shader's operators to, by name: `a + b` is
- * `add(a, b)`. Arithmetic goes lane by lane; on two ints (or an int and a
- * whole number) `+ - *` wrap.
- */
 export const OPERATORS = {
   add: operator(
     (a, b) => a + b,
@@ -466,11 +334,6 @@ export const OPERATORS = {
   setAt,
 };
 
-/**
- * @param {number} width
- * @return {function(...*): *} `vec2`, `vec3` or `vec4`: a vector from
- *     parts whose lanes add up, or from one number.
- */
 function builder(width) {
   const Class = CLASSES[width];
   return (...parts) => {
@@ -496,24 +359,15 @@ function builder(width) {
   };
 }
 
-/**
- * @param {*} a
- * @param {*} b
- * @return {number} The sum of their lanes' products.
- */
 function dot(a, b) {
   if (a instanceof Vec2 && b instanceof Vec2) {
     return a.x * b.x + a.y * b.y;
   }
   const p = lanesOf(a);
-  const q = lanesOf(fit(b, p.length));
+  const q = lanesOf(widenTo(b, p.length));
   return p.reduce((sum, lane, i) => sum + lane * q[i % q.length], 0);
 }
 
-/**
- * @param {*} v
- * @return {number} How long it is.
- */
 function length(v) {
   if (v instanceof Vec2) {
     return Math.sqrt(v.x * v.x + v.y * v.y);
@@ -521,22 +375,11 @@ function length(v) {
   return Math.sqrt(dot(v, v));
 }
 
-/**
- * @param {*} v
- * @return {*} It, one long; nothing where it has no length.
- */
 function normalize(v) {
   const long = length(v);
   return long > 0 ? OPERATORS.div(v, long) : OPERATORS.mul(v, 0);
 }
 
-/**
- * @param {number} from
- * @param {number} to
- * @param {number} x
- * @return {number} 0 at `from`, 1 at `to`, eased between; a step where
- *     they are one.
- */
 function smooth(from, to, x) {
   if (from === to) {
     return x < from ? 0 : 1;
@@ -545,11 +388,6 @@ function smooth(from, to, x) {
   return t * t * (3 - 2 * t);
 }
 
-/**
- * @param {!Array<number|!Array<number>>} rows
- * @param {string=} kind 'int' for rows of ints.
- * @return {{at: function(*): *, length: number}} The rows as data.
- */
 function table(rows, kind) {
   const isInt = kind === 'int';
   if (kind !== undefined && !isInt) {
@@ -570,11 +408,6 @@ function table(rows, kind) {
   };
 }
 
-/**
- * @param {*} from Where to start; or, alone, where to stop, from 0.
- * @param {*=} to Where to stop, not included.
- * @return {!Array<number>} The whole numbers between.
- */
 function range(from, to) {
   const start = to === undefined ? 0 : numberOf(from);
   const end = numberOf(to === undefined ? from : to);
@@ -585,39 +418,35 @@ function range(from, to) {
   return all;
 }
 
-/**
- * The built-in functions and types that need nothing of the frame, by the
- * names a shader imports them under.
- */
 export const BUILTINS = {
   vec2: builder(2),
   vec3: builder(3),
   vec4: builder(4),
   PI: Math.PI,
-  abs: one(Math.abs),
-  sign: one(Math.sign),
-  floor: one(Math.floor),
-  trunc: one(Math.trunc),
-  fract: one(x => x - Math.floor(x)),
-  sqrt: one(Math.sqrt),
-  sin: one(Math.sin),
-  cos: one(Math.cos),
-  exp: one(Math.exp),
-  log: one(Math.log),
-  tanh: one(Math.tanh),
+  abs: laneWise1(Math.abs),
+  sign: laneWise1(Math.sign),
+  floor: laneWise1(Math.floor),
+  trunc: laneWise1(Math.trunc),
+  fract: laneWise1(x => x - Math.floor(x)),
+  sqrt: laneWise1(Math.sqrt),
+  sin: laneWise1(Math.sin),
+  cos: laneWise1(Math.cos),
+  exp: laneWise1(Math.exp),
+  log: laneWise1(Math.log),
+  tanh: laneWise1(Math.tanh),
   normalize,
   length,
   dot,
-  min: two(Math.min),
-  max: two(Math.max),
-  mod: two((a, b) => a - b * Math.floor(a / b)),
-  quot: two((a, b) => Math.trunc(a / b)),
-  pow: two(Math.pow),
-  step: two((edge, x) => (x < edge ? 0 : 1)),
-  atan: two(Math.atan2),
-  mix: three((a, b, t) => a + (b - a) * t),
-  clamp: three((x, low, high) => Math.min(high, Math.max(low, x))),
-  smoothstep: three(smooth),
+  min: laneWise2(Math.min),
+  max: laneWise2(Math.max),
+  mod: laneWise2((a, b) => a - b * Math.floor(a / b)),
+  quot: laneWise2((a, b) => Math.trunc(a / b)),
+  pow: laneWise2(Math.pow),
+  step: laneWise2((edge, x) => (x < edge ? 0 : 1)),
+  atan: laneWise2(Math.atan2),
+  mix: laneWise3((a, b, t) => a + (b - a) * t),
+  clamp: laneWise3((x, low, high) => Math.min(high, Math.max(low, x))),
+  smoothstep: laneWise3(smooth),
   int: x => new Int(Math.trunc(numberOf(x))),
   signed: i => numberOf(i) | 0,
   unsigned: i => numberOf(i) >>> 0,

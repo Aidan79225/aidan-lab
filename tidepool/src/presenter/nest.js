@@ -1,62 +1,45 @@
-/**
- * @fileoverview The residents as plain values: each one's card, what it will
- * become raised as it is, and what can be done for it. The web page and the
- * Claude pane show the same.
- */
-
 import * as R from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
 import {presentForms} from './book.js';
+import {wholePercent} from './whole_percent.js';
 
-/**
- * @param {number} part
- * @param {number} whole
- * @return {number} A percentage, 0 to 100.
- */
-function percent(part, whole) {
-  return Math.floor(Math.max(0, Math.min(1, part / whole)) * 100);
-}
+const NOTHING_AHEAD = {will: '', gauge: '', fork: '', how: ''};
 
-/**
- * @param {function(string, ...*): string} t
- * @param {number|string} name A default name's number, or the player's own.
- * @return {string} The name to show.
- */
 export function residentName(t, name) {
   return typeof name === 'number' ? t('resName' + name) : String(name);
 }
 
-/**
- * @param {function(string, ...*): string} t
- * @param {string} form
- * @return {string} The form's name.
- */
 export function formName(t, form) {
   return R.FORM_BY_ID[form] ? t('rf_' + form) : t('resUnknown');
 }
 
-/**
- * @param {function(string, ...*): string} t
- * @param {number} seconds
- * @return {string} A short wait, as a button tells it.
- */
-function waitText(t, seconds) {
+function secondsText(t, seconds) {
   return `${Math.max(1, Math.ceil(seconds))}${t('s')}`;
 }
 
-/** What the card says of the measure that decides the next form. */
+function capitalized(word) {
+  return word[0].toUpperCase() + word.slice(1);
+}
+
+function gaugeKeyOf(measure) {
+  return 'gauge' + capitalized(measure);
+}
+
+function howKeyOf(measure) {
+  return 'how' + capitalized(measure);
+}
+
 function presentGauge(state, resident, t) {
   const heading = R.heading(state, resident);
   const name = id => formName(t, id);
-  const none = {will: '', gauge: '', fork: '', how: ''};
   if (!heading.to) {
-    return none;
+    return {...NOTHING_AHEAD};
   }
   if (R.isEgg(resident)) {
-    return {...none, will: t('willBecomeEgg', name(heading.to))};
+    return {...NOTHING_AHEAD, will: t('willBecomeEgg', name(heading.to))};
   }
   if (heading.isFixed) {
-    return {...none, will: t('gaugeNone', name(heading.to))};
+    return {...NOTHING_AHEAD, will: t('gaugeNone', name(heading.to))};
   }
   const will = t('willBecome', name(heading.to));
   const values = heading.values;
@@ -90,23 +73,21 @@ function presentGauge(state, resident, t) {
         how: t('howPortion') + tie,
       };
     default: {
-      const key = heading.measure[0].toUpperCase() + heading.measure.slice(1);
       return {
         will,
-        gauge: t('gauge' + key, values, heading.mark),
+        gauge: t(gaugeKeyOf(heading.measure), values, heading.mark),
         fork: t(
           'gaugeFork',
           heading.mark,
           name(outcomes.at),
           name(outcomes.below),
         ),
-        how: t('how' + key),
+        how: t(howKeyOf(heading.measure)),
       };
     }
   }
 }
 
-/** How it is doing, in a few words. */
 function presentStatus(state, resident, t) {
   if (!R.isKnown(resident)) {
     return t('resUnknown');
@@ -114,7 +95,10 @@ function presentStatus(state, resident, t) {
   if (R.isEgg(resident)) {
     return R.isReady(resident)
       ? t('resStatusHatch')
-      : t('resStatusEgg', percent(resident.growth, R.need(resident)));
+      : t(
+          'resStatusEgg',
+          wholePercent(resident.growth, R.growthNeeded(resident)),
+        );
   }
   if (R.isFinal(resident)) {
     return t('resStatusFinal');
@@ -131,7 +115,6 @@ function presentStatus(state, resident, t) {
     : t('resStatusEating', t(food));
 }
 
-/** One resident's card. */
 function presentResident(state, resident, t) {
   const isKnown = R.isKnown(resident);
   const stage = R.stageOf(resident.form);
@@ -147,11 +130,9 @@ function presentResident(state, resident, t) {
   const petWait = isKnown ? R.petWait(state, resident) : 0;
   const feedWait = isKnown ? R.feedWait(state, resident) : 0;
   const canEat = isKnown && R.mealFor(state, resident) !== null;
-  const need = isKnown ? R.need(resident) : 0;
+  const need = isKnown ? R.growthNeeded(resident) : 0;
   const growth = Math.floor(resident.growth || 0);
-  const gauge = isKnown
-    ? presentGauge(state, resident, t)
-    : {will: '', gauge: '', fork: '', how: ''};
+  const gauge = isKnown ? presentGauge(state, resident, t) : {...NOTHING_AHEAD};
   return {
     uid: resident.uid,
     form: resident.form,
@@ -165,7 +146,9 @@ function presentResident(state, resident, t) {
     name,
     nameValue: resident.name,
     nextName:
-      typeof resident.name === 'number' ? (resident.name + 1) % R.NAMES : 0,
+      typeof resident.name === 'number'
+        ? (resident.name + 1) % R.DEFAULT_NAME_COUNT
+        : 0,
     formName: formName(t, resident.form),
     stageName: isKnown ? t('stage_' + R.STAGES[stage]) : '',
     stageLine: isKnown
@@ -180,7 +163,10 @@ function presentResident(state, resident, t) {
     growth:
       isFinal || !isKnown
         ? {text: '', progress: 100}
-        : {text: t('resGrowth', growth, need), progress: percent(growth, need)},
+        : {
+            text: t('resGrowth', growth, need),
+            progress: wholePercent(growth, need),
+          },
     ...gauge,
     diet: {
       value: diet,
@@ -197,14 +183,15 @@ function presentResident(state, resident, t) {
     },
     pet: {
       can: isKnown && R.canPet(state, resident),
-      text: petWait > 0 ? t('resPetWait', waitText(t, petWait)) : t('resPet'),
+      text:
+        petWait > 0 ? t('resPetWait', secondsText(t, petWait)) : t('resPet'),
     },
     feed: {
       can: R.canFeed(state, resident),
       text: !canEat
         ? t('resFeedNone')
         : feedWait > 0
-          ? t('resFeedWait', waitText(t, feedWait))
+          ? t('resFeedWait', secondsText(t, feedWait))
           : t('resFeed'),
       isShown: eats,
     },
@@ -220,17 +207,12 @@ function presentResident(state, resident, t) {
   };
 }
 
-/**
- * @param {!Session} session
- * @param {function(string, ...*): string} t A translator.
- * @return {!Object<string, *>} The residents' page.
- */
 export function presentNest(session, t) {
   const state = session.state;
   const res = state.res || R.newResidents();
   const list = Array.isArray(res.list) ? res.list : [];
   const slots = R.slots(state);
-  const opensAt = R.SLOT_AT[slots - 1];
+  const opensAt = R.SLOT_OPENS_AT_STAGE[slots - 1];
   const hatched = list.some(r => R.isKnown(r) && !R.isEgg(r));
   const isStirred = R.isStirred(state);
   return {
@@ -251,59 +233,30 @@ export function presentNest(session, t) {
   };
 }
 
-/**
- * @param {function(string, ...*): string} t
- * @param {!Object<string, *>} resident
- * @return {string} That it is ready: to hatch, for an egg, or to molt.
- */
 export function readyNews(t, resident) {
   const name = residentName(t, resident.name);
   return t(R.isEgg(resident) ? 'toastHatchReady' : 'toastReady', name);
 }
 
-/**
- * @param {function(string, ...*): string} t
- * @param {!Object<string, *>} resident As it is after the molt.
- * @param {string} from The form it molted out of.
- * @param {string} to The form it became.
- * @return {string} That it hatched, or what it became and what decided it.
- */
 export function moltNews(t, resident, from, to) {
   const name = residentName(t, resident.name);
-  return R.stageOf(from) === 0
+  const wasHatching = R.stageOf(from) === 0;
+  return wasHatching
     ? t('toastHatch', name)
     : t('toastMolt', name, formName(t, to), t(`why_${from}_${to}`));
 }
 
-/**
- * @param {function(string, ...*): string} t
- * @param {!Object<string, *>} resident
- * @param {string} id The creature it was fed.
- * @return {string} That it ate one from the hand.
- */
 export function fedNews(t, resident, id) {
   return t('toastFed', residentName(t, resident.name), t(id));
 }
 
-/**
- * @param {function(string, ...*): string} t
- * @param {!Object<string, *>} resident
- * @return {string} That it fell asleep, and for want of what.
- */
 export function asleepNews(t, resident) {
   const name = residentName(t, resident.name);
   return t('toastAsleep', name);
 }
 
-/**
- * The first resident with something for the player to do: one ready to hatch
- * or molt, as a line for the next step.
- * @param {!Object<string, *>} state
- * @param {function(string, ...*): string} t
- * @return {string} The line; '' when none is ready.
- */
 export function readyStep(state, t) {
-  const list = (state.res && state.res.list) || [];
+  const list = R.residentsListOf(state);
   const ready = list.find(resident => R.isReady(resident));
   if (!ready) {
     return '';
@@ -314,68 +267,35 @@ export function readyStep(state, t) {
     : t('nextMolt', name, formName(t, R.heading(state, ready).to));
 }
 
-/**
- * @param {!Object<string, *>} state
- * @return {?Object<string, *>} The first resident asleep for want of food.
- */
 function firstAsleep(state) {
-  const list = (state.res && state.res.list) || [];
+  const list = R.residentsListOf(state);
   return list.find(resident => R.isAsleep(state, resident)) || null;
 }
 
-/**
- * Food is to be had when the nutrients in hand pay for one, or the shores
- * will have gathered the rest within this many seconds. A kind that is weeks
- * away is nothing to send anybody for.
- */
-const FOOD_WITHIN = 300;
+const FOOD_TO_BE_HAD_WITHIN_S = 300;
 
-/**
- * @param {!Object<string, *>} state
- * @param {string} id A kind of creature.
- * @return {boolean} Whether one can be bought on this shore now or soon.
- */
-function isToBeHad(state, id) {
+function isBuyableNowOrSoon(state, id) {
   const short = sim.price(state, id) - state.n;
   return (
-    sim.unlocked(state, id) && sim.secondsToGather(state, short) <= FOOD_WITHIN
+    sim.unlocked(state, id) &&
+    sim.secondsToGather(state, short) <= FOOD_TO_BE_HAD_WITHIN_S
   );
 }
 
-/**
- * @param {!Object<string, *>} state
- * @param {string} diet
- * @return {string|undefined} The cheapest of that kind to be had on this
- *     shore now.
- */
-function cheapestOf(state, diet) {
+function cheapestBuyableFood(state, diet) {
   return R.FOOD[diet]
-    .filter(id => isToBeHad(state, id))
+    .filter(id => isBuyableNowOrSoon(state, id))
     .sort((a, b) => sim.price(state, a) - sim.price(state, b))[0];
 }
 
-/**
- * @param {!Object<string, *>} state
- * @param {!Object<string, *>} resident One asleep.
- * @return {string|undefined} What to buy more of to wake it: the cheapest
- *     to be had here of what it is set to eat, or failing that of the other
- *     food, which it makes do with.
- */
 function wakingFood(state, resident) {
   const other = R.DIETS.find(kind => kind !== resident.diet);
-  return cheapestOf(state, resident.diet) ?? cheapestOf(state, other);
+  return (
+    cheapestBuyableFood(state, resident.diet) ??
+    cheapestBuyableFood(state, other)
+  );
 }
 
-/**
- * The first resident asleep for want of food, and what would wake it: more
- * of the cheapest kind it eats that is to be had on this shore, until the
- * pool has some to spare.
- * @param {!Object<string, *>} state
- * @param {function(string, ...*): string} t
- * @return {string} The line; '' when none is asleep, or when nothing it
- *     eats can be had here yet or for a good while, which `asleepWaitStep`
- *     tells once there is nothing better to do.
- */
 export function asleepStep(state, t) {
   const asleep = firstAsleep(state);
   const cheapest = asleep && wakingFood(state, asleep);
@@ -385,12 +305,6 @@ export function asleepStep(state, t) {
   return t('nextAsleepBuy', residentName(t, asleep.name), t(cheapest), R.SPARE);
 }
 
-/**
- * @param {!Object<string, *>} state
- * @param {function(string, ...*): string} t
- * @return {string} That a resident sleeps until its food can be had here:
- *     said only when there is nothing better to do; '' otherwise.
- */
 export function asleepWaitStep(state, t) {
   const asleep = firstAsleep(state);
   return asleep && !wakingFood(state, asleep)

@@ -1,15 +1,9 @@
-/**
- * @fileoverview Keeps the save in Claude's own store, which outlives the
- * session and which every session shares.
- */
-
 import type {EngineInterface} from 'claude-code';
 
 const SAVE = 'save';
 const BACKUPS = 'backups';
 
-/** One thing kept in the store of the mod, read and written by version. */
-function kept($: EngineInterface, key: string) {
+function versionedEntry($: EngineInterface, key: string) {
   return {
     async read(): Promise<{save: unknown; version: number}> {
       const {value, version} = await $.store.get(key, {isVersioned: true});
@@ -27,12 +21,10 @@ function kept($: EngineInterface, key: string) {
   };
 }
 
-/** The store of the mod, as a place to keep the one save. */
 export function storeSave($: EngineInterface) {
-  return kept($, SAVE);
+  return versionedEntry($, SAVE);
 }
 
-/** The store of the mod, as a place to keep the saves behind that one. */
 export function storeBackups($: EngineInterface) {
-  return kept($, BACKUPS);
+  return versionedEntry($, BACKUPS);
 }

@@ -1,5 +1,3 @@
-// Little Tide Pool — everything that is drawn: the creatures and the static layers of the scene.
-// One style throughout: chunky shapes, a darker outline of the same hue, a soft highlight, big eyes.
 const TAU = Math.PI * 2;
 const rnd = seed => {
   const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
@@ -26,7 +24,6 @@ function grad(c, x0, y0, x1, y1, a, b) {
   g.addColorStop(1, b);
   return g;
 }
-// A smile when fed, a small worried mouth when not.
 function smile(c, x, y, r, mood) {
   c.strokeStyle = '#26323a';
   c.lineWidth = 1.1;
@@ -42,7 +39,6 @@ function smile(c, x, y, r, mood) {
 const blush = (c, x, y, q) =>
   blob(c, x, y, q, q * 0.6, 'rgba(255,120,150,0.45)');
 
-// An eye that blinks now and then, and droops when its owner is hungry.
 function eye(c, x, y, r, tm, seed, mood, lid) {
   if ((tm + seed * 7.3) % 4.2 < 0.13) {
     c.strokeStyle = '#26323a';
@@ -65,16 +61,16 @@ function eye(c, x, y, r, tm, seed, mood, lid) {
   }
 }
 
-// Individuals of a kind come in a few colours. The first is the usual one, and the most common;
-// icons pass ICON as their seed so they always show it.
 const ICON = 0.3;
+const USUAL_EXTRA_SHARES = 2;
+
 function pick(r, list) {
-  const k = r === ICON ? 0 : Math.floor(rnd(r * 53.3) * (list.length + 2));
+  const shares = list.length + USUAL_EXTRA_SHARES;
+  const k = r === ICON ? 0 : Math.floor(rnd(r * 53.3) * shares);
   return list[k < list.length ? k : 0];
 }
 
-// Local units: feet (or centre, for swimmers) at 0,0, facing right.
-const DRAW = {
+const CREATURES = {
   algae(c, tm, r) {
     c.lineJoin = 'round';
     for (let k = 0; k < 4; k++) {
@@ -197,7 +193,6 @@ const DRAW = {
         );
         c.stroke();
       }
-      // now and then a crab lifts one claw and waves it
       const wave =
         s > 0 ? Math.max(0, Math.sin(tm * 0.6 + r * 40) - 0.8) / 0.2 : 0;
       const cy = -18 + Math.sin(tm * 2 + r * 9 + s) * 0.8 - wave * 5;
@@ -424,7 +419,7 @@ const DRAW = {
     const P = pick(r, [
       ['#f0684e', '#c23a26', '#7a1d12', '#ff9a7c'],
       ['#6fa8e8', '#3566b8', '#1c376e', '#a9cdf6'],
-    ]); // one in a few is blue
+    ]);
     c.lineCap = 'round';
     c.lineJoin = 'round';
     c.strokeStyle = P[2];
@@ -470,7 +465,6 @@ const DRAW = {
       c.stroke();
     }
     for (const s of [0, 1]) {
-      // one claw held high, one low
       const snap = s
         ? Math.max(0, Math.sin(tm * 0.7 + r * 30) - 0.85) / 0.15
         : 0;
@@ -527,7 +521,7 @@ const DRAW = {
     }
     for (let i = N; i > 2; i -= 2) {
       blob(c, pts[i][0], pts[i][1] - pts[i][2] * 0.95, 2.2, 2.4, P[2]);
-    } // the fin along its back
+    }
     for (const p of pts) {
       blob(c, p[0], p[1], p[2] + 1.3, p[2] + 1.3, P[2]);
     }
@@ -559,7 +553,6 @@ const DRAW = {
     blush(c, 7.4, 3.2, 1.5);
   },
   otter(c, tm, r, mood) {
-    // on its back at the surface, something to eat on its belly
     c.lineCap = 'round';
     c.lineJoin = 'round';
     const sw = Math.sin(tm * 1.6 + r * 9);
@@ -623,9 +616,9 @@ const DRAW = {
     c.moveTo(19.8, -4.4);
     c.lineTo(23.2, -3.6);
     c.stroke();
+    const isCrackingShell = Math.sin(tm * 0.5 + r * 7) > 0;
     const knock =
-      Math.max(0, Math.sin(tm * 5 + r * 20)) *
-      (Math.sin(tm * 0.5 + r * 7) > 0 ? 1.6 : 0); // now and then it cracks the shell
+      Math.max(0, Math.sin(tm * 5 + r * 20)) * (isCrackingShell ? 1.6 : 0);
     blob(c, 3.5, -9.6 - knock, 3.3, 2.5, '#ffd9e6', '#b06a86', 1);
     blob(c, 0.2, -8.6 - knock * 0.6, 2, 2.3, '#7d5532', '#5e3d22', 1);
     blob(c, 6.8, -8.6 - knock * 0.6, 2, 2.3, '#7d5532', '#5e3d22', 1);
@@ -694,7 +687,9 @@ const DRAW = {
     c.stroke();
     blush(c, 8.6, 1.4, 1.8);
   },
-  // ---- the reef's own ----
+};
+
+const REEF_CREATURES = {
   coral(c, tm, r) {
     const P = pick(r, [
       ['#ffc79a', '#f5874f', '#a84a22'],
@@ -824,7 +819,7 @@ const DRAW = {
     c.beginPath();
     c.moveTo(-12, -6.6);
     c.quadraticCurveTo(-3, -13.4, 8, -11.6);
-    c.stroke(); // the white stripe down a cleaner shrimp's back
+    c.stroke();
     c.strokeStyle = 'rgba(138,28,24,0.5)';
     c.lineWidth = 0.9;
     for (const p of seg.slice(0, 4)) {
@@ -1006,7 +1001,7 @@ const DRAW = {
     c.quadraticCurveTo(-3.6, -18.4, -1.4, -14.6);
     c.lineTo(-5, -14.4);
     c.closePath();
-    c.fill(); // the black tip that names it
+    c.fill();
     const body = () => {
       c.beginPath();
       c.moveTo(24, 0);
@@ -1124,7 +1119,7 @@ const DRAW = {
         c.lineTo(3 + Math.cos(a) * 13, 3 + Math.sin(a) * 12);
         c.stroke();
       }
-    } // the great fan of a fin
+    }
     eye(c, 8.6, -1.8, 2.8, tm, r, mood, '#fff1e0');
     smile(c, 11, 2.4, 1.4, mood);
   },
@@ -1141,12 +1136,12 @@ const DRAW = {
       c.lineTo(x + w, 0);
       c.stroke();
     }
-    const cols = ['#ffd24f', '#ff8a4a', '#e8507a']; // the tail fan, every colour at once
+    const tailFan = ['#ffd24f', '#ff8a4a', '#e8507a'];
     for (let i = 0; i < 3; i++) {
       c.save();
       c.translate(-17, -6);
       c.rotate(-0.6 + i * 0.6 + Math.sin(tm * 1.5 + r * 9) * 0.08);
-      blob(c, -5, 0, 5.5, 2.3, cols[i], '#7a2a3a', 1);
+      blob(c, -5, 0, 5.5, 2.3, tailFan[i], '#7a2a3a', 1);
       c.restore();
     }
     const seg = [
@@ -1182,7 +1177,7 @@ const DRAW = {
       '#1c5c4c',
       1.4,
     );
-    const punch = Math.max(0, Math.sin(tm * 0.9 + r * 30) - 0.9) * 10; // it throws a punch now and then
+    const punch = Math.max(0, Math.sin(tm * 0.9 + r * 30) - 0.9) * 10;
     c.strokeStyle = '#1c5c4c';
     c.lineWidth = 2.4;
     c.beginPath();
@@ -1249,7 +1244,7 @@ const DRAW = {
       [-3, -1, 1],
     ]) {
       blob(c, p[0], p[1], p[2], p[2], '#4aa6e0', '#2a6aa8', 0.7);
-    } // a bluespotted ray
+    }
     blob(c, 2, -5, 4.4, 1.3, 'rgba(255,255,255,0.3)');
     eye(c, 8.4, -2.8, 2.3, tm, r, mood, '#e9cfa0');
     eye(c, 8.4, 2.6, 2.3, tm, r, mood, '#e9cfa0');
@@ -1309,7 +1304,7 @@ const DRAW = {
     c.quadraticCurveTo(15, 3.4, 11, 4.6);
     c.quadraticCurveTo(15.6, 6.6, 18.4, 3.4);
     c.closePath();
-    paint(c, '#f0b0a0', '#5a3a20', 1); // big lips
+    paint(c, '#f0b0a0', '#5a3a20', 1);
     c.save();
     c.translate(2, 4);
     c.rotate(0.5 + Math.sin(tm * 6 + r * 9) * 0.25);
@@ -1380,7 +1375,7 @@ const DRAW = {
     c.beginPath();
     c.moveTo(27.6, 2.8);
     c.quadraticCurveTo(23, 3.6, 19.4, 2.4);
-    c.stroke(); // it always seems to smile
+    c.stroke();
     eye(c, 15.4, -1.6, 2.7, tm, r, mood, '#9cc4e2');
     blush(c, 13, 2.6, 1.6);
   },
@@ -1426,7 +1421,7 @@ const DRAW = {
     c.fill();
     c.beginPath();
     c.ellipse(11.5, -4.4, 4.4, 1.9, -0.2, 0, TAU);
-    c.fill(); // the white patch behind the eye
+    c.fill();
     c.fillStyle = 'rgba(200,210,220,0.5)';
     c.beginPath();
     c.ellipse(-8, -6.4, 5, 1.6, 0.25, 0, TAU);
@@ -1448,7 +1443,9 @@ const DRAW = {
     smile(c, 21.4, 3, 1.9, mood);
     blush(c, 16, 3.4, 1.5);
   },
-  // ---- visitors: they are not part of the food chain, they only pass through ----
+};
+
+const VISITORS = {
   turtle(c, tm, r, mood) {
     c.lineJoin = 'round';
     c.lineCap = 'round';
@@ -1710,7 +1707,9 @@ const DRAW = {
     blob(c, 7.6, 3, 1.5, 1.2, '#ff8f7a', '#96701c', 0.8);
     blush(c, 2.6, 2.4, 1.6);
   },
-  // ---- things to arrange the pool with: stone, wood, coral and plants as aquarists use them, and a few ornaments ----
+};
+
+const ORNAMENTS = {
   d_carpet(c, tm, r) {
     blob(c, 0, -1, 19, 3.4, '#2f8a4c', '#1b6b3b', 1.1);
     c.lineCap = 'round';
@@ -1834,7 +1833,6 @@ const DRAW = {
       [2, -19, -1],
       [-9, -17, 1],
     ]) {
-      // a plant tied to the wood, as aquarists do
       const sw = Math.sin(tm * 1.2 + p[0]) * 0.15;
       c.save();
       c.translate(p[0], p[1]);
@@ -2000,7 +1998,6 @@ const DRAW = {
     }
     c.lineWidth = 0.9;
     for (let i = 0; i < 9; i++) {
-      // a column of bubbles
       const k = (tm * 0.55 + i / 9) % 1;
       const x = Math.sin(tm * 3 + i * 2.3) * (1.5 + k * 5);
       const y = -6 - k * 78;
@@ -2057,7 +2054,7 @@ const DRAW = {
   },
   d_chest(c, tm) {
     c.lineJoin = 'round';
-    const open = Math.max(0, Math.sin(tm * 0.8)) ** 2; // the lid lifts and lets a few bubbles go
+    const open = Math.max(0, Math.sin(tm * 0.8)) ** 2;
     const box = (y, h, a, b) => {
       c.beginPath();
       c.rect(-13, y, 26, h);
@@ -2172,7 +2169,7 @@ const DRAW = {
     c.lineTo(9, -3);
     c.lineTo(6, 0.6);
     c.closePath();
-    paint(c, '#2a1a0e', '#3e2612', 1); // a hole in the planking
+    paint(c, '#2a1a0e', '#3e2612', 1);
     for (const x of [-16, -6]) {
       blob(c, x, -7.6, 2.8, 2.8, '#7fd0e0', '#d8b04a', 1.4);
       blob(c, x - 0.8, -8.4, 0.9, 0.9, 'rgba(255,255,255,0.8)');
@@ -2190,7 +2187,8 @@ const DRAW = {
   },
 };
 
-// Not a species: the shell that holds your pearls. Drawn through put() like everything else.
+const DRAW = {...CREATURES, ...REEF_CREATURES, ...VISITORS, ...ORNAMENTS};
+
 DRAW.oyster = function (c, tm) {
   c.lineJoin = 'round';
   c.beginPath();
@@ -2223,8 +2221,8 @@ DRAW.oyster = function (c, tm) {
   c.quadraticCurveTo(0, 1.5, -13.5, -4);
   c.closePath();
   paint(c, '#cdbcae', '#8a7868', 1.3);
-  const tw = Math.max(0, Math.sin(tm * 2.5)); // a glint that comes and goes
-  c.fillStyle = `rgba(255,255,255,${tw})`;
+  const glint = Math.max(0, Math.sin(tm * 2.5));
+  c.fillStyle = `rgba(255,255,255,${glint})`;
   c.beginPath();
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4;
@@ -2235,9 +2233,8 @@ DRAW.oyster = function (c, tm) {
   c.fill();
 };
 
-// mood 1 = fully fed. A hungry creature fades a little and its eyelids droop.
-// stretch > 1 pulls the body long and thin (a fish darting), < 1 squashes it; volume is kept either way.
 const STILL = {algae: 1, barnacle: 1, oyster: 1, coral: 1};
+const isOrnament = id => id[1] === '_';
 function put(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
   c.save();
   c.translate(x, y);
@@ -2247,14 +2244,13 @@ function put(c, id, x, y, scale, dir, tm, r, mood, shadow, stretch) {
   c.globalAlpha = 0.72 + 0.28 * mood;
   c.scale(scale * dir, scale);
   const breath =
-    STILL[id] || id[1] === '_' ? 0 : Math.sin(tm * 2.4 + r * 20) * 0.035;
+    STILL[id] || isOrnament(id) ? 0 : Math.sin(tm * 2.4 + r * 20) * 0.035;
   const k = stretch || 1;
   c.scale(k * (1 + breath), (1 - breath) / k);
   DRAW[id](c, tm, r, mood);
   c.restore();
 }
 
-// ---------- the scene's static layers ----------
 const ROCKS = [
   {x: 0.19, w: 0.13, h: 0.16},
   {x: 0.55, w: 0.17, h: 0.21},
@@ -2284,7 +2280,6 @@ function lumpArc(c, cx, cy, rx, ry, seed, amp) {
   c.closePath();
 }
 
-// Things that settle in as the pool is expanded: [kind, x, how far down the sand, size]
 const DECOR = [
   ['lettuce', 0.3, 0.05, 1],
   ['urchin', 0.68, 0.1, 1],
@@ -2302,7 +2297,24 @@ const DECOR = [
   ['sponge', 0.5, 0.2, 0.8],
   ['mussels', 0.78, 0.04, 0.9],
   ['urchin', 0.16, 0.3, 1],
-];
+].map(([kind, x, down, size]) => ({kind, x, down, size}));
+const AGAINST_ROCKS = 0.01;
+const decorShown = level =>
+  DECOR.slice(0, Math.min(DECOR.length, 1 + (level || 0)));
+
+function resetPenAsWormCastsLeaveIt(c, u) {
+  c.strokeStyle = 'rgba(150,118,62,0.6)';
+  c.lineWidth = 1.6 * u;
+  c.lineCap = 'round';
+}
+
+function tryFilter(c, filter) {
+  try {
+    c.filter = filter;
+  } catch {
+    return;
+  }
+}
 const DECO = {
   urchin(c) {
     c.strokeStyle = '#5a3299';
@@ -2412,18 +2424,6 @@ const DECO = {
   },
 };
 
-/**
- * What lies on the sand whatever the pool holds: its ripples, each from
- * (x, y) to (x + w, y), bowed up; its pebbles, each an ellipse reaching q
- * to either side and 0.68 q up and down; and its scallop shells, each a fan of radius q turned by
- * `turn` radians about its hinge.
- * @param {number} W
- * @param {number} H
- * @return {{ripples: !Array<{x: number, y: number, w: number}>,
- *     pebbles: !Array<{x: number, y: number, q: number, fill: string}>,
- *     scallops: !Array<{x: number, y: number, q: number, turn: number,
- *     fill: string}>}}
- */
 function sandMarks(W, H) {
   const u = unitOf(W, H);
   const fy = H * FLOOR;
@@ -2457,38 +2457,14 @@ function sandMarks(W, H) {
   return {ripples, pebbles, scallops};
 }
 
-/**
- * @param {number} W A picture's width.
- * @param {number} H Its height.
- * @return {number} The unit its details are sized by: 1 for a picture some
- *     400 pixels on its shorter side, and never very far from that.
- */
 function unitOf(W, H) {
   return Math.max(0.6, Math.min(1.7, Math.min(W, H) / 400));
 }
 
-/**
- * Paints everything in the pool that never moves, once.
- * @param {number} W The pool's width.
- * @param {number} H Its height.
- * @param {number} dpr Device pixels to each of those.
- * @param {number} level How far the pool has been expanded.
- * @param {string} hab The habitat: 'reef', or anything else for the tide pool.
- * @param {function(number, number, number): !Array} layer `layer(W, H, dpr)`
- *     answers [surface, context]: whoever shows the scene says what it is
- *     painted on.
- * @param {boolean=} plain Leaves out the fine still texture: the specks on
- *     the sand and the rocks, the cracks in the rocks, the shadows and glints
- *     of the pebbles, and the worm holes. For a picture seen small or blurred,
- *     where they are many marks that nobody would miss.
- * @return {{sky: *, under: *, fore: *, u: number, fy: number}} The three
- *     layers, the size of one unit of drawing, and where the floor is.
- */
 function buildScene(W, H, dpr, level, hab, layer, plain = false) {
   const fy = H * FLOOR;
   const u = unitOf(W, H);
 
-  // sky: what shows above the water line
   const [sky, s] = layer(W, H, dpr);
   s.fillStyle = grad(s, 0, 0, 0, H * 0.36, '#6fc0ee', '#e2f5f4');
   s.fillRect(0, 0, W, H * 0.4);
@@ -2538,7 +2514,6 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     s.stroke();
   }
 
-  // under: everything below the surface that never moves
   const [under, c] = layer(W, H, dpr);
   g = c.createLinearGradient(0, H * 0.15, 0, H);
   g.addColorStop(0, '#58cbd4');
@@ -2573,7 +2548,6 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     c.fill();
   }
 
-  // sand
   c.beginPath();
   c.moveTo(0, H);
   c.lineTo(0, fy);
@@ -2626,13 +2600,9 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     }
   }
   if (plain) {
-    // what comes next takes up the pen as the worm casts would have left it
-    c.strokeStyle = 'rgba(150,118,62,0.6)';
-    c.lineWidth = 1.6 * u;
-    c.lineCap = 'round';
+    resetPenAsWormCastsLeaveIt(c, u);
   }
   for (let i = 0; i < 9 && !plain; i++) {
-    // worm holes with their little heaps, and a few casts
     const x = rnd(i * 6.1 + 3) * W;
     const y = fy + (0.2 + rnd(i * 2.9 + 1) * 0.75) * (H - fy);
     const q = (1.6 + rnd(i) * 1.4) * u;
@@ -2675,18 +2645,17 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     c.restore();
   }
 
-  for (const d of DECOR.slice(0, Math.min(DECOR.length, 1 + (level || 0)))) {
-    if (d[2] > 0.01) {
+  for (const d of decorShown(level)) {
+    if (d.down > AGAINST_ROCKS) {
       continue;
-    } // the ones tucked against the rocks go behind them
+    }
     c.save();
-    c.translate(d[1] * W, fy + 5);
-    c.scale(u * d[3] * 1.15, u * d[3] * 1.15);
-    DECO[d[0]](c);
+    c.translate(d.x * W, fy + 5);
+    c.scale(u * d.size * 1.15, u * d.size * 1.15);
+    DECO[d.kind](c);
     c.restore();
   }
 
-  // the three rocks the barnacles sit on
   ROCKS.forEach((k, i) => {
     const x = k.x * W;
     const rw = k.w * W;
@@ -2719,7 +2688,6 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
       'rgba(20,30,40,0.18)',
     );
     for (let j = 0; j < 4; j++) {
-      // flat facets, lit from the upper left
       const fx = x + (rnd(i * 4 + j * 2.9) - 0.5) * rw * 1.5;
       const fyy = by - rh * (0.15 + rnd(i + j * 5.1) * 0.6);
       const fw = rw * (0.2 + rnd(j * 1.3 + i) * 0.25);
@@ -2765,7 +2733,6 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     }
     c.lineCap = 'round';
     for (let j = 0; j < 4 && !plain; j++) {
-      // each crack has a lit lip beside it
       const a = Math.PI * (1.2 + rnd(i * 5 + j * 2.3) * 0.6);
       const q = 0.35 + rnd(j * 3.3 + i) * 0.4;
       const px = x + Math.cos(a) * rw * q;
@@ -2806,17 +2773,17 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     }
     c.restore();
   });
-  for (const d of DECOR.slice(0, Math.min(DECOR.length, 1 + (level || 0)))) {
-    if (d[2] <= 0.01) {
+  for (const d of decorShown(level)) {
+    if (d.down <= AGAINST_ROCKS) {
       continue;
     }
-    const y = fy + 6 + d[2] * (H - fy) * 0.62;
-    const k = u * d[3] * (1 + d[2]) * 1.15;
-    blob(c, d[1] * W, y + 1.5 * k, 11 * k, 2.6 * k, 'rgba(40,30,10,0.16)');
+    const y = fy + 6 + d.down * (H - fy) * 0.62;
+    const k = u * d.size * (1 + d.down) * 1.15;
+    blob(c, d.x * W, y + 1.5 * k, 11 * k, 2.6 * k, 'rgba(40,30,10,0.16)');
     c.save();
-    c.translate(d[1] * W, y);
+    c.translate(d.x * W, y);
     c.scale(k, k);
-    DECO[d[0]](c);
+    DECO[d.kind](c);
     c.restore();
   }
   g = c.createLinearGradient(0, H * 0.72, 0, H);
@@ -2826,7 +2793,6 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
   c.fillRect(0, H * 0.72, W, H * 0.28);
 
   if (hab === 'reef') {
-    // a warm, shallow sea: clearer water, white sand, and the rock grown over with coral
     c.save();
     c.globalCompositeOperation = 'source-atop';
     g = c.createLinearGradient(0, 0, 0, H);
@@ -2841,11 +2807,7 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
       c.save();
       c.translate(x, y);
       c.scale(k * (flip ? -1 : 1), k);
-      try {
-        c.filter = `hue-rotate(${hue}deg)`;
-      } catch (e) {
-        /* plain colours are fine */
-      }
+      tryFilter(c, `hue-rotate(${hue}deg)`);
       DRAW[id](c, 0, 0.3);
       c.restore();
       c.filter = 'none';
@@ -2882,7 +2844,7 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     }
     s.fillStyle = '#e9d9a8';
     lumpArc(s, W * 0.8, H * 0.154, W * 0.11, H * 0.02, 31, 0.2);
-    s.fill(); // an island with two palms on the horizon
+    s.fill();
     s.strokeStyle = '#6a4a2a';
     s.lineWidth = 2 * u;
     s.lineCap = 'round';
@@ -2917,7 +2879,6 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     }
   }
 
-  // fore: the rock walls that frame the pool, in front of everything alive
   const [fore, f] = layer(W, H, dpr);
   for (const side of [0, 1]) {
     const mirror = t => (side ? W - t : t);
@@ -2979,7 +2940,6 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
   return {sky, under, fore, u, fy};
 }
 
-// Where each kind sits in an 88 by 88 picture of itself: x, y, scale.
 const ICON_AT = {
   goby: [46, 44, 2.3],
   octopus: [44, 40, 1.75],
@@ -3032,6 +2992,7 @@ export {
   ICON,
   rnd,
   put,
+  isOrnament,
   blob,
   buildScene,
   icon88,

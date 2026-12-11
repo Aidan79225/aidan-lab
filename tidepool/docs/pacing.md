@@ -282,7 +282,7 @@ for one marked by rules before the fourth (0.6.0 and earlier), in
    now; a save with 250 has it, whether it had been looked at since or not.
 2. **A shore that holds kinds whose figures changed is kept as before.** The
    otter and the seal on the pool shore, and the nine reef kinds from the
-   clownfish on, cost and make on that shore what they did (`BEFORE` in
+   clownfish on, cost and make on that shore what they did (`KINDS_BEFORE_PACE_OF_WEEKS` in
    `sim.js`), until a spring tide washes it; what is bought there after is
    at today's figures. So a pool makes on the day of the change what it made
    the day before, neither more nor less. When that shore is washed its best
@@ -326,7 +326,7 @@ What old pools meet, each played on as `mod` (`FROM`), with no time away:
   only, the 6-day pool rode a tide on day 1.0 and the next on day 25.1,
   with 62% of its first week's looked-at time empty, waits of 17 minutes
   and no reef by day 40: a tending cost an hour of seals bought at 5e17. So
-  the otter and the seal are in `BEFORE` too, though only their prices
+  the otter and the seal are in `KINDS_BEFORE_PACE_OF_WEEKS` too, though only their prices
   changed.
 - A shore kept as before stays so until it is washed, and a spring tide
   washes only the shore stood on: the 9-day pool went on buying the reef's
@@ -364,7 +364,7 @@ The pool grows as it did. What was turned:
 | `RULES`                                       | 3                         | 4                                     | Marks a pool kept by the pace of weeks                 |
 
 Not touched: the first ten kinds and the reef's first three, tending
-(`CARE_STEP` 3%, `CARE_SECONDS` 3700), the pearl curve (`PRESTIGE_AT`,
+(`CARE_STEP` 3%, `CARE_SECONDS` 3700), the pearl curve (`PEARL_LIFE_SCALE`,
 `PEARL_POWER`, `PEARL_SPAN`, `PEARL_BONUS`), the shell, `COST_GROWTH`, room,
 the tide's bonus and shares, the clock, the light, time away, bubbles,
 visitors and the residents.
@@ -446,9 +446,9 @@ Why these and not the growth:
   by the start date. The reef's own gate is the same: any figure from 543 to
   650 opens it with the tenth tide, which brings 650 to 653.
 - **Pearls need something to buy.** Every upgrade is bought by day 84 and
-  the 4000 are full on day 115 (`PEARL_MAX_SHORE` is the room a shore
+  the 4000 are full on day 115 (`PEARL_MAX_PER_EXTRA_SHORE` is the room a shore
   adds).
-- **Repricing a kind that pools already own** goes through `BEFORE`: put its
+- **Repricing a kind that pools already own** goes through `KINDS_BEFORE_PACE_OF_WEEKS`: put its
   old figures there, raise `RULES`, and have `restoreState` keep shores as
   before for saves below the new mark. The tests for it are built on saves
   in the old shape (`fromRulesBefore` in `test/session.test.js`).

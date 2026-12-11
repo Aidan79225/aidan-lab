@@ -400,15 +400,21 @@ adapter to Claude's events.
 
 ### Checks
 
+The rules of the work (the layers, Clean Code, no comments, line endings,
+commits and releases) are in [`CLAUDE.md`](CLAUDE.md); the harness that holds
+them is told in [`docs/harness.md`](docs/harness.md).
+
 ```sh
 npm install                # only for the checks; the game itself needs nothing
 npm start                  # serves the web game at http://localhost:8765 (needs Python 3)
-npm test                   # the rules, the game flow, the save, residents
-npm run lint               # ESLint and Prettier
+npm run check              # every check: tests, lint, shaders, versions, line endings, plugin validate and test
+npm run check -- --quick   # the same without the app's CLI
+npm test                   # only the node tests: the rules, the game flow, the save, residents
 npm run format             # fix what can be fixed
-claude plugin validate .   # the mod, as Claude will read it
-claude plugin test .       # the pane's own tests: plays the game through it
 ```
+
+`npm run check` runs `plugin validate` and `plugin test` with the desktop
+app's own CLI, which it finds by itself; it passes before any commit.
 
 ### Pacing
 

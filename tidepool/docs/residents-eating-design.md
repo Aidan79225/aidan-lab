@@ -66,7 +66,7 @@ from it (before it, less than nought):
 | ---------------------------- | --------------------------------------------------------------------------------------------------- |
 | `lead` 1.8                   | it sets off this long before the bite: draws back a little, then goes faster and faster (`reachAt`) |
 | `hold` 0.6                   | it stays at its prey and chomps twice (`chompAt`, 16% longer and shorter)                           |
-| `TURN` 0.15                  | then it turns for home through the narrow, as the pool's creatures turn, and does not flip          |
+| `TURN_HOME_S` 0.15           | then it turns for home through the narrow, as the pool's creatures turn, and does not flip          |
 | `back` 1.4                   | and goes home                                                                                       |
 | `HOP` 0.45                   | a walker crosses on the floor and hops: off it this long before the bite, down this long after      |
 | `crumbs` 1.6                 | five bubbles go out and up from the bite (`crumbAt`)                                                |
@@ -161,22 +161,22 @@ it at once, a second or so before it would have grown back.
 
 ## The numbers
 
-|                 | was                  | is                    | why                                                                            |
-| --------------- | -------------------- | --------------------- | ------------------------------------------------------------------------------ |
-| `HATCH_SECONDS` | 300                  | 7200                  | hatched in the first morning, not the first five minutes                       |
-| `PET_WARMTH`    | 20                   | 120                   | a pet brings the hatching two minutes nearer                                   |
-| `FEED_REST`     | 120                  | 300                   | a feeding is about one meal more                                               |
-| `MEAL_SECONDS`  | 0, 90, 120, 150, 180 | 0, 240, 240, 300, 300 | a bite every four or five minutes: seen within a few minutes of looking        |
-| `BITES`         | 1, 1, 1, 2           | 1, 1, 1, 1            | one bite is one creature, which is what is drawn                               |
-| `GROWTH`        | 6, 12, 20, 30        | 300, 800, 950, 1450   | stages of 2, 4 to 5, 7 and 10 days for the mod player                          |
-| `AWAY_RATE`     | 0.5                  | 0.25                  | more was eaten unseen at night than by day                                     |
-| `SPARE`         | none                 | 30                    | a kind is food only while the pool holds more than 30 of it                    |
-| `CARE_MARK`     | 6                    | 40                    | a pet or a feeding a few times a day through a four-day stage                  |
-| `TEND_MARK`     | 5                    | 150                   | the stage's tendings were 157 to 161 for the mod player: either way is open    |
-| `BUBBLE_MARK`   | 12                   | 300                   | a tenth or so of the bubbles of the stage, as before                           |
-| `SPRING_MARK`   | 1                    | 3                     | 2 to 4 spring tides fall in the ten days; at 1 the other form could not be had |
+|                              | was                  | is                    | why                                                                            |
+| ---------------------------- | -------------------- | --------------------- | ------------------------------------------------------------------------------ |
+| `HATCH_SECONDS`              | 300                  | 7200                  | hatched in the first morning, not the first five minutes                       |
+| `PET_WARMTH_SECONDS`         | 20                   | 120                   | a pet brings the hatching two minutes nearer                                   |
+| `FEED_REST_SECONDS`          | 120                  | 300                   | a feeding is about one meal more                                               |
+| `MEAL_SECONDS`               | 0, 90, 120, 150, 180 | 0, 240, 240, 300, 300 | a bite every four or five minutes: seen within a few minutes of looking        |
+| `CREATURES_A_MEAL_BY_STAGE`  | 1, 1, 1, 2           | 1, 1, 1, 1            | one bite is one creature, which is what is drawn                               |
+| `CREATURES_TO_GROW_BY_STAGE` | 6, 12, 20, 30        | 300, 800, 950, 1450   | stages of 2, 4 to 5, 7 and 10 days for the mod player                          |
+| `AWAY_SHARE_EATEN`           | 0.5                  | 0.25                  | more was eaten unseen at night than by day                                     |
+| `SPARE`                      | none                 | 30                    | a kind is food only while the pool holds more than 30 of it                    |
+| `CARE_MARK`                  | 6                    | 40                    | a pet or a feeding a few times a day through a four-day stage                  |
+| `TEND_MARK`                  | 5                    | 150                   | the stage's tendings were 157 to 161 for the mod player: either way is open    |
+| `BUBBLE_MARK`                | 12                   | 300                   | a tenth or so of the bubbles of the stage, as before                           |
+| `SPRING_MARK`                | 1                    | 3                     | 2 to 4 spring tides fall in the ten days; at 1 the other form could not be had |
 
-`GIFT`, `SLOT_AT`, `SLOTS_MAX`, `LEAN_EVERY` and `PET_REST` stand.
+`OUTPUT_GIFT_BY_STAGE`, `SLOT_OPENS_AT_STAGE`, `SLOTS_MAX`, `LEAN_EVERY` and `PET_REST_SECONDS` stand.
 
 Two rules changed with them:
 

@@ -1,54 +1,3 @@
-/**
- * @fileoverview Plays the game by itself, as several kinds of player, and
- * says how long each stage took: a measure of the pace, not a test. It
- * drives the very rules and sitting the page and the mod do.
- *
- *   node tools/pacing.js [days=30] [seeds=5] [player] [dates=1]
- *
- * The pool keeps real time, so a player sits down at hours of the clock
- * and a run begins on a date: START (2026-01-05), in a zone ZONE minutes
- * east of UTC (480). With `dates` over one, every seed is played from that
- * many start dates, STEP days apart (1): the sea is fifty minutes later
- * each day and a fortnight brings it round, so one start date tells of one
- * place in that beat only, and the figures are the spread over all of them.
- * PHI=0 (or any share of a tide: 0 is low water, 0.5 high) moves the start
- * to the day, of the first fifteen, on which the player first sits down
- * nearest that point of the tide.
- *
- * The player here does what the "next step" line would say: buys what pays
- * for itself soonest, expands a full pool, spends pearls on the cheapest
- * upgrade, tends the shores when that pays soonest, rides the spring tide
- * when the shell is full, and crosses to a shore it has not seen or to the
- * one with something better to buy. A press is the button that follows
- * the advice (`Session.follow`): it buys what the line names, one thing
- * after another, until the nutrients in hand pay for nothing it would, the
- * tool taking each step itself so as to count it. With FOLLOW=0 a press
- * buys one, or up to the player's `mode` of the kind advised, as the pane's
- * x10 button does. STRAT=eager is a player who does not wait for the
- * advice: any kind the shore has none of is bought the moment it can be
- * paid for. FROM=file begins from a pool as it was kept (a save's JSON, or
- * one with the pool under `save.st`), read back by today's rules and taken
- * up at the run's first moment, with no time away. Where the nutrients came
- * from is one run's split, up to the moment nothing was left to buy; the
- * most any one stage between two spring tides got from taps, bubbles
- * caught, bubbles the current brought in (auto) and visitors is taken over
- * all runs.
- *
- * The residents are played too: while looked at the player hatches and
- * molts whatever is ready, sets each to eat RDIET (shell, fish, or mix:
- * every other one fish; shell unless said) and RPORTION (full or lean), pets
- * with RPET=1 and feeds by hand with RFEED=1 whenever it may, and lets the
- * eldest full-grown one go once more than RKEEP (2) are kept, so that an
- * egg comes. RES=0 leaves every egg unhatched, as the tool did before it
- * played them. The lines that begin `M` tell of them. A purchase that
- * buys back a creature a resident ate is a restocking: it is counted apart,
- * and is no part of what a glance found to do, so that the waits still
- * measure the pool's own pace. A wait for a meal is counted from sitting
- * down as well as from the meal before, and a wait the sitting's end cut
- * short is counted as far as it went, so a morning slept through is a
- * wait and not nothing.
- */
-
 import {Worker, isMainThread, parentPort, workerData} from 'worker_threads';
 
 import {readFileSync} from 'fs';
@@ -63,19 +12,7 @@ import {tidePhase} from '../src/domain/clock.js';
 
 const DAY = 86400;
 
-/**
- * Kinds of player. `sittings` are stretches of a day with the pool open,
- * each the hour of the player's clock it begins at and how many seconds it
- * lasts; outside them nobody is there and the rules pay for time away.
- * Within a sitting the player looks at the pool for `look` seconds out of
- * every `every`; between looks it runs on unattended. `taps` are a second
- * while looking; `buys` are the most presses of a buy button a second, `mode`
- * how many of a kind one press buys at most, and `catches` the
- * share of bubbles and visitors not missed; `stirs` are a minute throughout a sitting, as Claude's
- * work makes them.
- */
 const PLAYERS = {
-  // no person: fifty purchases a second, the floor under every other figure
   machine: {
     sittings: [[19, 3 * 3600]],
     look: 1,
@@ -84,8 +21,6 @@ const PLAYERS = {
     stirs: 0,
     buys: 50,
   },
-  // someone who does nothing else, three hours an evening from seven, two
-  // presses a second
   keen: {
     sittings: [[19, 3 * 3600]],
     look: 1,
@@ -94,8 +29,6 @@ const PLAYERS = {
     stirs: 0,
     mode: 10,
   },
-  // the same, with slower hands: one purchase a second, and one bubble or
-  // visitor in three missed
   keenSlow: {
     sittings: [[19, 3 * 3600]],
     look: 1,
@@ -106,8 +39,6 @@ const PLAYERS = {
     catches: 0.67,
     mode: 10,
   },
-  // the same as it is likelier played: one purchase a second, and one
-  // visitor or bubble in five missed
   keenReal: {
     sittings: [[19, 3 * 3600]],
     look: 1,
@@ -118,8 +49,6 @@ const PLAYERS = {
     catches: 0.8,
     mode: 10,
   },
-  // three ten-minute visits to the page a day: before work, at lunch and
-  // after supper
   casual: {
     sittings: [
       [8, 600],
@@ -133,7 +62,6 @@ const PLAYERS = {
     buys: 1,
     mode: 10,
   },
-  // five minutes at the page once a day, at lunch, and nothing else
   daily5: {
     sittings: [[12.5, 300]],
     look: 1,
@@ -143,9 +71,6 @@ const PLAYERS = {
     buys: 1,
     mode: 10,
   },
-  // the mod beside a working day: open nine to five, glanced at for half a
-  // minute every ten, a prompt (one tap) every three minutes, work stirring
-  // one press a second, as the pane's buttons go, on its x10 setting
   mod: {
     sittings: [[9, 8 * 3600]],
     look: 30,
@@ -155,8 +80,6 @@ const PLAYERS = {
     buys: 1,
     mode: 10,
   },
-  // the same beside a working night, nine in the evening to five in the
-  // morning: the only one of these the jellyfish has all its hours with
   modNight: {
     sittings: [[21, 8 * 3600]],
     look: 30,
@@ -166,8 +89,6 @@ const PLAYERS = {
     buys: 1,
     mode: 10,
   },
-  // five seconds on every hour of the clock: a look at every state of the
-  // tide, and nearly all of it time away
   hourly5: {
     sittings: Array.from({length: 24}, (unused, hour) => [hour, 5]),
     look: 1,
@@ -176,7 +97,6 @@ const PLAYERS = {
     stirs: 0,
     buys: 1,
   },
-  // the same by someone who sleeps: seven in the morning to ten at night
   hourly5w: {
     sittings: Array.from({length: 16}, (unused, hour) => [7 + hour, 5]),
     look: 1,
@@ -185,8 +105,6 @@ const PLAYERS = {
     stirs: 0,
     buys: 1,
   },
-  // the mod nine to five, never touched but for five seconds on the hour:
-  // how far idling goes
   modIdle: {
     sittings: [[9, 8 * 3600]],
     look: 5,
@@ -198,57 +116,33 @@ const PLAYERS = {
   },
 };
 
-/**
- * How the player departs from the advice, to see what that is worth.
- * RIDE: when the spring tide is ridden, as a share of a full shell (0.25,
- * 0.5, 1, or 3 for a shell filled three times over). SHORE: `advice` goes
- * where the next-step line says, `stay` never leaves the first shore, `hop`
- * changes shore every HOP seconds of open time.
- */
 const RIDE = Number(process.env.RIDE || 1);
 const SHORE = process.env.SHORE || 'advice';
-const HOP = Number(process.env.HOP || 120);
-/** With something to buy this many seconds off, the player is not waiting. */
-const SOON = 60;
-/** The player's own pace is taken over about this many seconds looked at. */
-const PACE_OVER = 300;
+const HOP_EVERY_S = Number(process.env.HOP || 120);
+const WITHIN_REACH_S = 60;
+const PACE_WINDOW_S = 300;
 const STRAT = process.env.STRAT || '';
-const TENDW = Number(process.env.TENDW || 1);
-const PCT = Number(process.env.PCT || 0.03);
-/** A big purchase counts when it is within this many seconds of the pool's own output (T2). */
-const BIG_WITHIN = Number(process.env.BIG_WITHIN || 900);
-/**
- * FOLLOW=0 has the player press the shop's own buttons, a kind, the room
- * or the tending at a time; otherwise a press is the one that follows the
- * advice.
- */
+const TENDING_PAYBACK_WEIGHT = Number(process.env.TENDW || 1);
+const BIG_TENDING_SHARE = Number(process.env.PCT || 0.03);
+const BIG_PURCHASE_WITHIN_S = Number(process.env.BIG_WITHIN || 900);
 const FOLLOWS = process.env.FOLLOW !== '0';
-/** How the residents are played (see the head of this file). */
 const RES = process.env.RES !== '0';
 const RDIET = process.env.RDIET || 'shell';
 const RPORTION = process.env.RPORTION || 'full';
 const RPET = process.env.RPET === '1';
 const RFEED = process.env.RFEED === '1';
-const RKEEP = Number(process.env.RKEEP ?? 2);
-/** A pool as it was kept, to begin from in place of a new one. */
+const FULL_GROWN_KEPT = Number(process.env.RKEEP ?? 2);
 const FROM = process.env.FROM || '';
 const SEED0 = Number(process.env.SEED0 || 0);
-/** The day the first run begins on, where its clock stands, and how far apart the start dates are. */
 const START = process.env.START || '2026-01-05';
 const ZONE = Number(process.env.ZONE ?? 480);
 const STEP = Number(process.env.STEP || 1);
 const PHI = process.env.PHI === undefined ? null : Number(process.env.PHI);
-/** Deeds whose day is told: the tides kept through, and the fifth kind of visitor met. */
-const DEEDS = ['tides_2', 'tides_14', 'tides_60', 'guests_5'];
-/** The good part of the tide on each shore, as shares of it from low water. */
-const GOOD = Object.fromEntries(sim.HABITATS.map(h => [h.id, h.good]));
+const DEEDS_WHOSE_DAY_IS_TOLD = ['tides_2', 'tides_14', 'tides_60', 'guests_5'];
+const GOOD_TIDE_SHARES = Object.fromEntries(
+  sim.HABITATS.map(h => [h.id, h.good]),
+);
 
-/**
- * @param {string} name One of PLAYERS.
- * @param {number} nth Which start date, counted from 0.
- * @return {number} Midnight by the player's clock on the day that run
- *     begins, in seconds since 1970.
- */
 function startOf(name, nth) {
   const midnight =
     Date.parse(START + 'T00:00:00Z') / 1000 - ZONE * 60 + nth * STEP * DAY;
@@ -269,7 +163,6 @@ function startOf(name, nth) {
   return midnight + best * DAY;
 }
 
-/** Every shore's rates as they stand, the one stood on first. */
 const shoresOf = state => [
   {hab: sim.habOf(state), r: sim.rates(state)},
   ...Object.keys(state.away || {}).map(hab => ({
@@ -277,19 +170,17 @@ const shoresOf = state => [
     r: sim.rates({...state, ...state.away[hab], hab}),
   })),
 ];
-/** A creature counts as worth having, for the fifth measure, when it adds this share of all output. */
-const BIGKIND = Number(process.env.BIGKIND || 0.01);
-const last = {gain: 0};
-const THRS = [
-  `T2 big (creature, room, full shell, or a tending adding ${100 * PCT}%+) within ${BIG_WITHIN / 60} min of the pool's own output`,
+const BIG_KIND_SHARE = Number(process.env.BIGKIND || 0.01);
+const lastTending = {gain: 0};
+const MEASURES = [
+  `T2 big (creature, room, full shell, or a tending adding ${100 * BIG_TENDING_SHARE}%+) within ${BIG_PURCHASE_WITHIN_S / 60} min of the pool's own output`,
   'the same, at what the player has been gathering',
-  `a creature, room or full shell only (no tending), within ${BIG_WITHIN / 60} min of the pool's own output`,
+  `a creature, room or full shell only (no tending), within ${BIG_PURCHASE_WITHIN_S / 60} min of the pool's own output`,
   "anything at all within 60 s, at the pool's own output",
-  `a creature adding ${100 * BIGKIND}%+ of all output, a room or a full shell (no tending), within ${BIG_WITHIN / 60} min`,
+  `a creature adding ${100 * BIG_KIND_SHARE}%+ of all output, a room or a full shell (no tending), within ${BIG_PURCHASE_WITHIN_S / 60} min`,
 ];
 
-/** A source of chance that gives the same run for the same seed. */
-function chanceFrom(seed) {
+function seededChance(seed) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -300,16 +191,11 @@ function chanceFrom(seed) {
   };
 }
 
-/** What the tendings pressed added to the pool's output, each, summed. */
 let tendings = {sum: 0, count: 0};
 
-/**
- * What can be bought, the one the next-step line would name first. A player
- * told to weigh tending differently (TENDW) or never to tend ranks them anew.
- */
 function purchases(state, rates) {
   const ranked = spendings(state, rates);
-  if (STRAT !== 'notend' && STRAT !== 'dear' && TENDW === 1) {
+  if (STRAT !== 'notend' && STRAT !== 'dear' && TENDING_PAYBACK_WEIGHT === 1) {
     return ranked;
   }
   return ranked
@@ -318,16 +204,12 @@ function purchases(state, rates) {
     )
     .map(purchase => ({
       ...purchase,
-      payback: purchase.payback * (purchase.isCare ? TENDW : 1),
+      payback:
+        purchase.payback * (purchase.isCare ? TENDING_PAYBACK_WEIGHT : 1),
     }))
     .sort((a, b) => a.payback - b.payback);
 }
 
-/**
- * What the next-step line would have bought now; or what a player told to
- * buy only the cheapest thing, or only the dearest kind, buys instead.
- * @return {?Object} 'room' as {isRoom}, a purchase, or null for nothing.
- */
 function choose(state, rates) {
   const ranked = purchases(state, rates);
   const within = purchase => isWithin(state, purchase);
@@ -362,10 +244,6 @@ function choose(state, rates) {
   return bestSpending(state, rates, ranked);
 }
 
-/**
- * Spends nutrients as the next-step line would have it. One press a call.
- * @return {string} What was bought: '', 'kind', 'care' or 'room'.
- */
 function shop(session, mode) {
   const state = session.state;
   const rates = sim.rates(state);
@@ -375,13 +253,13 @@ function shop(session, mode) {
   }
   if (purchase.isRoom) {
     session.expand();
-    last.gain = Infinity;
+    lastTending.gain = Infinity;
     return 'room';
   }
-  last.gain = Math.max(last.gain, purchase.more / rates.total);
+  lastTending.gain = Math.max(lastTending.gain, purchase.more / rates.total);
   if (!purchase.isCare) {
-    last.kindGain = Math.max(
-      last.kindGain || 0,
+    lastTending.kindGain = Math.max(
+      lastTending.kindGain || 0,
       purchase.more / sim.everyShore(state),
     );
   }
@@ -390,19 +268,14 @@ function shop(session, mode) {
     const all = sim.everyShore(state);
     tendings.sum += (count * purchase.more) / all;
     tendings.count += count;
-    last.careGain = Math.max(last.careGain, purchase.more / all);
+    lastTending.careGain = Math.max(lastTending.careGain, purchase.more / all);
     return count > 0 ? 'care' : '';
   }
   const {count} = session.buy(purchase.id, process.env.KIND1 ? 1 : mode);
-  last.bought = {id: purchase.id, count};
+  lastTending.bought = {id: purchase.id, count};
   return count > 0 ? 'kind' : '';
 }
 
-/**
- * The pool a run begins with: a new one, or with FROM the one kept in that
- * file, read back by today's rules and standing at the run's first moment.
- * @param {number} now Milliseconds.
- */
 function firstPool(now) {
   if (!FROM) {
     return sim.newState(now);
@@ -413,7 +286,6 @@ function firstPool(now) {
   return state;
 }
 
-/** Spends pearls on the cheapest upgrade within reach, while any is. */
 function spendPearls(state) {
   for (let bought = 0; ; bought++) {
     const costOf = up => sim.upCost(up.id, sim.upLevel(state, up.id));
@@ -428,15 +300,9 @@ function spendPearls(state) {
   }
 }
 
-/** A shore is only looked across to this often, and stayed on this long. */
-const SHORE_LOOK = 20;
-const SHORE_STAY = 120;
+const SHORE_LOOK_EVERY_S = 20;
+const SHORE_STAY_S = 120;
 
-/**
- * The shore the next-step line would send the player to. A player told to
- * hop changes shore every so often instead; one told to stay never leaves
- * the first.
- */
 function shoreToGoTo(session, clock) {
   const state = session.state;
   if (SHORE === 'stay') {
@@ -447,15 +313,15 @@ function shoreToGoTo(session, clock) {
     const other = sim.HABITATS.find(
       h => h.id !== here && sim.habOpen(state, h.id),
     );
-    if (!other || clock.open - (clock.hopAt || 0) < HOP) {
+    if (!other || clock.open - (clock.hopAt || 0) < HOP_EVERY_S) {
       return null;
     }
     clock.hopAt = clock.open;
     return other.id;
   }
   if (
-    clock.open - (clock.crossedAt || 0) < SHORE_STAY ||
-    clock.open - (clock.shoreLookAt || 0) < SHORE_LOOK ||
+    clock.open - (clock.crossedAt || 0) < SHORE_STAY_S ||
+    clock.open - (clock.shoreLookAt || 0) < SHORE_LOOK_EVERY_S ||
     session.canGreet()
   ) {
     return null;
@@ -466,7 +332,6 @@ function shoreToGoTo(session, clock) {
   return shore ? shore.id : null;
 }
 
-/** Whether the player rides now: by default when the shell is full. */
 function isSpringDue(state, clock) {
   if (!sim.canRide(state)) {
     return false;
@@ -479,18 +344,15 @@ function isSpringDue(state, clock) {
     return false;
   }
   const full = Math.min(
-    sim.pearlCap(state),
+    sim.shellRoom(state),
     sim.pearlMax(state) - state.pearls,
   );
   if (full <= 0) {
     return false;
   }
-  // whoever waited past a full shell rides again for what it could not
-  // hold, as long as that fills the next shell at once
   if (clock.isLate && sim.isShellFull(state)) {
     return true;
   }
-  // nobody waits for more than all the pearls there are left to have
   const want = Math.max(
     1,
     Math.min(RIDE * full, sim.pearlMax(state) - state.pearls),
@@ -499,24 +361,13 @@ function isSpringDue(state, clock) {
   return sim.pearlsWaiting(state) >= want;
 }
 
-/**
- * @param {string} name One of PLAYERS.
- * @param {number} seed
- * @param {number} days How long to play for at most.
- * @param {number} start Midnight by the player's clock on the first day,
- *     in seconds since 1970.
- * @return {!Object} What happened, and when.
- */
 function play(name, seed, days, start) {
   const player = PLAYERS[name];
   tendings = {sum: 0, count: 0};
-  // the pool is begun as the player first sits down
   const born = start + player.sittings[0][0] * 3600;
-  const session = new Session(firstPool(born * 1000), chanceFrom(seed));
+  const session = new Session(firstPool(born * 1000), seededChance(seed));
   session.keepTime(born * 1000, ZONE);
   const state = session.state;
-  // seconds on the wall since 1970, and seconds with the pool open, and
-  // looked at
   const clock = {wall: born, open: 0, looked: 0};
   const log = {
     name,
@@ -548,8 +399,6 @@ function play(name, seed, days, start) {
     crossings: 0,
     bought: {kind: 0, care: 0, room: 0},
     presses: 0,
-    // by day: seconds looked at, seconds of those spent waiting, glances
-    // and glances that found something to do
     days: [],
     longestWait: 0,
     trace: [],
@@ -558,26 +407,18 @@ function play(name, seed, days, start) {
     myLongest: [0, 0, 0, 0, 0],
     stretch: [0, 0, 0, 0, 0],
     rebuilt: [],
-    flatOut: 0,
-    // the residents: every hatching and molt, with the gauges it was
-    // settled by; by day, what they ate and how they spent the open time;
-    // the seconds open between one meal and the next; and what was bought
-    // back after them
+    secondsHandsCouldNotKeepUp: 0,
     res: {molts: [], days: [], gaps: [], released: 0},
     restocks: 0,
     restockPresses: 0,
   };
-  // creatures the residents ate that have not been bought back, by kind
-  const owed = {};
-  // seconds open since a meal fell, or since the player sat down with one
-  // of eating age in the pool; null with none of eating age
-  let sinceMeal = null;
-  // a wait for a meal, ended by one or by the sitting's end
+  const eatenNotYetRestocked = {};
+  let openSecondsSinceMeal = null;
   const waited = () => {
-    if (sinceMeal !== null && sinceMeal > 0) {
+    if (openSecondsSinceMeal !== null && openSecondsSinceMeal > 0) {
       const d = resDay();
-      log.res.gaps.push(sinceMeal);
-      d.longestGap = Math.max(d.longestGap, sinceMeal);
+      log.res.gaps.push(openSecondsSinceMeal);
+      d.longestGap = Math.max(d.longestGap, openSecondsSinceMeal);
     }
   };
   const resDay = () => {
@@ -599,14 +440,14 @@ function play(name, seed, days, start) {
     };
     return log.res.days[day];
   };
-  // what the residents did with a second gone by, and with a look
   const residentsSecond = (events, isLooking) => {
     const d = resDay();
     const isOfAge = session.residents().some(r => R.eats(r) && !R.isReady(r));
     if (!isOfAge) {
-      sinceMeal = null;
+      openSecondsSinceMeal = null;
     } else {
-      sinceMeal = sinceMeal === null ? 1 : sinceMeal + 1;
+      openSecondsSinceMeal =
+        openSecondsSinceMeal === null ? 1 : openSecondsSinceMeal + 1;
     }
     for (const event of events) {
       if (event.type !== 'residentAte') {
@@ -615,9 +456,10 @@ function play(name, seed, days, start) {
       d.meals++;
       d.seen += isLooking ? 1 : 0;
       d.eaten[event.id] = (d.eaten[event.id] || 0) + event.n;
-      owed[event.id] = (owed[event.id] || 0) + event.n;
+      eatenNotYetRestocked[event.id] =
+        (eatenNotYetRestocked[event.id] || 0) + event.n;
       waited();
-      sinceMeal = 0;
+      openSecondsSinceMeal = 0;
     }
     let eaters = 0;
     for (const r of session.residents()) {
@@ -658,25 +500,20 @@ function play(name, seed, days, start) {
         const fed = session.feedResident(r.uid);
         if (fed) {
           d.feeds++;
-          owed[fed] = (owed[fed] || 0) + 1;
+          eatenNotYetRestocked[fed] = (eatenNotYetRestocked[fed] || 0) + 1;
         }
       }
     }
     const grown = session.residents().filter(R.isFinal);
-    if (grown.length > RKEEP) {
+    if (grown.length > FULL_GROWN_KEPT) {
       session.releaseResident(grown[0].uid, grown[0].form);
       log.res.released++;
     }
   };
-  // seconds looked at since the player last had something to do
-  let idle = 0;
+  let lookedSecondsWithNothingToDo = 0;
   const today = () => {
     const day = Math.floor((clock.wall - born) / DAY);
     log.days[day] = log.days[day] || {
-      // seconds open, and of those with the shore stood on at its good
-      // time; bubbles come; what every shore made by the second, what it
-      // would have with the tide evened out, and the one over the other
-      // summed second by second; the tide upgrade's level
       open: 0,
       good: 0,
       bubbles: 0,
@@ -695,13 +532,12 @@ function play(name, seed, days, start) {
     };
     return log.days[day];
   };
-  // a wait is the part of an idle stretch with nothing to buy SOON
   const endIdle = () => {
-    const waited = Math.max(0, idle - SOON);
+    const waited = Math.max(0, lookedSecondsWithNothingToDo - WITHIN_REACH_S);
     today().waited += waited;
     today().longest = Math.max(today().longest, waited);
     log.longestWait = Math.max(log.longestWait, waited);
-    idle = 0;
+    lookedSecondsWithNothingToDo = 0;
   };
   let glanceDid = false;
   let gOk = [false, false, false, false, false];
@@ -724,14 +560,13 @@ function play(name, seed, days, start) {
       log.reefAt = stamp();
     }
   };
-  const luck = chanceFrom(seed + 1000);
+  const luck = seededChance(seed + 1000);
   const catches = player.catches ?? 1;
   const buys = player.buys ?? 2;
   let tapsOwed = 0;
   let stirsOwed = 0;
   let buysOwed = 0;
 
-  // what the real clock has to do with a second gone by
   const tally = events => {
     const d = today();
     d.open++;
@@ -750,13 +585,12 @@ function play(name, seed, days, start) {
     let got = 0;
     let even = 0;
     for (const {hab, r} of shores) {
-      const [from, until] = GOOD[hab];
+      const [from, until] = GOOD_TIDE_SHARES[hab];
       got += r.total;
       even += (r.total / r.tideMult) * (1 + (until - from) * (bonus - 1));
     }
     d.got += got;
     d.even += even;
-    // a pool with nothing in it yet has no tide to tell of
     if (even > 0) {
       d.byClock += got / even;
       d.clocked++;
@@ -766,13 +600,11 @@ function play(name, seed, days, start) {
       d.good++;
       log.goodOpen++;
     }
-    // a shore set aside keeps its hunger and its bloom as they were left:
-    // one left hungry stays so until the player comes back to it
     log.openFor++;
     if (shores.slice(1).some(({r}) => r.kinds >= 2 && r.harmony < 0.999)) {
       log.awayHungry++;
     }
-    for (const id of DEEDS) {
+    for (const id of DEEDS_WHOSE_DAY_IS_TOLD) {
       if (state.ach[id] && !log.deeds[id]) {
         log.deeds[id] = stamp();
       }
@@ -789,7 +621,11 @@ function play(name, seed, days, start) {
         springs: state.springs,
         deeds: sim.achCount(state),
         good: log.goodOpen / 60,
-        wait: Math.max(log.longestWait, idle - SOON) / 60,
+        wait:
+          Math.max(
+            log.longestWait,
+            lookedSecondsWithNothingToDo - WITHIN_REACH_S,
+          ) / 60,
       });
     }
   };
@@ -797,7 +633,6 @@ function play(name, seed, days, start) {
   const second = isLooking => {
     let before = state.allTime;
     const events = session.advance(1);
-    // bubbles the pool collects by itself are bubbles still, not the rate
     const self = events
       .filter(event => event.type === 'driftCollected')
       .reduce((sum, event) => sum + event.amount, 0);
@@ -821,7 +656,6 @@ function play(name, seed, days, start) {
     clock.looked++;
     before = state.allTime;
     for (const drift of [...session.drifts]) {
-      // a bubble is reached for once, as it ripens; a slow hand may miss it
       if (drift.p >= 0.5 && !drift.tried) {
         drift.tried = true;
         if (luck() < catches) {
@@ -845,16 +679,13 @@ function play(name, seed, days, start) {
     log.earned.tap += state.allTime - before;
     let did = false;
     let pressed = 0;
-    last.gain = 0;
-    last.careGain = 0;
-    last.kindGain = 0;
+    lastTending.gain = 0;
+    lastTending.careGain = 0;
+    lastTending.kindGain = 0;
     let gotKind = false;
     let didCare = false;
-    // presses come at the player's rate: some players press less than once a second
     buysOwed = Math.min(Math.max(1, buys), buysOwed + buys);
     for (; pressed < Math.floor(buysOwed); pressed++) {
-      // one press does all the line advises, a thing at a time, as
-      // `Session.follow` does; or one thing, as a button of the shop does
       let steps = 0;
       let stepsOwn = 0;
       for (; steps < (FOLLOWS ? MOST_FOLLOWED : 1); steps++) {
@@ -863,10 +694,12 @@ function play(name, seed, days, start) {
           break;
         }
         log.bought[what]++;
-        const {id, count} = last.bought ?? {};
-        if (what === 'kind' && owed[id] > 0) {
-          // bought back after a resident: no part of the pool's own pace
-          owed[id] = Math.max(0, owed[id] - count);
+        const {id, count} = lastTending.bought ?? {};
+        if (what === 'kind' && eatenNotYetRestocked[id] > 0) {
+          eatenNotYetRestocked[id] = Math.max(
+            0,
+            eatenNotYetRestocked[id] - count,
+          );
           log.restocks++;
           continue;
         }
@@ -890,8 +723,8 @@ function play(name, seed, days, start) {
     const hadPresses = Math.floor(buysOwed);
     buysOwed -= pressed;
     let big = false;
-    // a second with every press used is one the hands could not keep up with
-    log.flatOut += hadPresses > 0 && pressed >= hadPresses ? 1 : 0;
+    log.secondsHandsCouldNotKeepUp +=
+      hadPresses > 0 && pressed >= hadPresses ? 1 : 0;
     big = spendPearls(state) > 0;
     did = big || did;
     if (isSpringDue(state, clock)) {
@@ -901,7 +734,6 @@ function play(name, seed, days, start) {
       const life = state.life;
       const level = state.level;
       const kinds = sim.rates(state).kinds;
-      // CHECK: RIDEWHERE=weak|tide|reef crosses before riding, so the tide washes that shore only
       if (process.env.RIDEWHERE) {
         const here = sim.habOf(state);
         const other = sim.HABITATS.find(
@@ -946,7 +778,6 @@ function play(name, seed, days, start) {
       });
       spendPearls(state);
     }
-    // the shore to stand on, as the next-step line has it
     const shore = shoreToGoTo(session, clock);
     if (shore) {
       const before = state.allTime;
@@ -968,25 +799,26 @@ function play(name, seed, days, start) {
       }
     }
     {
-      // T2: is a big purchase (a creature, room, a full shell, or a tending
-      // adding PCT or more) bought now or within reach in BIG_WITHIN seconds?
-      const bigNow = big || gotKind || (didCare && last.careGain >= PCT);
+      const bigNow =
+        big ||
+        gotKind ||
+        (didCare && lastTending.careGain >= BIG_TENDING_SHARE);
       const ok = [
         bigNow,
         bigNow,
         big || gotKind,
         did,
-        big || (gotKind && last.kindGain >= BIGKIND),
+        big || (gotKind && lastTending.kindGain >= BIG_KIND_SHARE),
       ];
-      // what the player has been gathering a second, tide, bubbles and visitors and all, of late
-      pace += (state.allTime - paceFrom - pace) / PACE_OVER;
+      pace += (state.allTime - paceFrom - pace) / PACE_WINDOW_S;
       paceFrom = state.allTime;
       if (!(ok[0] && ok[1] && ok[2] && ok[3] && ok[4])) {
         const r = sim.rates(state);
         const within = (price, seconds, rate) =>
           price - state.n <= seconds * rate;
-        // a kind to be bought back after a resident is not something new
-        const list = purchases(state, r).filter(p => !(owed[p.id] > 0));
+        const list = purchases(state, r).filter(
+          p => !(eatenNotYetRestocked[p.id] > 0),
+        );
         const full =
           sim.total(state) >= sim.cap(state) && state.level < sim.MAX_LEVEL;
         const roomAt = (s, rate) =>
@@ -997,32 +829,34 @@ function play(name, seed, days, start) {
           canRide ||
           list.some(
             p =>
-              (!p.isCare || p.more / sim.everyShore(state) >= PCT) &&
+              (!p.isCare ||
+                p.more / sim.everyShore(state) >= BIG_TENDING_SHARE) &&
               within(p.price, s, rate),
           );
-        // every shore gathers into the same nutrients
         const income = sim.everyShore(state);
-        ok[0] = ok[0] || bigAt(BIG_WITHIN, income);
-        ok[1] = ok[1] || bigAt(BIG_WITHIN, Math.max(income, pace));
+        ok[0] = ok[0] || bigAt(BIG_PURCHASE_WITHIN_S, income);
+        ok[1] = ok[1] || bigAt(BIG_PURCHASE_WITHIN_S, Math.max(income, pace));
         ok[2] =
           ok[2] ||
-          roomAt(BIG_WITHIN, income) ||
+          roomAt(BIG_PURCHASE_WITHIN_S, income) ||
           canRide ||
-          list.some(p => !p.isCare && within(p.price, BIG_WITHIN, income));
+          list.some(
+            p => !p.isCare && within(p.price, BIG_PURCHASE_WITHIN_S, income),
+          );
         ok[3] =
           ok[3] ||
-          roomAt(SOON, income) ||
+          roomAt(WITHIN_REACH_S, income) ||
           canRide ||
-          list.some(p => within(p.price, SOON, income));
+          list.some(p => within(p.price, WITHIN_REACH_S, income));
         ok[4] =
           ok[4] ||
-          roomAt(BIG_WITHIN, income) ||
+          roomAt(BIG_PURCHASE_WITHIN_S, income) ||
           canRide ||
           list.some(
             p =>
               !p.isCare &&
-              p.more / income >= BIGKIND &&
-              within(p.price, BIG_WITHIN, income),
+              p.more / income >= BIG_KIND_SHARE &&
+              within(p.price, BIG_PURCHASE_WITHIN_S, income),
           );
       }
       const d = today();
@@ -1042,7 +876,7 @@ function play(name, seed, days, start) {
       endIdle();
       glanceDid = true;
     } else {
-      idle++;
+      lookedSecondsWithNothingToDo++;
     }
   };
 
@@ -1053,13 +887,13 @@ function play(name, seed, days, start) {
     resDay().awayAte += (back && back.ate) || 0;
     for (const id of Object.keys(had)) {
       if (state.counts[id] < had[id]) {
-        owed[id] = (owed[id] || 0) + had[id] - state.counts[id];
+        eatenNotYetRestocked[id] =
+          (eatenNotYetRestocked[id] || 0) + had[id] - state.counts[id];
       }
     }
     waited();
-    sinceMeal = null;
+    openSecondsSinceMeal = null;
     log.earned.away += state.allTime - before;
-    // what a time away paid is no part of the pace the player gathers at
     paceFrom = state.allTime;
     clock.wall += seconds;
   };
@@ -1073,8 +907,6 @@ function play(name, seed, days, start) {
       if (clock.wall !== start + day * DAY + hour * 3600) {
         throw new Error(`${name}: its sittings run into each other`);
       }
-      // the pool is handed the moment as the player sits down; it keeps its
-      // own time from there, a second at a time
       session.keepTime(clock.wall * 1000, ZONE);
       for (let s = 0; s < sitting; s++) {
         clock.s = s;
@@ -1093,12 +925,9 @@ function play(name, seed, days, start) {
         if (!log.doneAt && isDone()) {
           log.doneAt = stamp();
           log.pressesByDone = log.presses;
-          // what came after there was nothing left would drown the rest
-          log.earnedByDone = {...log.earned};
+          log.earnedUntilNothingLeftToBuy = {...log.earned};
         }
       }
-      // away until the next sitting: what that pays is counted with the day
-      // it follows
       const next = player.sittings[nth + 1];
       const until = next
         ? start + day * DAY + next[0] * 3600
@@ -1177,7 +1006,6 @@ function play(name, seed, days, start) {
   return log;
 }
 
-/** The middle run's figure; null when most runs never got there. */
 const median = values => {
   const reached = values.filter(v => v !== null).sort((a, b) => a - b);
   return reached.length * 2 <= values.length
@@ -1299,8 +1127,6 @@ function report(name, runs) {
       `pearls unspent: ${end.unspent}; ` +
       `deeds not done: ${end.deedsLeft.join(' ') || 'none'}`,
   );
-  // a day's gathering is many times the day before's, so each day counts
-  // the same: the share of each day's gathering, averaged over the days
   const shareOf = (run, froms) =>
     (100 *
       run.shares.reduce(
@@ -1308,7 +1134,6 @@ function report(name, runs) {
         0,
       )) /
     Math.max(1, run.shares.length);
-  // to a tenth, as the summary line has them: a whole number can round a run up to a limit it is under
   const each = pick => runs.map(run => fixed(pick(run))).join(' ');
   console.log(
     `  taps and bubbles caught, of a day's gathering, averaged over the days, each run: ${each(run => shareOf(run, ['tap', 'bubble']))}%` +
@@ -1346,12 +1171,6 @@ function report(name, runs) {
   );
 }
 
-/**
- * How much of the time looked at was spent waiting, with nothing to buy and
- * nothing coming within reach SOON, over each quarter of the road to the
- * top (or of the run, when the top was not reached); and how many glances
- * found something to do. One line per run, then the median.
- */
 function myWaiting(runs) {
   for (let i = 0; i < 5; i++) {
     const rows = runs.map(run => {
@@ -1378,14 +1197,13 @@ function myWaiting(runs) {
     });
     const mid = pick => fixed(median(rows.map(pick)), 0);
     console.log(
-      `  MY dead time [${THRS[i]}] by quarter: ${[0, 1, 2, 3].map(q => mid(r => r.dead[q]) + '%').join(' ')}, all ${mid(r => r.dead[4])}%` +
+      `  MY dead time [${MEASURES[i]}] by quarter: ${[0, 1, 2, 3].map(q => mid(r => r.dead[q]) + '%').join(' ')}, all ${mid(r => r.dead[4])}%` +
         `; longest stretch min (runs): ${runs.map(run => fixed(run.myLongest[i] / 60, 0)).join(' ')}` +
         `; glances ok by quarter: ${[0, 1, 2, 3].map(q => mid(r => r.ok[q]) + '%').join(' ')}`,
     );
   }
 }
 
-/** One run's share of time looked at (or glances) that found a big purchase, by quarter and all. */
 function bigShares(run, i) {
   const end = run.doneAt ? run.doneAt.day : run.end.day;
   const parts = [0, 1, 2, 3, 4].map(() => ({
@@ -1412,10 +1230,6 @@ function bigShares(run, i) {
   };
 }
 
-/**
- * The figures the targets ask for, one line each, every run's own and the
- * median and range: what out/FINAL.txt is gathered from.
- */
 function headline(name, runs, shareOf) {
   const list = pick => runs.map(pick);
   const show = (label, values, digits = 1) => {
@@ -1488,7 +1302,7 @@ function headline(name, runs, shareOf) {
     [2, 'no-tending big within reach, %'],
     [
       4,
-      `creature adding ${100 * BIGKIND}%+, room or full shell within reach, %`,
+      `creature adding ${100 * BIG_KIND_SHARE}%+, room or full shell within reach, %`,
     ],
   ]) {
     const rows = runs.map(run => bigShares(run, i));
@@ -1551,13 +1365,11 @@ function headline(name, runs, shareOf) {
   );
 }
 
-/** The day a run had met every kind there is; null when it never did. */
 function lastKindDay(run) {
   const days = sim.SPECIES.map(s => run.firsts[s.id]?.day ?? null);
   return days.includes(null) ? null : Math.max(...days);
 }
 
-/** Least, mean and most of some figures, as words. */
 function spread(values, digits = 1) {
   const got = values.filter(v => v !== null && v !== undefined && isFinite(v));
   if (got.length === 0) {
@@ -1570,13 +1382,6 @@ function spread(values, digits = 1) {
   );
 }
 
-/**
- * What the residents did in the runs: when each hatched and molted and by
- * what counts, how long the waits for a meal were (from sitting down or
- * from the meal before, to the next meal or the sitting's end), how the
- * hours of eating age were spent, what was bought back after them, and
- * some days one by one.
- */
 function residentsTold(runs) {
   const hours = seconds => fixed(seconds / 3600);
   for (const run of runs) {
@@ -1617,12 +1422,6 @@ function residentsTold(runs) {
   }
 }
 
-/**
- * What the real clock did to the runs: where in the tide each began, how
- * much good water its sittings had, its bubbles, its jellyfish, the tides'
- * deeds, how far a day's gathering stood from an even tide's, and what the
- * first three hours open were like.
- */
 function realTime(runs, shareOf) {
   residentsTold(runs);
   const each = (pick, digits = 1) =>
@@ -1680,17 +1479,12 @@ function realTime(runs, shareOf) {
   );
   console.log(
     '  R deeds, day earned: ' +
-      DEEDS.map(
+      DEEDS_WHOSE_DAY_IS_TOLD.map(
         id =>
           `${id} ${spread(runs.map(run => run.deeds[id]?.day ?? null))}` +
           ` (of ${runs.filter(run => run.deeds[id]).length}/${runs.length} runs)`,
       ).join('; '),
   );
-  // what the tide did to a day's sittings, against the same with the tide
-  // evened out: 100% is a day the tide neither helped nor hurt. Each second
-  // counted alike is the tide's own doing; counted by what it gathered, a
-  // pool that grows through the day (most of all one rebuilt after a spring
-  // tide) leans on its last hours, and swings wider
   const tideOf = ([day]) => (100 * day.byClock) / day.clocked;
   const gatheredOf = day => (100 * day.got) / day.even;
   for (const [label, test] of [
@@ -1726,8 +1520,6 @@ function realTime(runs, shareOf) {
       );
     }
   }
-  // a day counts as much as any other: the last days gather many times
-  // what the first did
   const overRun = run => {
     const list = run.days.filter(day => day && day.open);
     return list.reduce((a, day) => a + tideOf([day]), 0) / list.length;
@@ -1735,7 +1527,6 @@ function realTime(runs, shareOf) {
   console.log(
     `  R the same, each second alike, over a whole run, each run: ${each(overRun)}%`,
   );
-  // the first week by itself: the days the pace must not let down
   const week = runs.map(run => {
     const first = run.days.slice(0, 7).filter(Boolean);
     const sum = pick => first.reduce((a, day) => a + pick(day), 0);
@@ -1758,7 +1549,7 @@ function realTime(runs, shareOf) {
     spread(week.map(pick), digits) +
     ` (runs: ${week.map(w => fixed(pick(w), digits)).join(' ')})`;
   console.log(
-    `  R the first week, time looked at with nothing to buy within ${SOON} s: ${weekly(w => w.waited)}%`,
+    `  R the first week, time looked at with nothing to buy within ${WITHIN_REACH_S} s: ${weekly(w => w.waited)}%`,
   );
   console.log(
     `  R the first week, longest such wait, minutes looked at: ${weekly(w => w.longest)}`,
@@ -1826,7 +1617,8 @@ function waiting(runs) {
       waited: parts.map(p => (p.looked ? (100 * p.waited) / p.looked : null)),
       busy: parts.map(p => (p.glances ? (100 * p.busy) / p.glances : null)),
       longest: run.longestWait / 60,
-      flatOut: (100 * run.flatOut) / Math.max(1, parts[4].looked),
+      flatOut:
+        (100 * run.secondsHandsCouldNotKeepUp) / Math.max(1, parts[4].looked),
       bought: run.bought,
     };
   });
@@ -1836,7 +1628,7 @@ function waiting(runs) {
     `, all ${mid(row => row[key][4])}%` +
     ` (runs: ${rows.map(row => fixed(row[key][4], 0)).join(' ')})`;
   console.log(
-    `  time looked at with nothing to buy within ${SOON} s, by quarter of the road: ${split('waited')}`,
+    `  time looked at with nothing to buy within ${WITHIN_REACH_S} s, by quarter of the road: ${split('waited')}`,
   );
   console.log(
     `  longest such wait: ${mid(row => row.longest)} min looked at (runs: ${rows.map(row => fixed(row.longest, 0)).join(' ')})`,
@@ -1900,7 +1692,6 @@ if (!isMainThread) {
       `figures are the median run unless they say otherwise.\n` +
       `Every upgrade together costs ${upgradeCost} pearls.`,
   );
-  // every run on a thread of its own
   const playApart = (name, seed, start) =>
     new Promise((resolve, reject) => {
       const worker = new Worker(new URL(import.meta.url), {

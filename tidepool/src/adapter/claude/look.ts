@@ -1,9 +1,9 @@
-/**
- * @fileoverview How Claude looks and sounds with the pool behind it: a
- * shallow lagoon by day, the same water after dark by night.
- */
-
-import type {ThemeSetArgs} from 'claude-code';
+import type {
+  ThemeBackdropGlass,
+  ThemeSetArgs,
+  ThemeSound,
+  ThemeStyle,
+} from 'claude-code';
 
 import {makeColors} from '../../../hooks/make-colors.js';
 
@@ -43,58 +43,63 @@ const {theme, problems} = makeColors({
   },
 });
 
-/** The name the backdrop is drawn under. */
-export const BACKDROP_SCENE = 'tide-pool';
+type AmbienceLayer = NonNullable<ThemeSound['ambience']>['layers'][number];
 
-/** The colours and the pool: what every version of the app can show. */
-export const BASE_LOOK: ThemeSetArgs = {
-  colors: theme,
-  backdrop: {scene: BACKDROP_SCENE, glass: {blur: 8, opacity: 0.74}},
+const PAINT_REFUSAL = "Desktop won't paint";
+
+const GLASS: ThemeBackdropGlass = {blur: 8, opacity: 0.74};
+
+const SAND_SPEECH_BUBBLE: NonNullable<ThemeStyle['UserMessage']> = {
+  color: '#2a2416',
+  backgroundColor: '#f5e3b0',
+  radius: [18, 18, 4, 18],
+  paddingX: 14,
+  paddingY: 9,
+  shadow: {y: 2, blur: 6, color: '#0b344633'},
 };
 
-/** The whole look. An older app may refuse the style or the sound. */
+const SURF: AmbienceLayer = {
+  wave: 'brown',
+  drone: true,
+  gain: 0.22,
+  filter: {type: 'lowpass', hz: 420, to: 900},
+  tremolo: {hz: 0.09, depth: 0.6},
+};
+
+const HISS: AmbienceLayer = {
+  wave: 'pink',
+  drone: true,
+  gain: 0.03,
+  filter: {type: 'highpass', hz: 4200},
+};
+
+const BUBBLES: AmbienceLayer = {
+  wave: 'sine',
+  notes: ['C6', 'E6', 'G6', 'A6'],
+  scatter: 0.2,
+  gain: 0.05,
+  glide: 7,
+  attack: 0.01,
+  release: 0.12,
+};
+
+export const BACKDROP_SCENE = 'tide-pool';
+
+export const BASE_LOOK: ThemeSetArgs = {
+  colors: theme,
+  backdrop: {scene: BACKDROP_SCENE, glass: GLASS},
+};
+
 export const FULL_LOOK: ThemeSetArgs = {
   ...BASE_LOOK,
   style: {
-    // what you say is written on sand, one corner square like a speech bubble
-    UserMessage: {
-      color: '#2a2416',
-      backgroundColor: '#f5e3b0',
-      radius: [18, 18, 4, 18],
-      paddingX: 14,
-      paddingY: 9,
-      shadow: {y: 2, blur: 6, color: '#0b344633'},
-    },
+    UserMessage: SAND_SPEECH_BUBBLE,
     ToolUse: {radius: 12},
   },
   sound: {
     ambience: {
       reverb: 0.25,
-      layers: [
-        // surf that swells and falls, a little hiss, a bubble now and then
-        {
-          wave: 'brown',
-          drone: true,
-          gain: 0.22,
-          filter: {type: 'lowpass', hz: 420, to: 900},
-          tremolo: {hz: 0.09, depth: 0.6},
-        },
-        {
-          wave: 'pink',
-          drone: true,
-          gain: 0.03,
-          filter: {type: 'highpass', hz: 4200},
-        },
-        {
-          wave: 'sine',
-          notes: ['C6', 'E6', 'G6', 'A6'],
-          scatter: 0.2,
-          gain: 0.05,
-          glide: 7,
-          attack: 0.01,
-          release: 0.12,
-        },
-      ],
+      layers: [SURF, HISS, BUBBLES],
     },
     cues: {
       send: {
@@ -156,7 +161,6 @@ export const FULL_LOOK: ThemeSetArgs = {
   },
 };
 
-/** What the desktop app would refuse to paint, if anything. */
-export const UNPAINTABLE: string | undefined = problems.find((line: string) =>
-  line.startsWith("Desktop won't paint"),
+export const UNPAINTABLE_WARNING: string | undefined = problems.find(
+  (line: string) => line.startsWith(PAINT_REFUSAL),
 );

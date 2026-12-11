@@ -1,6 +1,6 @@
 {
   "name": "little-tide-pool",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "test": "node test/clock.test.js && node test/sim.test.js && node test/session.test.js",
     "shaders": "node tools/stage_shaders.js",
     "pacing": "node tools/pacing.js",
+    "check": "node tools/harness/check.js",
     "lint": "eslint . && prettier --check .",
     "format": "eslint --fix . ; prettier --write ."
   },

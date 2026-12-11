@@ -1,11 +1,16 @@
-// The Google JavaScript and TypeScript style guides, as far as a linter can
-// hold code to them. Prettier (.prettierrc.json) holds the layout: two
-// spaces, single quotes, semicolons, 80 columns, no space inside braces.
 import js from '@eslint/js';
 import globals from 'globals';
 import ts from 'typescript-eslint';
 
-const GOOGLE = {
+import {
+  COMMENT_RULE_FILES,
+  COMMENT_RULE_IGNORES,
+  harness,
+} from './tools/harness/eslint_rules.js';
+
+const NO_COMMENTS = 'error';
+
+const GOOGLE_STYLE_RULES = {
   'no-var': 'error',
   'prefer-const': ['error', {destructuring: 'all'}],
   'one-var': ['error', 'never'],
@@ -24,13 +29,59 @@ const GOOGLE = {
   'no-extend-native': 'error',
   'no-with': 'error',
   'no-unused-vars': ['error', {args: 'none', caughtErrors: 'none'}],
+  'no-empty': ['error', {allowEmptyCatch: true}],
+};
+
+const SURFACE_ELEMENTS_ARE_UNTYPED = {
+  '@typescript-eslint/no-explicit-any': 'off',
+};
+
+const DOMAIN_READS_NO_CLOCK_AND_NO_IO = {
+  'no-restricted-globals': [
+    'error',
+    ...[
+      'Date',
+      'performance',
+      'setTimeout',
+      'setInterval',
+      'clearTimeout',
+      'clearInterval',
+      'requestAnimationFrame',
+      'localStorage',
+      'sessionStorage',
+      'document',
+      'window',
+      'navigator',
+      'fetch',
+      'console',
+      'process',
+    ].map(name => ({
+      name,
+      message: 'The domain reads no clock and no I/O: hand it in.',
+    })),
+  ],
+  'no-restricted-properties': [
+    'error',
+    {
+      object: 'Math',
+      property: 'random',
+      message: 'The domain takes its randomness handed in.',
+    },
+  ],
 };
 
 export default [
   {
+    linterOptions: {
+      noInlineConfig: true,
+      reportUnusedDisableDirectives: 'error',
+    },
+  },
+  {
     ignores: [
       'node_modules/',
       'covers/',
+      '_emu/',
       '.claude-plugin/',
       'hooks/make-colors.js',
       'hooks/make-colors.d.ts',
@@ -38,13 +89,13 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ['**/*.js'],
+    files: ['**/*.js', '**/*.mjs', '**/*.cjs'],
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: 'module',
       globals: {...globals.browser, ...globals.node},
     },
-    rules: GOOGLE,
+    rules: GOOGLE_STYLE_RULES,
   },
   ...ts.configs.recommended.map(config => ({
     ...config,
@@ -53,14 +104,28 @@ export default [
   {
     files: ['**/*.ts', '**/*.tsx'],
     rules: {
-      ...GOOGLE,
+      ...GOOGLE_STYLE_RULES,
       'no-unused-vars': 'off',
       '@typescript-eslint/no-unused-vars': [
         'error',
         {args: 'none', caughtErrors: 'none'},
       ],
-      // the surface hands out its elements untyped, and JSX compiles to `h`
-      '@typescript-eslint/no-explicit-any': 'off',
+      ...SURFACE_ELEMENTS_ARE_UNTYPED,
     },
+  },
+  {
+    files: ['**/*.js', '**/*.mjs', '**/*.cjs', '**/*.ts', '**/*.tsx'],
+    plugins: {harness},
+    rules: {'harness/layers': 'error'},
+  },
+  {
+    files: ['src/domain/**'],
+    rules: DOMAIN_READS_NO_CLOCK_AND_NO_IO,
+  },
+  {
+    files: COMMENT_RULE_FILES,
+    ignores: COMMENT_RULE_IGNORES,
+    plugins: {harness},
+    rules: {'harness/no-comments': NO_COMMENTS},
   },
 ];

@@ -1,0 +1,6 @@
+.claude/worktrees/
+.claude/launch.json
+.claude/settings.local.json
+.claude/*.png
+.claude/**/*.png
+tidepool/tools/harness/.check-stamp

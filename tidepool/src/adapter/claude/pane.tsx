@@ -1,9 +1,3 @@
-/**
- * @fileoverview The game as a pane beside the conversation: the pool itself
- * on top, the counters and what can be done in it underneath, then a page of
- * buttons for everything else.
- */
-
 import type {RenderElement} from 'claude-code';
 
 import * as sim from '../../domain/sim.js';
@@ -15,19 +9,12 @@ import {
 import {presentHud} from '../../presenter/hud.js';
 import {BUY_MODES, PORTRAIT_SIZE, type Game, type Tab} from './game.js';
 
-/** What the pane asks of whoever hosts it. */
 export type PaneHost = {
-  /** The elements of the surface the pane is drawn on. */
   elements: any;
-  /** Runs one thing the player did, then saves and redraws. */
   act(change: () => void): () => Promise<void>;
-  /** The save as text, shown on the save page. */
   savedText: string;
-  /** The moment of this drawing; a new picture moves on from it. */
   now: number;
-  /** Whether the pane is in its small seat, where only a glance fits. */
   isGlance: boolean;
-  /** Whether the surface shows pictures; a terminal does not. */
   hasPictures: boolean;
 };
 
@@ -48,14 +35,17 @@ const TAB_TEXT: Record<Tab, string> = {
   save: 'setTitle',
 };
 
-/** The whole pane. */
+function shownTabs(hud: any): Tab[] {
+  const hasNest = hud.nest.isShown;
+  return TABS.filter(tab => tab !== 'nest' || hasNest);
+}
+
 export function renderPane(game: Game, host: PaneHost): RenderElement {
   const {Box, Text, Button} = host.elements;
   const t = game.t;
   const hud = presentHud(game.session, t, BUY_MODES[game.mode] ?? 1);
   const state = game.state;
-  // the residents' page is there once the first egg is
-  const tabs = TABS.filter(tab => tab !== 'nest' || hud.nest.isShown);
+  const tabs = shownTabs(hud);
   if (host.isGlance) {
     return (
       <Box flexDirection="column" gap="xs">
@@ -139,29 +129,21 @@ export function renderPane(game: Game, host: PaneHost): RenderElement {
   );
 }
 
-/** As wide as a picture may be asked for; the pane holds it to its own. */
-const POOL_WIDTH = 4096;
+const MOST_POOL_WIDTH_PX = 4096;
 
-/** The pool's height in the pane, and in the pane's small seat, in pixels. */
-const POOL_HEIGHT = 300;
-const GLANCE_HEIGHT = 150;
+const POOL_HEIGHT_PX = 300;
+const GLANCE_HEIGHT_PX = 150;
 
-/** Nothing at all, of the pool's size: it keeps the pool's room in the pane. */
-const ROOM = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"/>';
+const POOL_HEIGHT_HOLDER =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"/>';
 
-/**
- * The pool, as wide as the pane. It is a frame and not an image: the app
- * draws the pane afresh every second and makes a new image each time, which
- * starts its motion over, but keeps a frame whose source has not changed.
- * A frame takes the size it is given, so the picture fills it and is cropped.
- */
 function renderPool(game: Game, host: PaneHost): RenderElement | null {
   const {Box, Svg} = host.elements;
   if (!host.hasPictures) {
     return null;
   }
 
-  const height = host.isGlance ? GLANCE_HEIGHT : POOL_HEIGHT;
+  const height = host.isGlance ? GLANCE_HEIGHT_PX : POOL_HEIGHT_PX;
   const done = game.effectsPicture(host.now);
   const pools = game.panePictures(host.now);
   const layer = (key: string, picture: RenderElement | false) => (
@@ -177,15 +159,14 @@ function renderPool(game: Game, host: PaneHost): RenderElement | null {
     </Box>
   );
 
-  // The pool is a frame the app keeps going while its source and the boxes
-  // round it stay the same. It has two places, one over the other, both
-  // always there: a pool that looks new loads in the free one while the old
-  // picture still shows, so nothing blinks. An empty picture under them holds
-  // the height. What was just done lies over it all as a picture of its own, so
-  // that showing it does not start the pool again.
   return (
     <Box flexDirection="column">
-      <Svg source={ROOM} alt="" width={POOL_WIDTH} height={height} />
+      <Svg
+        source={POOL_HEIGHT_HOLDER}
+        alt=""
+        width={MOST_POOL_WIDTH_PX}
+        height={height}
+      />
       {pools.map((pool, place) =>
         layer(
           'pool-' + place,
@@ -194,7 +175,7 @@ function renderPool(game: Game, host: PaneHost): RenderElement | null {
               source={pool.source}
               alt={pool.alt}
               isInteractive
-              width={POOL_WIDTH}
+              width={MOST_POOL_WIDTH_PX}
               height={height}
             />
           ),
@@ -206,7 +187,7 @@ function renderPool(game: Game, host: PaneHost): RenderElement | null {
           <Svg
             source={done}
             alt={game.word}
-            width={POOL_WIDTH}
+            width={MOST_POOL_WIDTH_PX}
             height={height}
           />,
         )}
@@ -214,7 +195,6 @@ function renderPool(game: Game, host: PaneHost): RenderElement | null {
   );
 }
 
-/** What the pool has made, and how fast it is making more. */
 function renderCount(host: PaneHost, hud: any): RenderElement {
   const {Box, Text} = host.elements;
 
@@ -230,7 +210,6 @@ function renderCount(host: PaneHost, hud: any): RenderElement {
   );
 }
 
-/** The tide coming round and the bloom filling, as bars. */
 function renderMeters(host: PaneHost, hud: any): RenderElement {
   const {Box, Text, Progress} = host.elements;
   const rest = [hud.room.text, hud.pearls].filter(Boolean).join('  ·  ');
@@ -258,7 +237,6 @@ function renderMeters(host: PaneHost, hud: any): RenderElement {
   );
 }
 
-/** The one thing most worth doing now; nothing where there is none. */
 function renderNext(host: PaneHost, hud: any): RenderElement | null {
   const {Text} = host.elements;
   if (!hud.next) {
@@ -272,7 +250,6 @@ function renderNext(host: PaneHost, hud: any): RenderElement | null {
   );
 }
 
-/** A small portrait to stand beside a row, where pictures can be shown. */
 function renderPortrait(
   game: Game,
   host: PaneHost,
@@ -297,8 +274,7 @@ function renderPortrait(
 function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
   const {Box, Text, Button} = host.elements;
   const t = game.t;
-  // of the kinds still unknown, only the next one is worth a line
-  const nextUnknown = hud.cards.find((card: any) => card.isLocked);
+  const nextUnknownOnly = hud.cards.find((card: any) => card.isLocked);
 
   return (
     <Box flexDirection="column" gap="sm">
@@ -344,9 +320,9 @@ function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
             </Box>
           </Box>
         ))}
-      {nextUnknown && (
+      {nextUnknownOnly && (
         <Text size="footnote" dimColor>
-          ??? — {nextUnknown.info}
+          ??? — {nextUnknownOnly.info}
         </Text>
       )}
       <Box flexDirection="row" gap="sm" flexWrap="wrap">
@@ -377,7 +353,6 @@ function renderShop(game: Game, host: PaneHost, hud: any): RenderElement {
   );
 }
 
-/** The residents' page: one resident at a time, and what can be done for it. */
 function renderNest(game: Game, host: PaneHost, hud: any): RenderElement {
   const {Box, Text, Button, Progress, Svg} = host.elements;
   const nest = hud.nest;

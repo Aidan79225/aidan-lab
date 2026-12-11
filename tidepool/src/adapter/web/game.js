@@ -1,5 +1,4 @@
-// Little Tide Pool — drawing, input, saving. The rules live in sim.js.
-import {dayS, lightAt} from '../../domain/clock.js';
+import {lightAt, secondsIntoDay} from '../../domain/clock.js';
 import * as R from '../../domain/residents.js';
 import * as S from '../../domain/sim.js';
 import * as A from '../../presenter/art.js';
@@ -42,25 +41,38 @@ import {
 const $ = id => document.getElementById(id);
 const SAVE_KEY = 'little-tide-pool.v1';
 
-// Where a portal SDK (ads, gameplay events) gets wired in at submission time.
-const Platform = window.Platform || {
+const BUBBLE_REACH_PX = 36;
+const VISITOR_REACH_U = 40;
+const PICK_UP_REACH_U = 30;
+const WALKER_AIM_ABOVE_U = 10;
+const CARRY_AFTER_PX = 8;
+const TAP_RUN_WITHIN_S = 0.6;
+const SPRAY_EVERY_TAPS = 10;
+const TOAST_MS = 2200;
+const FLOATS_KEPT = 30;
+const MOST_PIXEL_RATIO = 2;
+const LONGEST_FRAME_S = 0.5;
+const REFRESH_WORDS_MS = 200;
+const SAVE_EVERY_MS = 10000;
+const WASH_S = 1.3;
+const TIDE_EASE_PER_S = 0.8;
+const SINK_U_PER_S = 75;
+const ARRIVED_PX = 0.4;
+const DIALOG_POLL_MS = 300;
+const DECOR_BAND = 0.62;
+const DECOR_DEEPEST = 1.5;
+
+const NO_PORTAL = {
   gameplayStart() {},
   gameplayStop() {},
   happyTime() {},
 };
+const portal = window.Platform || NO_PORTAL;
 
-// ---------- text ----------
 let lang = languageFor(navigator.language);
 const t = makeTranslator(() => lang);
 
-// ---------- the clock ----------
-/**
- * For looking only: `?at=2026-06-21T18:00` starts the page's clock at that
- * moment (local time unless it says otherwise), and `&speed=600` runs it
- * that many times as fast, to watch the light and the tide go by. Such a
- * page saves nothing.
- */
-const LOOK = (() => {
+const LOOK_ONLY_CLOCK = (() => {
   const asked = new URLSearchParams(location.search);
   const at = Date.parse(asked.get('at') || '');
   const speed = Number(asked.get('speed'));
@@ -70,48 +82,46 @@ const LOOK = (() => {
   const began = Date.now();
   return {began, at: isNaN(at) ? began : at, speed: speed > 0 ? speed : 1};
 })();
-/** @return {number} The moment, in milliseconds: the only clock read here. */
 const nowMs = () =>
-  LOOK ? LOOK.at + (Date.now() - LOOK.began) * LOOK.speed : Date.now();
+  LOOK_ONLY_CLOCK
+    ? LOOK_ONLY_CLOCK.at +
+      (Date.now() - LOOK_ONLY_CLOCK.began) * LOOK_ONLY_CLOCK.speed
+    : Date.now();
 
-// ---------- state ----------
 const session = new Session(S.newState(nowMs()));
 const store = localSave(SAVE_KEY);
 let st = session.state;
-let muted = false;
-let musicOff = false;
-let mode = 1; // muted silences everything; musicOff leaves the effects on
-/** What the time away since the save came to, to tell of once the game starts. */
-let backPending = null;
-/** How many minutes east of UTC this machine's clock stands at a moment. */
+let isSilent = false;
+let isMusicOff = false;
+let mode = 1;
+let timeAwayToTellAtStart = null;
 const zoneAt = ms => -new Date(ms).getTimezoneOffset();
-/** Puts the pool at this moment on the player's clock, time having passed. */
 const keepTime = () => {
   const now = nowMs();
   session.keepTime(now, zoneAt(now));
 };
 
-const lean = map =>
+const isDecorKey = key => /^d\d+$/.test(key);
+const carriedForKeeping = map =>
   Object.fromEntries(
     Object.entries(map)
-      .filter(e => !/^d\d+$/.test(e[0]))
+      .filter(e => !isDecorKey(e[0]))
       .map(e => [
         e[0],
         {dx: e[1].dx, dy: e[1].dy, lx: 0, ly: 0, swim: e[1].swim},
       ]),
   );
-// set while a loaded save is waiting for the page to restart, and on a page that is only looked at
-let stopSaving = LOOK !== null;
+let isSavingOff = LOOK_ONLY_CLOCK !== null;
 const snapshot = () => ({
   st,
-  muted,
-  musicOff,
+  muted: isSilent,
+  musicOff: isMusicOff,
   lang,
-  moved: lean(moved),
+  moved: carriedForKeeping(moved),
   movedAway,
 });
 function save() {
-  if (stopSaving) {
+  if (isSavingOff) {
     return;
   }
   st.last = nowMs();
@@ -130,8 +140,8 @@ function load() {
   }
   session.adopt(kept);
   st = session.state;
-  muted = !!raw.muted;
-  musicOff = !!raw.musicOff;
+  isSilent = !!raw.muted;
+  isMusicOff = !!raw.musicOff;
   if (isLanguage(raw.lang)) {
     lang = raw.lang;
   }
@@ -145,18 +155,24 @@ function load() {
     };
   }
   Object.assign(movedAway, raw.movedAway);
-  // the time away passes here, so that the pool stands at this moment from
-  // its first picture on; what it came to is told when the game starts
-  backPending = session.welcomeBack(secondsAway(st, nowMs()));
+  timeAwayToTellAtStart = session.welcomeBack(secondsAway(st, nowMs()));
 }
 
-// ---------- sound ----------
+function ignoringNoAudio(play) {
+  try {
+    play();
+  } catch (e) {}
+}
+function playMusicIfWanted() {
+  ignoringNoAudio(() => Music.setMusic(!isSilent && !isMusicOff));
+}
+
 let ac = null;
 function beep(freq, dur, vol) {
-  if (muted) {
+  if (isSilent) {
     return;
   }
-  try {
+  ignoringNoAudio(() => {
     ac = ac || Music.context();
     const o = ac.createOscillator();
     const g = ac.createGain();
@@ -167,19 +183,16 @@ function beep(freq, dur, vol) {
     o.connect(g).connect(ac.destination);
     o.start();
     o.stop(ac.currentTime + dur);
-  } catch (e) {
-    /* no audio is fine */
-  }
+  });
 }
 
-// ---------- pool canvas (the shapes themselves are in art.js) ----------
 const cv = $('pool');
 const cx = cv.getContext('2d');
 let W = 300;
 let H = 300;
 let tideLevel = 0;
 let scene = null;
-let washT = -1;
+let washSeconds = -1;
 const floats = [];
 const ripples = [];
 const sparks = [];
@@ -189,11 +202,11 @@ const tap = {x: 0, y: 0, t: -9};
 const moved = {};
 const movedAway = {};
 const things = [];
-let held = null; // creatures you have carried somewhere, and the one in your hand
+let inHand = null;
 const hearts = [];
 let nextHeart = 0;
-let combo = 0;
-let lastTap = -9;
+let tapRun = 0;
+let lastTapAt = -9;
 let reveal = null;
 
 function canvasLayer(w, h, dpr) {
@@ -206,7 +219,7 @@ function canvasLayer(w, h, dpr) {
 }
 function resize() {
   const box = cv.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, MOST_PIXEL_RATIO);
   W = Math.max(50, box.width);
   H = Math.max(50, box.height);
   cv.width = Math.round(W * dpr);
@@ -221,14 +234,14 @@ const surfaceY = () => surfaceYOf(H, tideLevel);
 function drawPool(tm, r) {
   if (scene.level !== st.level || scene.hab !== st.hab) {
     resize();
-  } // an expanded pool has more growing in it
+  }
   const view = {
     W,
     H,
     scene,
     st,
     session,
-    held,
+    inHand,
     tideLevel,
     things,
     tap,
@@ -239,10 +252,10 @@ function drawPool(tm, r) {
     ripples,
     floats,
     moved,
-    washT,
+    washSeconds,
     reveal,
     nextHeart,
-    molts,
+    shedShells,
   };
   paintPool(cx, view, tm, r);
   reveal = view.reveal;
@@ -250,8 +263,7 @@ function drawPool(tm, r) {
   resSpots = view.resSpots || {};
 }
 
-// bubbles rising off the sand: something was bought, or something worth celebrating happened
-function burst(count, gold) {
+function bubblesOffTheSand(count, gold) {
   for (let i = 0; i < count; i++) {
     sparks.push({
       x: W * (0.08 + Math.random() * 0.84),
@@ -264,36 +276,37 @@ function burst(count, gold) {
     });
   }
 }
-const calm =
+function restartAnimation(element, className) {
+  element.classList.remove(className);
+  void element.offsetWidth;
+  element.classList.add(className);
+}
+const prefersNoShaking =
   window.matchMedia &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches; // no shaking for those who ask
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function shake() {
-  if (calm) {
+  if (prefersNoShaking) {
     return;
   }
-  const s = $('stage');
-  s.classList.remove('shake');
-  void s.offsetWidth;
-  s.classList.add('shake');
+  restartAnimation($('stage'), 'shake');
 }
 let toastTimer = 0;
 function toast(text, gold) {
   const el = $('toast');
   el.textContent = text;
   el.className = gold ? 'gold' : '';
-  void el.offsetWidth;
-  el.classList.add('show');
+  restartAnimation(el, 'show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => el.classList.remove('show'), TOAST_MS);
 }
 
-function pulse(x, y, amount, big) {
+function showGain(x, y, amount, big) {
   floats.push({
     x,
     y,
     a: 0,
     big,
-    size: floatSize(big, combo),
+    size: floatSize(big, tapRun),
     text: '+' + S.fmt(amount),
   });
   ripples.push({x, y, a: 0});
@@ -310,24 +323,21 @@ function pulse(x, y, amount, big) {
       gold: big,
     });
   }
-  if (floats.length > 30) {
+  if (floats.length > FLOATS_KEPT) {
     floats.shift();
   }
   if (big) {
     shake();
   }
   if (big) {
-    const n = $('n');
-    n.classList.remove('bump');
-    void n.offsetWidth;
-    n.classList.add('bump');
+    restartAnimation($('n'), 'bump');
   }
 }
 function collectDrift(d) {
   celebrateDrift(d, session.collectDrift(d));
 }
 function celebrateDrift(d, amount) {
-  pulse(d.px, d.py, amount, true);
+  showGain(d.px, d.py, amount, true);
   beep(880, 0.25, 0.08);
   beep(1320, 0.3, 0.05);
 }
@@ -343,9 +353,9 @@ function callVisitor(id) {
 function greet() {
   const v = session.visitor;
   const res = session.greet();
-  pulse(v.px, v.py, res.n, true);
+  showGain(v.px, v.py, res.n, true);
   hearts.push({...greetingHeart({x: v.px, y: v.py}, scene.u), a: 0});
-  burst(24, true);
+  bubblesOffTheSand(24, true);
   toast(
     t(
       res.pearl
@@ -360,7 +370,7 @@ function greet() {
   beep(784, 0.15, 0.07);
   setTimeout(() => beep(988, 0.15, 0.07), 100);
   setTimeout(() => beep(1319, 0.35, 0.07), 200);
-  Platform.happyTime();
+  portal.happyTime();
   refresh();
   save();
 }
@@ -368,40 +378,64 @@ const point = e => {
   const b = cv.getBoundingClientRect();
   return [e.clientX - b.left, e.clientY - b.top];
 };
-cv.addEventListener('pointerdown', e => {
-  const [x, y] = point(e);
-  const hit = session.drifts.find(d => Math.hypot(d.px - x, d.py - y) < 36);
-  if (hit) {
-    collectDrift(hit);
-    return;
-  }
-  if (
-    session.visitor &&
-    !session.visitor.caught &&
-    Math.hypot(session.visitor.px - x, session.visitor.py - y) < 40 * scene.u
-  ) {
-    greet();
-    return;
-  }
-  // a resident under the finger is petted
+function bubbleUnder(x, y) {
+  return session.drifts.find(
+    d => Math.hypot(d.px - x, d.py - y) < BUBBLE_REACH_PX,
+  );
+}
+function isVisitorUnder(x, y) {
+  const visitor = session.visitor;
+  return (
+    !!visitor &&
+    !visitor.caught &&
+    Math.hypot(visitor.px - x, visitor.py - y) < VISITOR_REACH_U * scene.u
+  );
+}
+function residentUnder(x, y) {
   for (const [uid, spot] of Object.entries(resSpots)) {
     if (Math.hypot(spot.x - x, spot.y - y) < spot.q) {
-      petResident(uid);
-      return;
+      return uid;
     }
   }
-  // a creature under the finger is picked up; a short touch only pets it
+  return null;
+}
+function creatureUnder(x, y) {
   let got = null;
-  let best = 30 * scene.u;
+  let best = PICK_UP_REACH_U * scene.u;
   for (const th of things) {
-    const d = Math.hypot(th.x - x, th.y - (th.swim ? 0 : 10 * scene.u) - y);
+    const aimAbove = th.swim ? 0 : WALKER_AIM_ABOVE_U * scene.u;
+    const d = Math.hypot(th.x - x, th.y - aimAbove - y);
     if (d < best) {
       best = d;
       got = th;
     }
   }
+  return got;
+}
+function tryPointerCapture(pointerId) {
+  try {
+    cv.setPointerCapture(pointerId);
+  } catch (err) {}
+}
+cv.addEventListener('pointerdown', e => {
+  const [x, y] = point(e);
+  const hit = bubbleUnder(x, y);
+  if (hit) {
+    collectDrift(hit);
+    return;
+  }
+  if (isVisitorUnder(x, y)) {
+    greet();
+    return;
+  }
+  const residentUid = residentUnder(x, y);
+  if (residentUid !== null) {
+    petResident(residentUid);
+    return;
+  }
+  const got = creatureUnder(x, y);
   if (got) {
-    held = {
+    inHand = {
       key: got.key,
       th: got,
       x: got.x,
@@ -412,11 +446,7 @@ cv.addEventListener('pointerdown', e => {
       sy: y,
       far: false,
     };
-    try {
-      cv.setPointerCapture(e.pointerId);
-    } catch (err) {
-      /* fine */
-    }
+    tryPointerCapture(e.pointerId);
     return;
   }
   if (y < surfaceY() - 6) {
@@ -425,13 +455,12 @@ cv.addEventListener('pointerdown', e => {
   tap.x = x;
   tap.y = y;
   tap.t = performance.now() / 1000;
-  // quick taps build a run: the notes climb and every tenth tap throws up a spray
   const nowT = performance.now() / 1000;
-  combo = nowT - lastTap < 0.6 ? combo + 1 : 0;
-  lastTap = nowT;
-  pulse(x, y, session.tap(), false);
-  beep(Math.min(1100, 500 + combo * 28), 0.08, 0.04);
-  if (combo > 0 && combo % 10 === 0) {
+  tapRun = nowT - lastTapAt < TAP_RUN_WITHIN_S ? tapRun + 1 : 0;
+  lastTapAt = nowT;
+  showGain(x, y, session.tap(), false);
+  beep(Math.min(1100, 500 + tapRun * 28), 0.08, 0.04);
+  if (tapRun > 0 && tapRun % SPRAY_EVERY_TAPS === 0) {
     ripples.push({x, y, a: -0.25}, {x, y, a: -0.5});
     for (let i = 0; i < 12; i++) {
       const ang = -Math.PI * (0.15 + Math.random() * 0.7);
@@ -451,97 +480,105 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => {
   const [x, y] = point(e);
-  if (!held) {
+  if (!inHand) {
     cv.style.cursor = things.some(
-      th => Math.hypot(th.x - x, th.y - y) < 30 * scene.u,
+      th => Math.hypot(th.x - x, th.y - y) < PICK_UP_REACH_U * scene.u,
     )
       ? 'grab'
       : '';
     return;
   }
-  if (Math.hypot(x - held.sx, y - held.sy) > 8) {
-    if (!held.far && held.key) {
+  if (Math.hypot(x - inHand.sx, y - inHand.sy) > CARRY_AFTER_PX) {
+    if (!inHand.far && inHand.key) {
       beep(520, 0.08, 0.04);
     }
-    held.far = true;
+    inHand.far = true;
   }
-  if (held.far && held.key) {
-    held.x = x + held.ox;
-    held.y = y + held.oy;
+  if (inHand.far && inHand.key) {
+    inHand.x = x + inHand.ox;
+    inHand.y = y + inHand.oy;
     cv.style.cursor = 'grabbing';
   }
 });
 function letGo(e) {
-  if (!held) {
+  if (!inHand) {
     return;
   }
-  const h = held;
+  const h = inHand;
   const [x, y] = point(e);
-  held = null;
+  inHand = null;
   cv.style.cursor = '';
   if (h.far && h.key) {
-    // set down where you let go; whoever lives on the sand sinks back to it
-    const fy = scene.fy;
-    const u = scene.u;
-    const th = things.find(q => q.key === h.key) || h.th; // its own path has moved on while it was held
-    const tx = Math.max(16 * u, Math.min(W - 16 * u, h.x));
-    const ty = th.swim
-      ? Math.max(surfaceY() + 20 * u, Math.min(fy - 8 * u, h.y))
-      : Math.max(fy + 8, Math.min(H - 6 * u, h.y));
-    if (h.th.decor !== undefined) {
-      // an ornament remembers its place for good
-      const d = st.decor[h.th.decor];
-      d.x = tx / W;
-      d.y = Math.max(0, Math.min(1.5, (ty - fy - 6) / ((H - fy) * 0.62)));
-      moved[h.key] = {dx: 0, dy: 0, lx: h.x - tx, ly: h.y - ty, swim: false};
-    } else {
-      moved[h.key] = {
-        dx: (tx - th.bx) / W,
-        dy: (ty - th.by) / H,
-        lx: h.x - tx,
-        ly: h.y - ty,
-        swim: th.swim,
-      };
-    }
-    save();
-    ripples.push({x: h.x, y: h.y, a: 0});
-    beep(392, 0.12, 0.05);
-    for (let i = 0; i < 6; i++) {
-      sparks.push({
-        x: h.x,
-        y: h.y,
-        vx: (Math.random() - 0.5) * 70,
-        vy: -20 - Math.random() * 50,
-        a: 0,
-        q: 1.5 + Math.random() * 2,
-        gold: false,
-      });
-    }
+    setDown(h);
     return;
   }
   if (h.th.decor !== undefined) {
-    const d = st.decor[h.th.decor];
-    d.f = d.f ? 0 : 1;
-    beep(520, 0.08, 0.05);
-    ripples.push({x: h.th.x, y: h.th.y - 12 * scene.u, a: 0});
-    save();
+    turnOrnament(h);
     return;
   }
-  // a pat on the head
+  patCreature(h, x, y);
+}
+function setDown(h) {
+  const fy = scene.fy;
+  const u = scene.u;
+  const asItIsNow = things.find(q => q.key === h.key) || h.th;
+  const tx = Math.max(16 * u, Math.min(W - 16 * u, h.x));
+  const ty = asItIsNow.swim
+    ? Math.max(surfaceY() + 20 * u, Math.min(fy - 8 * u, h.y))
+    : Math.max(fy + 8, Math.min(H - 6 * u, h.y));
+  if (h.th.decor !== undefined) {
+    const d = st.decor[h.th.decor];
+    d.x = tx / W;
+    d.y = Math.max(
+      0,
+      Math.min(DECOR_DEEPEST, (ty - fy - 6) / ((H - fy) * DECOR_BAND)),
+    );
+    moved[h.key] = {dx: 0, dy: 0, lx: h.x - tx, ly: h.y - ty, swim: false};
+  } else {
+    moved[h.key] = {
+      dx: (tx - asItIsNow.bx) / W,
+      dy: (ty - asItIsNow.by) / H,
+      lx: h.x - tx,
+      ly: h.y - ty,
+      swim: asItIsNow.swim,
+    };
+  }
+  save();
+  ripples.push({x: h.x, y: h.y, a: 0});
+  beep(392, 0.12, 0.05);
+  for (let i = 0; i < 6; i++) {
+    sparks.push({
+      x: h.x,
+      y: h.y,
+      vx: (Math.random() - 0.5) * 70,
+      vy: -20 - Math.random() * 50,
+      a: 0,
+      q: 1.5 + Math.random() * 2,
+      gold: false,
+    });
+  }
+}
+function turnOrnament(h) {
+  const d = st.decor[h.th.decor];
+  d.f = d.f ? 0 : 1;
+  beep(520, 0.08, 0.05);
+  ripples.push({x: h.th.x, y: h.th.y - 12 * scene.u, a: 0});
+  save();
+}
+function patCreature(h, x, y) {
   hearts.push({x: h.th.x, y: h.th.y - 22 * scene.u, a: 0, q: 5.5 * scene.u});
   tap.x = x;
   tap.y = y;
   tap.t = performance.now() / 1000;
-  pulse(x, y, session.tap(), false);
+  showGain(x, y, session.tap(), false);
   beep(740, 0.1, 0.05);
   setTimeout(() => beep(988, 0.12, 0.04), 70);
 }
 cv.addEventListener('pointerup', letGo);
 cv.addEventListener('pointercancel', letGo);
 
-// ---------- panel ----------
 const cards = {};
-function fill(el, text) {
+function setTextIfChanged(el, text) {
   if (el.textContent !== text) {
     el.textContent = text;
   }
@@ -592,7 +629,6 @@ function buildPanel() {
     const name = document.createElement('span');
     nameBox.appendChild(name);
     if (sp.eats) {
-      // the same picture as its prey's card, so the chain reads at a glance
       const eat = document.createElement('span');
       eat.className = 'eat';
       const pc = document.createElement('canvas');
@@ -624,10 +660,10 @@ function buildPanel() {
         return;
       }
       beep(firstEver ? 990 : 660, 0.12, 0.06);
-      burst(Math.min(k, 4) * 4, false);
+      bubblesOffTheSand(Math.min(k, 4) * 4, false);
       if (milestone) {
         toast(t('toastMile', t(sp.id), milestone), true);
-        burst(40, true);
+        bubblesOffTheSand(40, true);
         shake();
         beep(784, 0.18, 0.07);
         setTimeout(() => beep(1047, 0.3, 0.07), 120);
@@ -636,33 +672,29 @@ function buildPanel() {
       }
       if (firstEver) {
         reveal = {id: sp.id, t0: 0};
-        b.classList.remove('fresh');
-        void b.offsetWidth;
-        b.classList.add('fresh');
+        restartAnimation(b, 'fresh');
       }
-      b.classList.remove('pop');
-      void b.offsetWidth;
-      b.classList.add('pop');
+      restartAnimation(b, 'pop');
       if (firstEver) {
-        Platform.happyTime();
+        portal.happyTime();
       }
       refresh();
       save();
     };
     cards[sp.id] = {b, name, cost, info, barIn, own};
   }
-  fill(
+  setTextIfChanged(
     $('btnFold'),
     (document.body.classList.contains('folded') ? '▲ ' : '▼ ') + t('fold'),
   );
-  fill($('btnLang'), t('lang'));
+  setTextIfChanged($('btnLang'), t('lang'));
   const icon = d =>
     `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   $('btnMute').innerHTML = icon(
     '<path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/>' +
-      (muted
+      (isSilent
         ? '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'
-        : musicOff
+        : isMusicOff
           ? '<path d="M15.5 9a4.2 4.2 0 010 6"/>'
           : '<path d="M15.5 9a4.2 4.2 0 010 6M18.5 6.5a8 8 0 010 11"/>'),
   );
@@ -670,9 +702,9 @@ function buildPanel() {
     '<path d="M5 4.5A1.5 1.5 0 016.5 3H19v15H6.5A1.5 1.5 0 005 19.5z"/><path d="M19 18v3H6.5A1.5 1.5 0 015 19.5"/><path d="M9 8h6"/>',
   );
   $('btnBook').title = t('book');
-  fill($('bookClose'), t('close'));
-  fill($('resSheetClose'), t('close'));
-  if (resOpen) {
+  setTextIfChanged($('bookClose'), t('close'));
+  setTextIfChanged($('resSheetClose'), t('close'));
+  if (sheetOpenFor) {
     buildSheet();
   }
   $('btnReset').innerHTML = icon(
@@ -685,33 +717,33 @@ function buildPanel() {
 
 function refresh() {
   {
-    Music.setNight(lightAt(dayS(st.wall, st.zone)).night);
+    Music.setNight(lightAt(secondsIntoDay(st.wall, st.zone)).night);
   }
   const hud = presentHud(session, t, mode);
-  fill($('n'), hud.nutrients);
-  fill($('rate'), hud.rate);
+  setTextIfChanged($('n'), hud.nutrients);
+  setTextIfChanged($('rate'), hud.rate);
   const hm = $('chipHarmony');
-  fill(hm, hud.harmony.text);
+  setTextIfChanged(hm, hud.harmony.text);
   hm.className = hud.harmony.tone;
   hm.style.setProperty('--p', hud.harmony.progress + '%');
   $('btnBook').classList.toggle('badge', unseen > 0 || hud.canUpgrade);
   const td = $('chipTide');
-  fill(td, hud.cycle.text);
+  setTextIfChanged(td, hud.cycle.text);
   td.className = hud.cycle.isPeak ? 'high' : '';
   td.style.setProperty('--p', hud.cycle.progress + '%');
   const cp = $('chipCap');
-  fill(cp, hud.room.text);
+  setTextIfChanged(cp, hud.room.text);
   cp.className = hud.room.isFull ? 'warn' : '';
-  fill($('chipPearls'), hud.pearls);
+  setTextIfChanged($('chipPearls'), hud.pearls);
   for (const card of hud.cards) {
     const cd = cards[card.id];
     if (card.isLocked) {
       cd.b.className = 'card locked';
       cd.barIn.style.width = '0%';
-      fill(cd.name, '???');
-      fill(cd.cost, '');
-      fill(cd.own, '');
-      fill(cd.info, card.info);
+      setTextIfChanged(cd.name, '???');
+      setTextIfChanged(cd.cost, '');
+      setTextIfChanged(cd.own, '');
+      setTextIfChanged(cd.info, card.info);
       continue;
     }
     cd.b.className =
@@ -720,9 +752,9 @@ function refresh() {
       (cd.b.classList.contains('pop') ? ' pop' : '') +
       (cd.b.classList.contains('fresh') ? ' fresh' : '');
     cd.barIn.style.width = card.milestoneProgress + '%';
-    fill(cd.name, card.name);
-    fill(cd.own, card.owned ? String(card.owned) : '');
-    fill(cd.cost, card.cost);
+    setTextIfChanged(cd.name, card.name);
+    setTextIfChanged(cd.own, card.owned ? String(card.owned) : '');
+    setTextIfChanged(cd.cost, card.cost);
     cd.cost.style.setProperty('--p', card.affordProgress + '%');
     cd.info.textContent = card.info;
     if (card.eaten) {
@@ -741,28 +773,27 @@ function refresh() {
     }
   }
   const fo = $('btnFollow');
-  fill(fo, hud.follow.text);
+  setTextIfChanged(fo, hud.follow.text);
   fo.title = hud.follow.hint;
   fo.className = 'wide' + (hud.follow.canFollow ? ' can' : '');
   const ex = $('btnExpand');
-  fill(ex, hud.expand.text);
+  setTextIfChanged(ex, hud.expand.text);
   ex.className = 'wide' + (hud.expand.canExpand ? ' can' : '');
   const tn = $('btnTend');
   tn.hidden = !hud.tend.isShown;
-  fill(tn, hud.tend.text);
+  setTextIfChanged(tn, hud.tend.text);
   tn.title = hud.tend.hint;
   tn.className = 'wide' + (hud.tend.canTend ? ' can' : '');
   const sp = $('btnSpring');
   sp.hidden = !hud.spring.isReady;
   if (hud.spring.isReady) {
-    fill(sp, hud.spring.text);
+    setTextIfChanged(sp, hud.spring.text);
   }
-  fill($('hint'), hud.hint);
-  fill($('next'), hud.next);
+  setTextIfChanged($('hint'), hud.hint);
+  setTextIfChanged($('next'), hud.next);
   renderResidents(hud.nest);
 }
 
-// ---------- title screen ----------
 function drawTitle() {
   const lines = logoLines(lang);
   const big = lines.length === 1;
@@ -781,8 +812,8 @@ function drawTitle() {
     <g text-anchor="middle" font-weight="900" stroke-linejoin="round" style="font-family:inherit">
     <g transform="translate(0,12)">${layer('fill="#06324a" stroke="#06324a" stroke-width="26"')}</g>
     ${layer('fill="#0e5f80" stroke="#0e5f80" stroke-width="26"')}${layer('fill="url(#lg)" stroke="#ffffff" stroke-width="5" paint-order="stroke"')}</g></svg>`;
-  fill($('btnPlay'), t('play'));
-  fill($('tagline'), t('tagline'));
+  setTextIfChanged($('btnPlay'), t('play'));
+  setTextIfChanged($('tagline'), t('tagline'));
   const mc = $('mascots');
   const c = mc.getContext('2d');
   c.clearRect(0, 0, mc.width, mc.height);
@@ -798,43 +829,36 @@ function start() {
   started = true;
   document.body.classList.remove('intro');
   beep(660, 0.15, 0.06);
-  try {
-    Music.setMusic(!muted && !musicOff);
-  } catch (e) {
-    /* no audio is fine */
+  playMusicIfWanted();
+  portal.gameplayStart();
+  if (timeAwayToTellAtStart) {
+    tellBack(timeAwayToTellAtStart);
+    timeAwayToTellAtStart = null;
   }
-  Platform.gameplayStart();
-  if (backPending) {
-    tellBack(backPending);
-    backPending = null;
-  }
-  whenFree(() => {
-    // the day's shells, once nothing else is being said
+  onceNoDialogIsOpen(() => {
     const gift = session.claimDaily(new Date());
     if (gift) {
       dialog(
         t('dailyTitle'),
         t('dailyBody', gift.streak, gift.shells),
         [{label: t('ok'), primary: true}],
-        'spring',
+        'openShellInLight',
       );
       save();
     }
   });
 }
-function whenFree(fn) {
+function onceNoDialogIsOpen(fn) {
   if ($('modal').hidden) {
     fn();
   } else {
-    setTimeout(() => whenFree(fn), 300);
+    setTimeout(() => onceNoDialogIsOpen(fn), DIALOG_POLL_MS);
   }
 }
 $('btnPlay').onclick = start;
 
-// ---------- dialogs ----------
 const DIALOG_ART = {
-  spring(c) {
-    // the shell, open, in a wash of light
+  openShellInLight(c) {
     const g = c.createRadialGradient(120, 70, 5, 120, 70, 110);
     g.addColorStop(0, 'rgba(255,243,168,0.9)');
     g.addColorStop(1, 'rgba(255,243,168,0)');
@@ -850,8 +874,7 @@ const DIALOG_ART = {
       A.blob(c, p[0], p[1], p[2], p[2], 'rgba(255,255,255,0.9)');
     }
   },
-  back(c) {
-    // a moon, and a snail that slept through it
+  moonOverSleepingSnail(c) {
     A.blob(c, 186, 34, 18, 18, '#fff7d6');
     A.blob(c, 194, 28, 15, 15, '#1f6a86');
     for (const p of [
@@ -872,8 +895,8 @@ const DIALOG_ART = {
   },
 };
 function dialog(title, body, buttons, art) {
-  fill($('modalTitle'), title);
-  fill($('modalBody'), body);
+  setTextIfChanged($('modalTitle'), title);
+  setTextIfChanged($('modalBody'), body);
   $('modalText').hidden = true;
   const pic = $('modalArt');
   const pc = pic.getContext('2d');
@@ -893,7 +916,7 @@ function dialog(title, body, buttons, art) {
     }
     b.onclick = () => {
       $('modal').hidden = true;
-      Platform.gameplayStart();
+      portal.gameplayStart();
       if (bt.run) {
         bt.run();
       }
@@ -901,13 +924,12 @@ function dialog(title, body, buttons, art) {
     row.appendChild(b);
   }
   $('modal').hidden = false;
-  Platform.gameplayStop();
+  portal.gameplayStop();
 }
 function welcomeBack(seconds) {
   tellBack(session.welcomeBack(seconds));
   keepTime();
 }
-/** Says what a stretch away came to, if it came to anything. */
 function tellBack(timeAway) {
   const back = presentTimeAway(t, timeAway);
   if (!back) {
@@ -917,11 +939,10 @@ function tellBack(timeAway) {
     back.title,
     back.lines.join('\n'),
     [{label: t('ok'), primary: true}],
-    'back',
+    'moonOverSleepingSnail',
   );
 }
 
-// ---------- the book: what you have met, what you have done, what pearls buy ----------
 let bookTab = 'dex';
 let unseen = 0;
 const el = (tag, cls, text) => {
@@ -948,7 +969,6 @@ function renderBook() {
     ['ach', t('tabAch'), S.achCount(st) + '/' + S.ACHIEVEMENTS.length],
     ['pearl', t('tabPearl'), S.pearlsFree(st)],
     ['decor', t('tabDecor'), st.decor.length + '/' + S.DECOR_MAX],
-    // the forms residents have taken, once there is a first
     ...(forms.seen
       ? [['forms', t('tabForms'), forms.seen + '/' + forms.total]]
       : []),
@@ -1058,7 +1078,7 @@ function renderBook() {
         }
         st.decor[i].x = 0.3 + Math.random() * 0.4;
         st.decor[i].y = 0.3 + Math.random() * 0.5;
-        moved['d' + i] = {dx: 0, dy: 0, lx: 0, ly: -H * 0.4, swim: false}; // it sinks into place
+        moved['d' + i] = {dx: 0, dy: 0, lx: 0, ly: -H * 0.4, swim: false};
         $('book').hidden = true;
         toast(t('toastDecor', t('d_' + d.id)), true);
         beep(660, 0.12, 0.06);
@@ -1097,7 +1117,7 @@ function renderBook() {
     );
     const list = S.ACHIEVEMENTS.slice().sort(
       (a, b) => (st.ach[a.id] ? 1 : 0) - (st.ach[b.id] ? 1 : 0),
-    ); // what is still to do comes first
+    );
     for (const a of list) {
       const done = !!st.ach[a.id];
       const v = Math.min(a.n, S.achValue(st, a.kind));
@@ -1112,7 +1132,13 @@ function renderBook() {
       row.append(
         el('span', 'tick', done ? '✓' : ''),
         text,
-        el('small', '', done ? '+2%' : S.fmt(v) + '/' + S.fmt(a.n)),
+        el(
+          'small',
+          '',
+          done
+            ? '+' + Math.round(S.ACH_BONUS * 100) + '%'
+            : S.fmt(v) + '/' + S.fmt(a.n),
+        ),
       );
       body.appendChild(row);
     }
@@ -1186,7 +1212,7 @@ function goTo(hab) {
   if (hab === st.hab || !S.habOpen(st, hab)) {
     return;
   }
-  movedAway[st.hab] = lean(moved);
+  movedAway[st.hab] = carriedForKeeping(moved);
   for (const k of Object.keys(moved)) {
     delete moved[k];
   }
@@ -1195,10 +1221,10 @@ function goTo(hab) {
   delete movedAway[hab];
   for (const sp of S.SPECIES) {
     seen[sp.id] = st.counts[sp.id];
-  } // nobody pops in: they were here all along
-  held = null;
+  }
+  inHand = null;
   reveal = null;
-  washT = 0;
+  washSeconds = 0;
   beep(330, 0.4, 0.06);
   beep(495, 0.6, 0.05);
   buildPanel();
@@ -1223,7 +1249,7 @@ $('btnExpand').onclick = () => {
   if (session.expand()) {
     beep(440, 0.2, 0.06);
     toast(t('toastExpand'), false);
-    burst(24, false);
+    bubblesOffTheSand(24, false);
     shake();
     refresh();
     save();
@@ -1243,7 +1269,7 @@ $('btnTend').onclick = () => {
 $('btnSpring').onclick = () =>
   dialog(
     t('springTitle'),
-    t('springBody', S.pearlsOnReset(st), S.pearlCap(st)),
+    t('springBody', S.pearlsOnReset(st), S.shellRoom(st)),
     [
       {label: t('cancel')},
       {
@@ -1254,18 +1280,18 @@ $('btnSpring').onclick = () =>
           for (const k of Object.keys(moved)) {
             delete moved[k];
           }
-          washT = 0;
+          washSeconds = 0;
           beep(330, 0.5, 0.07);
           beep(660, 0.7, 0.05);
-          Platform.happyTime();
+          portal.happyTime();
           refresh();
           save();
         },
       },
     ],
-    'spring',
+    'openShellInLight',
   );
-const pack = () => {
+const saveAsText = () => {
   save();
   return encodeSave(snapshot());
 };
@@ -1283,7 +1309,7 @@ $('btnReset').onclick = () =>
       label: t('copySave'),
       primary: true,
       run() {
-        const text = pack();
+        const text = saveAsText();
         const done = () => toast(t('copied'), true);
         const byHand = () => {
           dialog(t('setTitle'), t('copyHint'), [
@@ -1313,7 +1339,7 @@ $('btnReset').onclick = () =>
                   throw new Error('not a save');
                 }
                 window.removeEventListener('pagehide', save);
-                stopSaving = true;
+                isSavingOff = true;
                 location.reload();
               } catch (e) {
                 toast(t('badSave'), false);
@@ -1360,32 +1386,29 @@ $('btnLang').onclick = () => {
   refresh();
   save();
 };
-$('btnMute').onclick = () => {
-  // everything, then effects only, then silence
-  if (muted) {
-    muted = false;
-    musicOff = false;
-  } else if (!musicOff) {
-    musicOff = true;
+function nextSoundState() {
+  if (isSilent) {
+    isSilent = false;
+    isMusicOff = false;
+  } else if (!isMusicOff) {
+    isMusicOff = true;
   } else {
-    muted = true;
+    isSilent = true;
   }
-  try {
-    Music.setMusic(!muted && !musicOff);
-  } catch (e) {
-    /* no audio is fine */
-  }
+}
+$('btnMute').onclick = () => {
+  nextSoundState();
+  playMusicIfWanted();
   buildPanel();
   save();
   beep(660, 0.1, 0.05);
 };
 
-// ---------- residents: a card for each, a sheet for one, a hand in the pool ----------
 let resSpots = {};
-const molts = []; // shells just molted out of, for the painter
+const shedShells = [];
 const MOLTS_KEPT = 6;
-let resOpen = ''; // whose sheet is open
-let releasing = ''; // whose return to the sea is being asked about
+let sheetOpenFor = '';
+let askingToReleaseUid = '';
 const resCards = {};
 const nameOf = uid => {
   const resident = session.resident(uid);
@@ -1442,17 +1465,15 @@ function renderResidents(nest) {
     const card = resCards[r.uid];
     card.b.classList.toggle('ready', r.isReady);
     drawResFace(card.face, r.form, r.isAsleep);
-    fill(card.name, r.name);
-    fill(card.stage, r.stageLine);
-    fill(card.state, r.status);
+    setTextIfChanged(card.name, r.name);
+    setTextIfChanged(card.stage, r.stageLine);
+    setTextIfChanged(card.state, r.status);
     card.barIn.style.width = r.growth.progress + '%';
   }
-  if (resOpen) {
+  if (sheetOpenFor) {
     renderSheet(nest);
   }
 }
-// The sheet is built once when opened, and only its words and buttons change after: a name being
-// typed is not swept away by the next refresh.
 const SHEET_BUTTONS = [
   ['molt', 'pet', 'feed'],
   ['diet-shell', 'diet-fish', 'portion-full', 'portion-lean'],
@@ -1469,7 +1490,7 @@ function buildSheet() {
   input.maxLength = R.NAME_MAX;
   input.setAttribute('aria-label', t('resNameLabel'));
   input.onchange = () => {
-    session.renameResident(resOpen, input.value);
+    session.renameResident(sheetOpenFor, input.value);
     input.blur();
     refresh();
     save();
@@ -1515,7 +1536,7 @@ function buildSheet() {
   }
 }
 function renderSheet(nest) {
-  const r = nest.residents.find(one => one.uid === resOpen);
+  const r = nest.residents.find(one => one.uid === sheetOpenFor);
   if (!r) {
     closeResident();
     return;
@@ -1527,20 +1548,20 @@ function renderSheet(nest) {
     input.value = r.name;
   }
   input.disabled = !r.isKnown;
-  fill($('resForm'), r.stageLine);
-  fill($('resStatus'), r.status);
+  setTextIfChanged($('resForm'), r.stageLine);
+  setTextIfChanged($('resStatus'), r.status);
   $('resGrowth').hidden = !r.growth.text;
   $('resGrowth').firstChild.style.width = r.growth.progress + '%';
-  fill($('resGrowthText'), r.growth.text);
-  fill($('resWill'), r.will);
-  fill($('resGauge'), r.gauge);
-  fill($('resFork'), r.fork);
-  fill($('resHow'), r.how);
-  const isAsking = releasing === r.uid && r.canRelease;
-  fill($('resAsk'), isAsking ? r.releaseAsk : '');
-  fill($('resNote'), r.note);
-  fill($('resRoute'), r.route);
-  fill(
+  setTextIfChanged($('resGrowthText'), r.growth.text);
+  setTextIfChanged($('resWill'), r.will);
+  setTextIfChanged($('resGauge'), r.gauge);
+  setTextIfChanged($('resFork'), r.fork);
+  setTextIfChanged($('resHow'), r.how);
+  const isAsking = askingToReleaseUid === r.uid && r.canRelease;
+  setTextIfChanged($('resAsk'), isAsking ? r.releaseAsk : '');
+  setTextIfChanged($('resNote'), r.note);
+  setTextIfChanged($('resRoute'), r.route);
+  setTextIfChanged(
     $('resSlots'),
     [nest.slots, nest.slotNext, nest.gift, nest.stirred]
       .filter(Boolean)
@@ -1562,23 +1583,23 @@ function renderSheet(nest) {
   };
   for (const b of body.querySelectorAll('button[data-act]')) {
     const [text, isShown, can, on] = shown[b.dataset.act];
-    fill(b, text);
+    setTextIfChanged(b, text);
     b.hidden = !isShown;
     b.disabled = !can;
     b.className = on === 'primary' ? 'primary' : on ? 'on' : '';
   }
 }
 function openResident(uid) {
-  resOpen = uid;
-  releasing = '';
+  sheetOpenFor = uid;
+  askingToReleaseUid = '';
   buildSheet();
   $('resSheet').hidden = false;
   beep(600, 0.08, 0.05);
   refresh();
 }
 function closeResident() {
-  resOpen = '';
-  releasing = '';
+  sheetOpenFor = '';
+  askingToReleaseUid = '';
   $('resSheet').hidden = true;
 }
 $('resSheetClose').onclick = () => {
@@ -1592,16 +1613,15 @@ $('resSheet').onclick = e => {
 };
 $('resSheetBody').onclick = e => {
   const b = e.target.closest('button[data-act]');
-  const resident = session.resident(resOpen);
+  const resident = session.resident(sheetOpenFor);
   if (!b || b.disabled || !resident) {
     return;
   }
-  const uid = resOpen;
+  const uid = sheetOpenFor;
   const act = b.dataset.act;
   if (act === 'molt') {
     const molted = session.moltResident(uid, resident.form);
     if (molted) {
-      // the sheet steps aside, so the molt is seen in the pool
       closeResident();
       celebrateMolt(molted.uid, molted.from, molted.to);
     }
@@ -1624,14 +1644,14 @@ $('resSheetBody').onclick = e => {
   } else if (act === 'auto') {
     session.setAutoMolt(!st.res.auto);
   } else if (act === 'release') {
-    releasing = uid;
+    askingToReleaseUid = uid;
   } else if (act === 'release-no') {
-    releasing = '';
+    askingToReleaseUid = '';
   } else if (act === 'release-yes') {
     const name = nameOf(uid);
     if (session.releaseResident(uid, resident.form)) {
       toast(t('toastRelease', name), true);
-      burst(20, false);
+      bubblesOffTheSand(20, false);
       closeResident();
     }
   }
@@ -1639,7 +1659,6 @@ $('resSheetBody').onclick = e => {
   refresh();
   save();
 };
-// a pet: a heart every time, and it counts once the hand has rested
 function petResident(uid) {
   const spot = resSpots[uid];
   if (spot) {
@@ -1652,11 +1671,10 @@ function petResident(uid) {
     save();
   }
 }
-// a molt, by a hand or by itself: the old shell is left on the sand
 function celebrateMolt(uid, from, to) {
   const spot = resSpots[uid];
   if (spot) {
-    molts.push({
+    shedShells.push({
       uid,
       stage: R.stageOf(from),
       from,
@@ -1664,26 +1682,24 @@ function celebrateMolt(uid, from, to) {
       y: spot.foot,
       t: performance.now() / 1000,
     });
-    molts.splice(0, Math.max(0, molts.length - MOLTS_KEPT));
+    shedShells.splice(0, Math.max(0, shedShells.length - MOLTS_KEPT));
     hearts.push({...greetingHeart(spot, scene.u), a: 0});
   }
   const resident = session.resident(uid);
   if (resident) {
     toast(moltNews(t, resident, from, to), true);
   }
-  burst(30, true);
+  bubblesOffTheSand(30, true);
   beep(659, 0.15, 0.06);
   setTimeout(() => beep(988, 0.3, 0.06), 120);
-  Platform.happyTime();
+  portal.happyTime();
 }
 
-// ---------- loop ----------
 let prev = performance.now();
 let uiAt = 0;
 let saveAt = 0;
 let hiddenAt = 0;
-// what the session says happened, turned into light and sound
-const REACTIONS = {
+const LIGHT_AND_SOUND_FOR = {
   driftCollected(event) {
     celebrateDrift(event.drift, event.amount);
   },
@@ -1692,18 +1708,16 @@ const REACTIONS = {
   },
   bloom() {
     toast(t('toastBloom'), true);
-    burst(50, true);
+    bubblesOffTheSand(50, true);
     beep(523, 0.25, 0.06);
     setTimeout(() => beep(659, 0.25, 0.06), 130);
     setTimeout(() => beep(784, 0.45, 0.06), 260);
-    Platform.happyTime();
+    portal.happyTime();
   },
   note(event) {
-    // a note is named by its text
     toast(t(event.id), false);
   },
   peak() {
-    // the tide comes in with a splash against the walls
     toast(
       t(st.hab === 'reef' ? 'toastReef' : 'toastHigh', S.rates(st).tideMult),
       true,
@@ -1735,7 +1749,7 @@ const REACTIONS = {
     toast(t('toastAch', t('ach_' + a.kind, S.fmt(a.n))), true);
     beep(784, 0.15, 0.06);
     setTimeout(() => beep(1175, 0.3, 0.06), 110);
-    burst(18, true);
+    bubblesOffTheSand(18, true);
     if (!$('book').hidden) {
       renderBook();
     }
@@ -1765,7 +1779,6 @@ const REACTIONS = {
     }
   },
   residentAte(event) {
-    // a little splash where it ate
     const spot = resSpots[event.uid];
     if (spot) {
       ripples.push({x: spot.x, y: spot.y, a: 0});
@@ -1780,23 +1793,26 @@ const REACTIONS = {
         {label: t('habLater')},
         {label: t('habGo'), primary: true, run: () => goTo(event.id)},
       ],
-      'spring',
+      'openShellInLight',
     );
   },
 };
-const QUIET_BEFORE_START = {
+const SILENT_BEHIND_TITLE = {
   bloom: true,
   peak: true,
   residentAte: true,
   residentAsleep: true,
 };
 function react(event) {
-  if (REACTIONS[event.type] && (started || !QUIET_BEFORE_START[event.type])) {
-    REACTIONS[event.type](event);
+  if (
+    LIGHT_AND_SOUND_FOR[event.type] &&
+    (started || !SILENT_BEHIND_TITLE[event.type])
+  ) {
+    LIGHT_AND_SOUND_FOR[event.type](event);
   }
 }
 function frame(now) {
-  const dt = Math.min((now - prev) / 1000, 0.5);
+  const dt = Math.min((now - prev) / 1000, LONGEST_FRAME_S);
   prev = now;
   const tm = now / 1000;
   if ($('modal').hidden) {
@@ -1804,44 +1820,64 @@ function frame(now) {
       react(event);
     }
   }
-  // the rules read no clock: time has passed, and the pool is handed the moment
   keepTime();
+  settleCarried(dt);
+  ageEffects(dt);
+  easeTide(dt);
+
+  drawPool(tm, S.rates(st));
+  if (now - uiAt > REFRESH_WORDS_MS) {
+    uiAt = now;
+    refresh();
+  }
+  if (now - saveAt > SAVE_EVERY_MS) {
+    saveAt = now;
+    save();
+  }
+  requestAnimationFrame(frame);
+}
+function settleCarried(dt) {
   for (const k of Object.keys(moved)) {
-    // whatever was let go sinks, or swims, the rest of the way
     const m = moved[k];
     if (!m.lx && !m.ly) {
       continue;
     }
     m.lx *= Math.exp(-dt * 4);
-    if (Math.abs(m.lx) < 0.4) {
+    if (Math.abs(m.lx) < ARRIVED_PX) {
       m.lx = 0;
     }
     if (m.swim || m.ly > 0) {
       m.ly *= Math.exp(-dt * 3);
-      if (Math.abs(m.ly) < 0.4) {
+      if (Math.abs(m.ly) < ARRIVED_PX) {
         m.ly = 0;
       }
     } else {
-      m.ly = Math.min(0, m.ly + 75 * scene.u * dt);
+      m.ly = Math.min(0, m.ly + SINK_U_PER_S * scene.u * dt);
       if (m.ly === 0) {
-        const th = things.find(q => q.key === k);
-        if (th) {
-          for (let i = 0; i < 7; i++) {
-            sparks.push({
-              x: th.x,
-              y: th.y,
-              vx: (Math.random() - 0.5) * 80,
-              vy: -10 - Math.random() * 30,
-              a: 0,
-              q: 2 + Math.random() * 2,
-              gold: false,
-            });
-          }
-          beep(196, 0.08, 0.04);
-        }
+        landOnSand(k);
       }
     }
   }
+}
+function landOnSand(key) {
+  const th = things.find(q => q.key === key);
+  if (!th) {
+    return;
+  }
+  for (let i = 0; i < 7; i++) {
+    sparks.push({
+      x: th.x,
+      y: th.y,
+      vx: (Math.random() - 0.5) * 80,
+      vy: -10 - Math.random() * 30,
+      a: 0,
+      q: 2 + Math.random() * 2,
+      gold: false,
+    });
+  }
+  beep(196, 0.08, 0.04);
+}
+function ageEffects(dt) {
   for (const f of floats) {
     f.a += dt / EFFECT_SECONDS.float;
   }
@@ -1868,10 +1904,10 @@ function frame(now) {
       sparks.splice(i, 1);
     }
   }
-  if (washT >= 0) {
-    washT += dt;
-    if (washT > 1.3) {
-      washT = -1;
+  if (washSeconds >= 0) {
+    washSeconds += dt;
+    if (washSeconds > WASH_S) {
+      washSeconds = -1;
     }
   }
   while (floats.length && floats[0].a >= 1) {
@@ -1880,19 +1916,10 @@ function frame(now) {
   while (ripples.length && ripples[0].a >= 1) {
     ripples.shift();
   }
-  // the sea moves too slowly to need easing: this is for crossing to the other shore
-  tideLevel += (tideLevelOf(st) - tideLevel) * Math.min(1, dt * 0.8);
-
-  drawPool(tm, S.rates(st));
-  if (now - uiAt > 200) {
-    uiAt = now;
-    refresh();
-  }
-  if (now - saveAt > 10000) {
-    saveAt = now;
-    save();
-  }
-  requestAnimationFrame(frame);
+}
+function easeTide(dt) {
+  tideLevel +=
+    (tideLevelOf(st) - tideLevel) * Math.min(1, dt * TIDE_EASE_PER_S);
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -1923,7 +1950,7 @@ resize();
 refresh();
 requestAnimationFrame(frame);
 
-window.__tidepool = {
+const forAutomatedChecks = {
   get st() {
     return st;
   },
@@ -1935,4 +1962,5 @@ window.__tidepool = {
   get vis() {
     return session.visitor;
   },
-}; // for automated checks
+};
+window.__tidepool = forAutomatedChecks;

@@ -1,4 +1,3 @@
-// Little Tide Pool — every word the game says, in each language. The web page and the Claude mod both read it.
 const TEXT = {
   en: {
     title: 'Little Tide Pool',
@@ -306,7 +305,6 @@ const TEXT = {
     nextBuyNew: 'Buy your first {0} for {1}: a new kind will follow.',
     nextSave: 'Save for {0} ({1}): about {2} to go.',
     nextTap: 'Tap the water: {0} needs {1} more.',
-    // residents: raised from an egg, they eat from the pool and molt
     stage_slack: 'Slack Water',
     stage_ripple: 'Ripple',
     stage_swell: 'Swell',
@@ -753,7 +751,6 @@ const TEXT = {
     nextBuyNew: '養第一隻{0}（{1}），就會有新的生物出現。',
     nextSave: '存養分養{0}（{1}）：大約再等 {2}。',
     nextTap: '點點水面：養{0}還差 {1}。',
-    // residents: raised from an egg, they eat from the pool and molt
     stage_slack: '平潮',
     stage_ripple: '漣漪',
     stage_swell: '湧浪',

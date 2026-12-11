@@ -1,16 +1,6 @@
-/**
- * @fileoverview The book as plain values: what pearls buy, what the shore
- * can be arranged with, and the deeds done.
- */
-
 import * as R from '../domain/residents.js';
 import * as sim from '../domain/sim.js';
 
-/**
- * @param {!Object<string, *>} state
- * @param {function(string, ...*): string} t A translator.
- * @return {{head: string, upgrades: !Array<!Object<string, *>>}}
- */
 export function presentPearls(state, t) {
   const free = sim.pearlsFree(state);
   return {
@@ -33,11 +23,6 @@ export function presentPearls(state, t) {
   };
 }
 
-/**
- * @param {!Object<string, *>} state
- * @param {function(string, ...*): string} t A translator.
- * @return {{head: string, shells: string, pieces: !Array<!Object<string, *>>}}
- */
 export function presentDecor(state, t) {
   return {
     head: t('decorHead') + ' ' + t('decorFull', sim.DECOR_MAX),
@@ -56,11 +41,6 @@ export function presentDecor(state, t) {
   };
 }
 
-/**
- * @param {!Object<string, *>} state
- * @param {function(string, ...*): string} t A translator.
- * @return {{head: string, deeds: !Array<{text: string, isDone: boolean}>}}
- */
 export function presentDeeds(state, t) {
   const bonus = Math.round(sim.achCount(state) * sim.ACH_BONUS * 100);
   return {
@@ -72,14 +52,6 @@ export function presentDeeds(state, t) {
   };
 }
 
-/**
- * @param {!Object<string, *>} state
- * @param {function(string, ...*): string} t A translator.
- * @return {{head: string, seen: number, total: number,
- *     forms: !Array<{id: string, name: string, stageName: string,
- *     isSeen: boolean, note: string}>}} Every form a resident can take,
- *     named once one has been seen, and how many have been.
- */
 export function presentForms(state, t) {
   const seen = (state.res && state.res.seen) || {};
   const count = R.FORMS.filter(form => seen[form.id]).length;

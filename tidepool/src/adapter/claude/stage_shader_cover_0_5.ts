@@ -1,64 +1,3 @@
-// Written by tools/stage_shaders.js from stage_shader.ts, declaring a cover
-// of 0.5: change that file and run the tool again.
-/**
- * @fileoverview The stage's shader, over a still picture of the pool: the
- * stage's own, which leaves out of it every creature and all that moves by
- * the clock (stage.js lays its den out; the numbers here are the same, and
- * a test holds them to it). A picture that starts the stage lies for its
- * first few seconds under a cover of its own, the pool as a plain picture
- * shows it (pool_picture.js), which this shows as it is: where the first
- * dot is, the cover says so in its colour (`COVERED_R`). The game takes
- * the cover off (game.ts), handing the same picture without it, and this
- * starts over on that one and shows its den's creatures. The den, at the
- * picture's foot, carries the pool's foreground drawn small on black and
- * on white, dots that say where each creature stood and how it moves and
- * where in the player's day and the sea's tide the picture was painted for
- * and what the painter's clock was, and each kind of creature's one
- * drawing in an atlas on black and on white.
- *
- * Every frame, the day, the tide and the painter's clock are run on from
- * the dots by the seconds since the picture came. From the day, as the
- * painter has it (clock.js keeps its hours): how far into dusk and night
- * the pool is, which lights the whole picture, painted unlit, and where
- * the sun is. From the tide: how high the sea stands, up to which the
- * water is drawn over the picture's sky, between the rock walls, and by
- * daylight the shower that passes as it rises and the rainbow after. Each
- * creature is drawn where it is now, as the painter would have it:
- * swinging back and forth and up and down, facing the way it goes and
- * narrow as it turns, leaning about its foot, hopping, bobbing and
- * stretching, or riding the surface wave; as high as the tide has it; in
- * the order the painter put them down, behind the rock walls, under the
- * water's surface unless it floats, and lit as the pool is. The den is
- * hidden under sand drawn as the painter lays it, with what lies on it.
- *
- * All that moves under and on the water is drawn here too, as the painter
- * draws it and in its order, by its own numbers (a test holds each to the
- * painter's source): the shafts of light from the surface, worked out in a
- * small buffer and read in the pool's own pass; the light's lines on the
- * sand, den and all; the far school; the surface's two lines and, in rain,
- * the rings where drops land, under the creatures; and over them a bloom's
- * rising lights, the drifting specks, the bubbles, the foam and the
- * surface's sparkles. A bloom's gold is in the pool's light. What the
- * painter adds as light the app shows as a screen (svg_context.js), so
- * each such light is laid here as a paint that does the same (`shineOf`).
- * None of it shows within the rock walls, whose edge is a table here.
- *
- * So is the sky, in the painter's order and by its numbers: the sun and
- * its glow, the rainbow, the drifting clouds, the boat and the gulls, and
- * in rain a grey veil (laid in the pool's own pass) and the streaks, which
- * alone fall where the shader's own scattering puts them; each hidden by
- * the wave and by the rock walls as the painter's is. Over the creatures,
- * the dark weed in the bottom corners sways. And over the pool's light,
- * at night, as the painter draws them last: the stars, the moon, its path
- * on the water and the drifting specks' glow.
- *
- * Where it draws no creature on the stage's own picture, a dot by the
- * window's left edge, halfway up, says why in its colour (see
- * `FIRST_WRONG`). Where the shader does not play, the picture shows as it
- * is: under its cover the pool with its creatures in it, after that the
- * pool with nobody in it and the den at its foot.
- */
-
 import {
   PI,
   abs,
@@ -96,53 +35,35 @@ import {
 } from 'claude-code/shader';
 import type {Buffer, Spot} from 'claude-code/shader';
 
-/** 1 while the pool is in bloom, which no picture of the stage's shows:
- * the app eases it, and the bloom's gold and its lights are drawn here as
- * strong as it says, so they fade in and out. */
 const {bloom} = values({bloom: [0, 1]});
 
-/** The picture's own size, in its units. */
 const WIDTH = 800;
 const HEIGHT = 500;
 
-/** The den's top, the space round its parts, the side of one dot, how many
- * dots stand in a column, and where the grid of dots starts across. */
 const DEN_TOP = 416;
 const GAP = 2;
 const DOT = 3;
 const ROWS = 26;
 const DOTS_X = 166;
 
-/** The foreground's two small copies: their left edge, their tops, and how
- * much smaller they are. */
 const FRONT_X = 104;
 const FRONT_BLACK_Y = 418;
 const FRONT_WHITE_Y = 457.5;
 const FRONT_SCALE = 0.075;
 
-/** The first and last dot's colour, as bytes. */
 const KNOWN_R = 37;
 const KNOWN_G = 200;
 const KNOWN_B = 113;
 
-/** The colour that lies where the first dot is while the picture's cover
- * is over it, as bytes, and how near it the colour read must be, the three
- * lanes' distances summed: the cover's mark is wider than a dot and has no
- * other beside it, and a picture taken for covered only shows as it is. */
 const COVERED_R = 118;
 const COVERED_G = 106;
 const COVERED_B = 92;
 const COVERED_NEAR = 12;
 
-/** How many dots the header takes, each kind, and each creature. */
 const HEADER_DOTS = 19;
 const KIND_DOTS = 5;
 const CREATURE_DOTS = 7;
 
-/** The residents' meals (stage.js): where in the header their dots start,
- * how many residents' are told, the dots of each, what a prey's place says
- * where there is none, and how the first bite is kept: to a sixteenth of a
- * second, from so many seconds before the picture's moment. */
 const MEALS_FROM = 10;
 const EATERS = 3;
 const MEAL_DOTS = 3;
@@ -150,20 +71,11 @@ const NOBODY = 255;
 const MEAL_FINE = 16;
 const MEAL_BEFORE = 4;
 
-/** A meal as it is played (meal.js), in seconds about the bite: how long
- * before it the resident sets off, how long it stays at its prey, how long
- * it takes home; when another of the prey's kind comes out where the eaten
- * one was, and how long it takes to. How much a bite stretches it, and how
- * many bites; how far short of its prey its own place stops, for each
- * unit of its size; and how long its turn for home takes. */
 const MEAL_LEAD = 1.8;
 const MEAL_HOLD = 0.6;
 const MEAL_BACK = 1.4;
 const MEAL_TURN = 0.15;
 
-/** One that keeps to the floor hops for its prey (meal.js): how long before
- * the bite it leaves the floor, and after it is down again; and how little
- * one bobs, in the picture's units, that keeps to the floor. */
 const HOP = 0.45;
 const BOBS = 0.5;
 const REGROW_AT = 2.2;
@@ -172,10 +84,6 @@ const CHOMP = 0.16;
 const CHOMPS = 2;
 const MOUTH = 20;
 
-/** A bite's crumbs (meal.js, in the picture's units): how many, how long
- * they last, how large each begins and ends, how far out and up they go,
- * how far above the prey's place they start, how much flatter than wide
- * their ring is, and where round it the first goes. */
 const CRUMBS = 5;
 const CRUMB_S = 1.6;
 const CRUMB_SIZE = 6.75;
@@ -188,20 +96,14 @@ const CRUMB_TURN = 0.5;
 const CRUMB_NEAR = 0.6;
 const CRUMB_APART = 0.37;
 
-/** The most creatures, and the most kinds of drawing. */
 const MOST_CREATURES = 240;
 const MOST_KINDS = 64;
 
-/** The header's numbers are kept to a sixteenth, each kind's scale in the
- * atlas to a millionth. */
 const FINE = 16;
 const SCALE_FINE = 1e6;
 
-/** What a kind's last dot adds for a drawing turned a quarter round in the
- * atlas. */
 const TURNED = 8388608;
 
-/** The ranges a creature's numbers span (stage.js's `RANGES`). */
 const X_LOW = -400;
 const X_HIGH = 1200;
 const Y_LOW = -400;
@@ -213,7 +115,6 @@ const LEAN_HIGH = 0.5;
 const RATE_HIGH = 8;
 const UP_DOWN_HIGH = 64;
 
-/** What a creature does besides its swings, one bit each. */
 const TURNS = 1;
 const FLIPPED = 2;
 const LEANS = 4;
@@ -221,14 +122,10 @@ const HOPS = 8;
 const STRETCHES = 16;
 const FLOATS = 32;
 
-/** How much one that stretches as it bobs does. */
 const STRETCH = 0.05;
 
-/** As the painter turns a creature round: never narrower than this. */
 const NARROWEST = 0.18;
 
-/** The surface wave one that floats rides: two swells, each how far it moves
- * across, how high, and how fast in time. */
 const WAVE_ACROSS_0 = 0.03;
 const WAVE_ACROSS_1 = 0.011;
 const WAVE_HEIGHT_0 = 3;
@@ -236,34 +133,19 @@ const WAVE_HEIGHT_1 = 2;
 const WAVE_RATE_0 = 1.5;
 const WAVE_RATE_1 = -0.8;
 
-/** A whole turn, in radians. */
 const TURN = 6.283185307179586;
 
-/** The largest whole numbers a dot and half a dot say, and the two parts a
- * creature's first dot is split in. */
 const WHOLE = 16777215;
 const HALF_WHOLE = 4095;
 const TWO_THIRDS_WHOLE = 65535;
 const THIRD_WHOLE = 255;
 
-/** The stage's two clocks (stage.js, clock.js): how long the player's day
- * is, in seconds, and the sea's tide, low water to low water; and how high
- * the reef's water stands, always. */
 const DAY = 86400;
 const TIDE_S = 44700;
 const REEF_LEVEL = 0.5;
 
-/** How many seconds the painter's clock is wrapped to in its dot. */
 const TM_SPAN = 4096;
 
-/** Where in the day (clock.js's `lightAt`), 0 to 1 from six in the
- * morning, the night comes on, from the first to the second, and lifts,
- * from the third to the day's end; and where the dusk and the dawn are
- * deepest, and how far before that each reaches (the dusk after it too;
- * the dawn is gone by the day's end, so that nothing jumps where the next
- * begins). Each is an hour of clock.js's `LIGHT_HOURS` as a share of the
- * day, written whole: 17:45, 19:15 and 04:30; 18:00 and an hour and a
- * quarter; 05:30 and an hour. */
 const NIGHT_FROM = 0.4895833333333333;
 const NIGHT_FULL = 0.5520833333333334;
 const NIGHT_UNTIL = 0.9375;
@@ -272,26 +154,16 @@ const DUSK_REACH = 0.052083333333333336;
 const DAWN_AT = 0.9791666666666666;
 const DAWN_REACH = 0.041666666666666664;
 
-/** By when in the day the sun is back where it rises, and from when it
- * does (05:15): it is whole as the day ends. */
 const SUN_BACK = 0.96875;
 
-/** Where the water's surface stands (pool_painter.js's `surfaceYOf`), as
- * a share of the picture's height: at low tide, and how much higher at
- * high. */
 const SURFACE_LOW = 0.3;
 const SURFACE_TIDE = 0.12;
 
-/** The band the water's edge moves in (stage.js's `BAND`): its top, its
- * foot in the tide pool and on the reef, down to which the picture shows
- * sky, and how far past its foot the water is still drawn here. */
 const BAND_TOP = 84;
 const BAND_FOOT = 156;
 const BAND_FOOT_REEF = 130;
 const BAND_PAST = 2.5;
 
-/** The still water (art.js), down the band: from the first height to the
- * second, from the first colour to the second. */
 const WATER_TOP = 75;
 const WATER_MID = 266.25;
 const WATER_TOP_R = 88;
@@ -301,8 +173,6 @@ const WATER_MID_R = 36;
 const WATER_MID_G = 153;
 const WATER_MID_B = 182;
 
-/** The reef's water is tinted over that (art.js): at the picture's top,
- * the first colour so strong; by the height given, the second so strong. */
 const TINT_UNTIL = 375;
 const TINT_TOP_R = 90;
 const TINT_TOP_G = 255;
@@ -313,13 +183,6 @@ const TINT_FOOT_G = 225;
 const TINT_FOOT_B = 215;
 const TINT_FOOT = 0.16;
 
-/**
- * The rock walls (art.js's fore layer, in this picture): how far in from
- * the picture's left edge the left wall's edge stands, and from its right
- * edge the right wall's, at heights evenly apart from the first down; the
- * wall's colour at the picture's edge and so far in from it; and its
- * outline's colour and half its width.
- */
 const WALLS = table([
   [32.957, 15.417],
   [28.43, 31.724],
@@ -349,24 +212,10 @@ const WALL_EDGE_G = 45;
 const WALL_EDGE_B = 52;
 const WALL_EDGE_HALF = 1.15;
 
-/** How far in from either edge of the picture the walls reach in the band,
- * outline and all: only there are they drawn. */
 const WALL_REACH = 40;
 
-/** How far in from either edge of the picture the walls reach at their
- * widest, outline and all: only there does the pool's own pass ask whether
- * a wall hides the light in the water. */
 const WALL_WIDEST = 86;
 
-/**
- * What of the painter's scenery is put where art.js's `rnd` says, which
- * cannot be worked out here: its numbers, kept. The first rows are the
- * drifting specks, each its two numbers; beside the first of them, the
- * bloom's lights, each its two. Then the far school's fish, each where in
- * its crossing it starts, how deep it swims and how long it is; beside
- * them, how far across each of the surface's sparkles is. Then the bubbles,
- * each its two numbers.
- */
 const SCATTERED = table([
   [0.562, 0.800107, 0.948763, 0.779],
   [0.122, 0.818584, 0.767787, 0.498],
@@ -422,8 +271,6 @@ const SCATTERED = table([
   [0.508839, 0.805, 0, 0],
 ]);
 
-/** How many of each there are, and the row the school's fish and the
- * sparkles start at, and the bubbles. */
 const SPECKS = 30;
 const BLOOM_LIGHTS = 22;
 const SCHOOL = 11;
@@ -432,23 +279,8 @@ const BUBBLES = 10;
 const SCHOOL_ROW = 30;
 const BUBBLE_ROW = 42;
 
-/** How far past its edge each thing drawn as a shape reaches, so that its
- * edge is smooth. */
 const PAD = 1;
 
-/**
- * The shafts of light (pool_painter.js): how many; how far across the
- * first stands, as a share of the picture's width, and each next one; how
- * far either way each drifts, how fast, and how far apart in that they
- * are; how wide one is at its top, and every other one how much wider; how
- * far over the surface they start and under the sand's top they end; how
- * much wider than its top, as a share of it, each is at its foot, to either
- * side; how far the foot leans from the top when the sun stands at the
- * picture's edge, and where across the sky, as shares of its width, the sun
- * rises and how far it goes, by which share of the day; their colour, how
- * strong at their top at low tide, how much stronger at high, and how much
- * of that the night takes.
- */
 const SHAFTS = 5;
 const SHAFT_FIRST = 0.08;
 const SHAFT_APART = 0.21;
@@ -471,26 +303,12 @@ const SHAFT_ALPHA = 0.13;
 const SHAFT_TIDE = 0.09;
 const SHAFT_NIGHT = 0.6;
 
-/** The shafts are kept in a small picture of their own, read smoothly:
- * how far out of the nearest shaft each of its points is, across. Its
- * points stand so many across, so far apart, the first so far across the
- * picture, and so many down, from the shafts' top to their foot; each row
- * is shifted with the shafts' lean, so that they stand all but upright in
- * it. Where no shaft is near, it says this far. */
 const GLOW_COLUMNS = 128;
 const GLOW_ROWS = 32;
 const GLOW_FROM = -140;
 const GLOW_STEP = 8.5;
 const GLOW_FAR = 64;
 
-/**
- * The light's lines on the sand (pool_painter.js): how many, each drawn
- * from point to point, the first so far across, each next so much farther,
- * of which the walls hide all before the first here and after so many
- * more; how far under the sand's top the first line lies; its two swells,
- * each how far it moves across, how fast in time, how far apart in it the
- * lines are, and how high; half its thickness, its colour, and how strong.
- */
 const CAUSTICS = 6;
 const CAUSTIC_FROM = -10;
 const CAUSTIC_STEP = 14;
@@ -511,14 +329,6 @@ const CAUSTIC_G = 255;
 const CAUSTIC_B = 215;
 const CAUSTIC_ALPHA = 0.11;
 
-/**
- * The far school (pool_painter.js): how fast its fish cross, in crossings
- * a second, how far a crossing is, in widths of the picture, and how far
- * left of the picture it starts; how far up and down each bobs; how high a
- * fish's body is to its length; where behind its middle its tail starts
- * and ends, and how far up and down the tail's end reaches, all in its
- * lengths; its colour, and how strong.
- */
 const SCHOOL_PACE = 0.018;
 const SCHOOL_SPAN = 1.3;
 const SCHOOL_LEAD = 0.15;
@@ -532,16 +342,6 @@ const SCHOOL_G = 92;
 const SCHOOL_B = 122;
 const SCHOOL_ALPHA = 0.38;
 
-/**
- * The water's surface (pool_painter.js): its line along the wave, drawn
- * here in so many parts, half so thick and so strong, and a second line so
- * far under it, half so thick and so strong. The rain's rings on it: how
- * many, how many times a second each spreads anew, how wide and high one
- * starts and how much it grows, how far under the wave it lies, half its
- * line's thickness, and how strong it starts. When in the tide it rains,
- * as shares of it from low water (clock.js's `RAIN`): it comes on from the
- * first to the second, and stops from the third to the fourth.
- */
 const LINE_PARTS = 40;
 const LINE_HALF = 1.25;
 const LINE_ALPHA = 0.85;
@@ -562,15 +362,6 @@ const RAIN_FULL = 0.206;
 const RAIN_EASING = 0.226;
 const RAIN_UNTIL = 0.232;
 
-/**
- * A bloom (pool_painter.js): its gold over all the water, from one colour
- * so strong at the surface to another so strong at the picture's foot. Its
- * rising lights: the fewest seconds one takes to rise, and how many more
- * the slowest; how far across the first can stand, as a share of the
- * picture's width, and how far the last; how far each sways; how fast it
- * twinkles, and how far apart in that they are; its halo's size, colour and
- * strength; its heart's size, colour and strength.
- */
 const WASH_TOP_R = 255;
 const WASH_TOP_G = 220;
 const WASH_TOP_B = 120;
@@ -579,9 +370,6 @@ const WASH_FOOT_R = 255;
 const WASH_FOOT_G = 170;
 const WASH_FOOT_B = 190;
 const WASH_FOOT = 0.05;
-/** A full bloom's gold as `goldAt` has it, a paint as strong as its
- * green: at the surface where that stands highest, and at the picture's
- * foot. */
 const GOLD_TOP_R = 0.0955;
 const GOLD_TOP_G = 0.0863;
 const GOLD_TOP_B = 0.0793;
@@ -606,14 +394,6 @@ const HEART_G = 245;
 const HEART_B = 200;
 const HEART_ALPHA = 0.9;
 
-/**
- * The drifting specks (pool_painter.js): how fast they drift across, in
- * widths of the picture a second, and the least of that; how far under the
- * surface the highest floats; how fast each bobs, how far apart in that
- * they are and how far it bobs, as a share of the water's depth; the
- * smallest one's size and how much larger the largest; their colour, and
- * how strong.
- */
 const SPECK_PACE = 0.008;
 const SPECK_PACE_LEAST = 0.4;
 const SPECK_DOWN = 8;
@@ -627,16 +407,6 @@ const SPECK_G = 255;
 const SPECK_B = 250;
 const SPECK_ALPHA = 0.28;
 
-/**
- * The bubbles (pool_painter.js): the fewest seconds one takes to rise, and
- * how many more the slowest; the smallest one's size and how much larger
- * the largest; how far across the first can stand, as a share of the
- * picture's width, and how far the last; how fast each wobbles, how far
- * apart in that they are, and how far; how far under the surface it ends;
- * how strong its white is within, and on its edge, half so thick; its
- * shine, how far up and left of its middle, how large (both in its sizes)
- * and how strong.
- */
 const BUBBLE_RISE = 7;
 const BUBBLE_RISE_MORE = 6;
 const BUBBLE_SIZE = 2.5;
@@ -654,16 +424,6 @@ const SHINE_AT = 0.35;
 const SHINE_SIZE = 0.25;
 const SHINE_ALPHA = 0.8;
 
-/**
- * The foam on the surface (pool_painter.js): how many places a patch may
- * lie, the first so far across, each next so much farther; how thick the
- * foam is along the surface, two swells of it, each how far it moves
- * across and how fast in time, the second so much weaker, and how much the
- * high tide adds; from how thick it shows; its size where it just shows,
- * and how much larger for each more; how small it flutters to, by how
- * much, how far across that moves and how fast; how far over the wave it
- * lies, in its sizes; and how strong its white is.
- */
 const FOAMS = 73;
 const FOAM_FROM = -10;
 const FOAM_STEP = 11.25;
@@ -683,12 +443,6 @@ const FOAM_FLUTTER_RATE = 2;
 const FOAM_LIFT = 0.2;
 const FOAM_ALPHA = 0.9;
 
-/**
- * The surface's sparkles (pool_painter.js), which show from this high a
- * tide: how fast each twinkles, and how far apart in that they are; its
- * size at high tide; how far under the wave it lies; its colour, and how
- * strong.
- */
 const SPARKLE_FROM = 0.05;
 const SPARKLE_RATE = 3;
 const SPARKLE_APART = 2.1;
@@ -699,18 +453,6 @@ const SPARKLE_G = 250;
 const SPARKLE_B = 200;
 const SPARKLE_ALPHA = 0.95;
 
-/**
- * The sun (pool_painter.js), which crosses the sky as the shafts lean
- * away from it (`SUN_FROM`): how far down the picture it stands at its
- * lowest, as a share of the picture's height, and how much higher at its
- * highest; from when in the day it fades, and by when it is gone (17:30
- * and 18:30, clock.js's hours); its size
- * at its highest, and how much larger at its lowest; its green at its
- * highest, and how much less at its lowest; its glow's blue and its own,
- * likewise; from how many of its sizes out the glow fades, and to how
- * many; how strong the glow is within that, and the colour it fades
- * toward; and in how many parts round the sun the glow is drawn here.
- */
 const SUN_DOWN = 0.135;
 const SUN_CLIMB = 0.085;
 const SUN_FADES = 0.4791666666666667;
@@ -730,17 +472,6 @@ const SUN_GLOW_END_G = 240;
 const SUN_GLOW_END_B = 190;
 const SUN_PARTS = 16;
 
-/**
- * The rainbow (pool_painter.js): when in the tide it comes, from the first
- * to the second, and goes, from the third to the fourth (clock.js's
- * `BOW`); how far across
- * the picture its middle is, as a share of the picture's width, and how
- * far under the water's surface; its outermost band's size; half a band's
- * width, each band lying a whole width within the last; how strong; in
- * how many parts each band is drawn here, and from what angle off the
- * level, below which the water hides it; and its bands' colours, from the
- * outermost in.
- */
 const BOW_COMES = 0.23;
 const BOW_FULL = 0.236;
 const BOW_GOES = 0.256;
@@ -761,19 +492,6 @@ const BOW = table([
   [170, 120, 240],
 ]);
 
-/**
- * What crosses the sky from left to right and comes round again
- * (pool_painter.js), the clouds and the gulls: how far a crossing is, in
- * widths of the picture, and how far left of the picture it starts. The
- * clouds: how many; how fast the first crosses, in crossings a second, and
- * each next one how much faster; how far apart in their crossing they
- * start; how far down the first is, as a share of the picture's height,
- * and each next one how much lower; the first one's size, and each next
- * one how much larger; its three puffs, how far apart and how much lower
- * the outer two, how wide and how high each, all in its sizes; how much
- * darker the rain makes it, and how much bluer than grey it is; and how
- * strong.
- */
 const SKY_SPAN = 1.4;
 const SKY_LEAD = 0.2;
 const CLOUDS = 3;
@@ -792,17 +510,6 @@ const CLOUD_DARKER = 70;
 const CLOUD_BLUER = 8;
 const CLOUD_ALPHA = 0.85;
 
-/**
- * The rain (pool_painter.js): its grey veil over the sky, its colour and
- * how strong. Its streaks: how many; over how many widths of the picture
- * they are spread, evenly here, each moved by up to this share of the
- * space between two (the painter scatters them by `rnd`; no two may fall
- * side by side, where they would flicker); how many times a second the
- * slowest falls, and how many more the fastest; how far below the water's
- * surface a fall ends; how far left a streak drifts for each unit it
- * falls; how far left and down one reaches from its top; half its
- * thickness, its colour, and how strong.
- */
 const VEIL_R = 70;
 const VEIL_G = 90;
 const VEIL_B = 120;
@@ -822,18 +529,6 @@ const STREAK_G = 240;
 const STREAK_B = 255;
 const STREAK_ALPHA = 0.6;
 
-/**
- * The little boat on the horizon (pool_painter.js): how fast it sails, in
- * crossings a second, where in its crossing it starts, how far a crossing
- * is, in widths of the picture, and how far left of the picture it starts;
- * how far down the picture it sails, and how fast it bobs (one unit up and
- * down); its size, in which the rest is told. Its hull: how high, and how
- * far from the middle its foot ends at the bow and at the stern; its
- * colour. Its sails: how high over the boat's foot they start, and their
- * outer corners; how high the mainsail's top is and how far out its
- * corner; the jib's mast, how far behind the middle, its top and its
- * corner; and the jib's colour, the mainsail being white.
- */
 const BOAT_PACE = 0.004;
 const BOAT_START = 0.35;
 const BOAT_SPAN = 1.2;
@@ -857,20 +552,6 @@ const JIB_OUT = 0.7;
 const JIB_G = 179;
 const JIB_B = 160;
 
-/**
- * The gulls (pool_painter.js): how many; how fast the first crosses, in
- * crossings a second, and each next one how much faster; how far apart in
- * their crossing they start; how far down the first flies, as a share of
- * the picture's height, and each next one how much lower; how far up and
- * down each soars, and how fast; how far apart in that, and in their
- * flapping, they are; how far up and down a wing's tip flaps, and how
- * fast; the first one's size, and each next one how much larger; where a
- * wing bends toward, out and up, in its sizes; half its line's thickness,
- * its colour, and how strong by day; in how many parts each wing is drawn
- * here; and how far before its tip a wing starts, in halves of its
- * thickness: the painter's line ends round, and a square end that long
- * covers as much (a quarter of pi).
- */
 const GULLS = 3;
 const GULL_PACE = 0.022;
 const GULL_FASTER = 0.006;
@@ -894,15 +575,6 @@ const GULL_ALPHA = 0.8;
 const GULL_PARTS = 3;
 const GULL_CAP = 0.785;
 
-/**
- * The stars (pool_painter.js), which art.js's `rnd` places: each how far
- * across the picture, how far down the sky, and how large, each 0 to 1 and
- * no finer than here. Then: how far down the picture the sky of stars
- * reaches, as a share of the picture's height; the smallest one's size and
- * how much larger the largest; how fast each twinkles, and how far apart
- * in that they are; how strong one is at its faintest; how far over the
- * wave one must be to show; and their colour.
- */
 const STARS = table([
   [0.918, 0.1, 0.8],
   [0.649, 0.43, 0.1],
@@ -956,13 +628,6 @@ const STAR_R = 255;
 const STAR_G = 255;
 const STAR_B = 235;
 
-/**
- * The moon (pool_painter.js): where it stands, and its size; from how
- * many of its sizes out its glow fades, and to how many, the glow's colour
- * and how strong within; its own colour; and the dark that makes a
- * crescent of it, how far right and up of its middle and how large, in the
- * moon's sizes, and its colour.
- */
 const MOON_X = 240;
 const MOON_Y = 50;
 const MOON_SIZE = 16.25;
@@ -982,15 +647,6 @@ const DARK_R = 40;
 const DARK_G = 52;
 const DARK_B = 104;
 
-/**
- * The moon's path on the water (pool_painter.js), bars of light under
- * it: how many; how wide the first is at its widest, and each next one how
- * much narrower; how narrow each grows, as a share of that, how fast, and
- * how far apart in that they are; how far under the water's surface the
- * first lies, and each next one how much deeper; how far each sways from
- * side to side, and how fast; half a bar's height, its colour, and how
- * strong.
- */
 const PATH_BARS = 7;
 const PATH_WIDE = 32.5;
 const PATH_NARROWER = 3.75;
@@ -1007,11 +663,6 @@ const PATH_G = 220;
 const PATH_B = 255;
 const PATH_ALPHA = 0.22;
 
-/**
- * The drifting specks glow after dark (pool_painter.js), each where it
- * drifts: how fast each one's glow comes and goes; its glimmer's size,
- * colour and strength; and its spark's.
- */
 const GLIMMER_RATE = 1.3;
 const GLIMMER_SIZE = 7.5;
 const GLIMMER_R = 60;
@@ -1024,18 +675,6 @@ const SPARK_G = 255;
 const SPARK_B = 235;
 const SPARK_ALPHA = 0.8;
 
-/**
- * The dark weed in the picture's two bottom corners (pool_painter.js): how
- * many a side; how far in from the picture's edge the first stands, and
- * each next one how much farther; how high the first is, as a share of
- * the picture's height, and each next one how much lower; how fast each
- * sways, how far apart in that they are, and the right side's from the
- * left's; how far its tip sways, and how far it leans inward, as a share
- * of its height; half its width at its foot, and how far under the
- * picture's foot it starts; where its left edge bends toward, as shares
- * of its tip's sway and of its height, and its right edge; its colour,
- * and how strong; and in how many parts, foot to tip, each is drawn here.
- */
 const WEEDS = 5;
 const WEED_FIRST = 5;
 const WEED_APART = 18.75;
@@ -1058,47 +697,27 @@ const WEED_B = 58;
 const WEED_ALPHA = 0.86;
 const WEED_PARTS = 6;
 
-/** The pool's light is kept in a small picture of its own, read smoothly:
- * so many texels across and down, the first and last on the picture's
- * edges, so far apart, which puts a row on each of the dusk's stops. */
 const LIGHT_COLUMNS = 41;
 const LIGHT_ROWS = 51;
 const LIGHT_STEP_X = 20;
 const LIGHT_STEP_Y = 10;
 
-/** Where in a drawing, read back, it is this faint or fainter, it is taken
- * for clear water: the den's black and white, as the app draws them at the
- * pane's size, are never quite even. Fully there from the second. */
-const FAINT = 0.03;
-const SOLID = 0.12;
+const CLEAR_BELOW = 0.03;
+const SOLID_FROM = 0.12;
 
-/** How far in from the edges of the foreground's small copies they are read,
- * in the copies' units, and how their blurred edges are sharpened back. */
 const FRONT_INSET = 1;
 const FRONT_SOFT = 0.25;
 const FRONT_HARD = 0.75;
 
-/** Where the signal dot sits in from the window's left edge, and its size,
- * in points. */
 const SIGNAL_IN = 24;
 const SIGNAL_SIZE = 9;
 
-/** Why the dots are not read, as the dot's colour says: red, its first dot
- * is not the known colour; orange, it says more creatures or kinds than
- * there can be; purple, the last dot is not the known colour; blue, the
- * window is too narrow to show the whole den. And no dot at all: the
- * picture's cover lies over it, and nothing is amiss. */
 const FIRST_WRONG = 1;
 const COUNTS_WRONG = 2;
 const LAST_WRONG = 3;
 const CROPPED = 4;
 const COVERED = 5;
 
-/** The pool's light (pool_painter.js, after the foreground): its edges
- * darken toward a colour, from a ring about a point a little below the
- * middle out to a wider one; at dusk, a warm colour down the picture, at
- * the top, a third and three fifths of the way down, and the foot, each
- * how strong at the deepest dusk; at night, a blue all over. */
 const EDGE_X = 400;
 const EDGE_Y = 275;
 const EDGE_NEAR = 225;
@@ -1118,13 +737,9 @@ const NIGHT_G = 16;
 const NIGHT_B = 62;
 const NIGHT_ALPHA = 0.56;
 
-/** How far over the den's top the row its cover matches there lies, and
- * how far down that match fades. */
-const OVER = 1.5;
-const BLEND_DOWN = 4;
+const MATCH_ROW_ABOVE_DEN = 1.5;
+const MATCH_FADE = 4;
 
-/** The sand (art.js): from its top down to the picture's foot, it goes
- * from the first colour to the second. */
 const SAND_TOP = 400;
 const SAND_TOP_R = 245;
 const SAND_TOP_G = 227;
@@ -1133,42 +748,23 @@ const SAND_FOOT_R = 199;
 const SAND_FOOT_G = 168;
 const SAND_FOOT_B = 108;
 
-/** How many of the den's pixels a drawing's edge is blurred over there:
- * drawn larger, it is sharpened back to one pixel of the screen. Only an
- * edge that rises from clear to all but solid is sharpened fully, from
- * the first of these steps to the second: a shadow's or a fin's is left. */
 const EDGE_BLUR = 2;
 
 const EDGE_FROM = 0.5;
 const EDGE_TO = 0.8;
 
-/** The sand darkens as it goes down (art.js), toward this colour: none
- * from the first height, the most at the picture's foot. */
 const DEEP_R = 8;
 const DEEP_G = 40;
 const DEEP_B = 60;
 const DEEP_FROM = 360;
 const DEEP_MOST = 0.28;
 
-/** The reef's sand is whitened over that, from the first height, so much,
- * to the foot, so much and a little warmer. */
 const REEF_FROM = 410;
 const REEF_TOP = 0.3;
 const REEF_FOOT = 0.16;
 const REEF_FOOT_G = 240;
 const REEF_FOOT_B = 225;
 
-/**
- * What lies on the sand (art.js's `sandMarks`, in this picture): its
- * ripples, each from x, y to x + w, y, bowed up so far, drawn so thick, in
- * a colour so strong; its pebbles, each x, y, how far to either side and
- * which of their colours, as wide as high so much, edged so thick in a
- * colour so strong; its scallop shells, each x, y, how far turned and
- * which colour, a fan this wide, its edge so thick, its ribs so thick in
- * a colour so strong, and how far apart they turn. The light's lines on
- * the sand are not among them: they move by the clock, and the
- * `caustics` pass draws them.
- */
 const RIPPLES = table([
   [655.449, 481.448, 58.224],
   [213.15, 441.542, 31.426],
@@ -1236,22 +832,8 @@ const RIB_HALF = 0.4;
 const RIB_ALPHA = 0.6;
 const RIB_TURN = 0.28;
 
-/** How many windows the creatures may cover between them, at most: the
- * fullest pool, the reef, covers a little more than one. The app makes the
- * picture as much less sharp as this is more, so tools/stage_shaders.js
- * writes this file again declaring each lesser cover in COVERS (stage.js),
- * and the stage plays the least that its creatures fit in. */
 const COVER = 0.5;
 
-/** How many windows the most that each other pass draws may cover, its
- * shapes' pads and all: the light's lines on the sand; what else lies
- * under the creatures (the far school, the surface's lines, the rain's
- * rings); and what lies over them (a bloom's lights, specks, bubbles,
- * foam, sparkles); what is drawn on the sky (the most is a low sun's
- * glow at low water, in the shower as its rainbow comes: the day and the
- * tide turn each by itself, so any hour may meet any water); the dark weed
- * in the corners; and what shows after dark (stars, moon, the moon's path,
- * the specks' glow). */
 const CAUSTIC_COVER = 0.09;
 const UNDER_COVER = 0.065;
 const OVER_COVER = 0.089;
@@ -1259,11 +841,6 @@ const SKY_COVER = 0.25;
 const WEED_COVER = 0.054;
 const DARK_COVER = 0.093;
 
-/**
- * @param s A point in the picture, in its units, y down.
- * @return Where it is on the screen, 0 to 1 across and up: the picture
- *     fills the window and keeps its foot in it, as its root says.
- */
 const uvOf = (s: vec2): vec2 => {
   const k = max(size.x / WIDTH, size.y / HEIGHT);
   return vec2(
@@ -1272,20 +849,12 @@ const uvOf = (s: vec2): vec2 => {
   );
 };
 
-/**
- * @param uv A spot on the screen.
- * @return The point of the picture there, in its units, y down.
- */
 const pictureOf = (uv: vec2): vec2 => {
   const k = max(size.x / WIDTH, size.y / HEIGHT);
   const point = vec2(uv * size);
   return vec2((point.x - (size.x - WIDTH * k) * 0.5) / k, HEIGHT - point.y / k);
 };
 
-/**
- * @param index Which dot.
- * @return Its colour, as the picture shows it.
- */
 const dotColor = (index: number): vec4 => {
   const column = floor(index / ROWS);
   const row = index - column * ROWS;
@@ -1298,10 +867,6 @@ const dotColor = (index: number): vec4 => {
   return scene.sample(uv);
 };
 
-/**
- * @param index Which dot.
- * @return The whole number it says.
- */
 const wholeAt = (index: number): number => {
   const c = dotColor(index);
   return (
@@ -1311,10 +876,6 @@ const wholeAt = (index: number): number => {
   );
 };
 
-/**
- * @param index Which dot.
- * @return 1 if it is the known colour, else 0.
- */
 const isKnown = (index: number): number => {
   const c = dotColor(index);
   return abs(c.r * 255 - KNOWN_R) +
@@ -1325,10 +886,6 @@ const isKnown = (index: number): number => {
     : 0;
 };
 
-/**
- * @return 1 if the first dot's place shows the colour of a picture's cover,
- *     else 0.
- */
 const isCovered = (): number => {
   const c = dotColor(0);
   return abs(c.r * 255 - COVERED_R) +
@@ -1339,20 +896,11 @@ const isCovered = (): number => {
     : 0;
 };
 
-/** @return The top 12 bits of a whole number. */
 const highOf = (whole: number): number => floor(whole / (HALF_WHOLE + 1));
 
-/** @return The bottom 12 bits of a whole number. */
 const lowOf = (whole: number): number =>
   whole - highOf(whole) * (HALF_WHOLE + 1);
 
-/**
- * @param whole A field's whole number.
- * @param low The low end of the range it spans.
- * @param high The high end.
- * @param most The largest whole number the field holds.
- * @return What it says.
- */
 const valueOf = (
   whole: number,
   low: number,
@@ -1360,68 +908,28 @@ const valueOf = (
   most: number,
 ): number => low + ((high - low) * whole) / most;
 
-/**
- * @param flags A creature's flags.
- * @param bit One of them.
- * @return Whether it is set.
- */
 const has = (flags: number, bit: number): boolean =>
   mod(floor(flags / bit), 2) > 0.5;
 
-/** How many kinds of drawing there are, as the header says. */
 const kindCount = (): number => wholeAt(2);
 
-/**
- * @param a Where a ramp starts.
- * @param b Where it ends.
- * @param x A point.
- * @return How far up the ramp the point is, 0 to 1 (pool_painter.js).
- */
 const ramp = (a: number, b: number, x: number): number =>
   clamp((x - a) / (b - a), 0, 1);
 
-/**
- * @param dayP Where in its day the pool is, 0 to 1.
- * @return How far across the sky the sun is, 0 to 1 (pool_painter.js's
- *     `sunK`): it goes back, unseen, as the night lifts, so that the shafts
- *     that lean away from it do not jump where one day ends.
- */
 const sunAcross = (dayP: number): number =>
   min(1, dayP / SUN_UNTIL) - ramp(NIGHT_UNTIL, SUN_BACK, dayP);
 
-/**
- * @param phi How far through the tide the sea is, 0 at low water to 1.
- * @return How hard the shower falls, 0 to 1, were it day (clock.js's
- *     `rainAt`): it passes as the tide rises.
- */
 const rainOf = (phi: number): number =>
   min(ramp(RAIN_FROM, RAIN_FULL, phi), 1 - ramp(RAIN_EASING, RAIN_UNTIL, phi));
 
-/**
- * @param phi How far through the tide the sea is, 0 at low water to 1.
- * @return How bright the rainbow stands, 0 to 1, were it day (clock.js's
- *     `bowAt`): it follows the shower.
- */
 const bowOf = (phi: number): number =>
   min(ramp(BOW_COMES, BOW_FULL, phi), 1 - ramp(BOW_GOES, BOW_GONE, phi));
 
-/**
- * @param onBlack Something as drawn on black.
- * @param onWhite The same, drawn on white.
- * @return How much of what lies behind it shows through, 0 to 1: what of the
- *     white shows through it. The picture is painted without the pool's
- *     light, so the den's black and white are black and white.
- */
 const throughOf = (onBlack: vec4, onWhite: vec4): number => {
   const shown = vec3(onWhite.rgb - onBlack.rgb);
   return clamp((shown.r + shown.g + shown.b) / 3, 0, 1);
 };
 
-/**
- * @param s A point in the picture, in its units.
- * @return How much the foreground hides there, 0 to 1, read off its small
- *     copies, their edges sharpened.
- */
 const frontAt = (s: vec2): number => {
   const small = clamp(
     vec2(s * FRONT_SCALE),
@@ -1438,22 +946,9 @@ const frontAt = (s: vec2): number => {
   return smoothstep(FRONT_SOFT, FRONT_HARD, hidden);
 };
 
-/**
- * @param vertex Which corner of a shape of four, 0 to 3.
- * @return Where it stands from the shape's middle: -1 or 1 across, and
- *     the same down.
- */
 const cornerOf = (vertex: number): vec2 =>
   vec2(vertex === 0 || vertex === 2 ? -1 : 1, vertex < 2 ? -1 : 1);
 
-/**
- * @param one Which fish of the far school, from 0.
- * @param vertex Which corner of its shape, 0 to 3.
- * @param tm The painter's clock.
- * @param top How far down the water's surface stands.
- * @return Where that corner is now, and where it is from the fish's
- *     middle (pool_painter.js).
- */
 const fishAt = (one: number, vertex: number, tm: number, top: number): vec4 => {
   const corner = cornerOf(vertex);
   const fish = SCATTERED.at(SCHOOL_ROW + one);
@@ -1470,37 +965,12 @@ const fishAt = (one: number, vertex: number, tm: number, top: number): vec4 => {
   );
 };
 
-/**
- * What the dots say, read once a frame. Each column but the last is one
- * creature: where it stood when painted, how large, and which drawing (the
- * first texel); its first motion, and its flags (the second); its second
- * motion, and how much higher it stands at high tide (the third). The last
- * column is the header: how many creatures, 1 if the dots read right, why
- * not if they do not (`FIRST_WRONG`), and how far the atlas on white is
- * from the one on black (the first texel); the den's two edges, how
- * strong the rain's veil is now, and 1 for the reef (the second); where
- * in the player's day the picture was painted for, in seconds, the
- * painter's clock then, and now how hard it rains and how bright the
- * rainbow stands, 0 to 1 each (the third); as the day and the tide have
- * it now: how high the water stands, 0 to 1, how far into dusk and into
- * night the pool is, and where in its day (the fourth); and of the shafts
- * of light now:
- * how far down their top is, 1 over how far below that their foot, how far
- * the foot leans from the top, and how far down the water's surface
- * stands, its wave apart (the fifth). The fourth row's first texels, which
- * no creature needs, hold how much of each corner of each of the far
- * school's fish the foreground leaves to be seen, four to a fish: read
- * here, where the picture is read anyway, since a pass of shapes that
- * reads the picture costs as much however small its shapes.
- */
 const told: Buffer = buffer(
   {size: [MOST_CREATURES + 1, 5], float: 32, filter: 'nearest'},
   p => {
     const column = p.cell.x;
     const row = p.cell.y;
     const painted = valueOf(wholeAt(6), 0, DAY, WHOLE);
-    // where in the player's day the pool is now, and its light (clock.js's
-    // `lightAt`)
     const day = painted + time;
     const dayP = mod(day, DAY) / DAY;
     const night =
@@ -1512,8 +982,6 @@ const told: Buffer = buffer(
         1 -
           max((DAWN_AT - dayP) / DAWN_REACH, (dayP - DAWN_AT) / (1 - DAWN_AT)),
       );
-    // how far through its tide the sea is now, and how high it stands; the
-    // shower and its rainbow pass with the tide, by daylight only
     const seaT = valueOf(wholeAt(9), 0, TIDE_S, WHOLE) + time;
     const phi = mod(seaT, TIDE_S) / TIDE_S;
     const tide = 0.5 - 0.5 * cos(TURN * phi);
@@ -1528,15 +996,9 @@ const told: Buffer = buffer(
         const kinds = kindCount();
         const last =
           HEADER_DOTS + kinds * KIND_DOTS + creatures * CREATURE_DOTS;
-        // a window too narrow for the den crops it: its drawings are not
-        // all there to read
         const isShown =
           wholeAt(3) / FINE >= pictureOf(vec2(0, 0)).x &&
           wholeAt(4) / FINE <= pictureOf(vec2(1, 0)).x;
-        // why the dots are not read, if they are not: the first is not
-        // the known colour (the picture's cover lies over it, or it is
-        // misread), the counts are past the most, the last is not the
-        // known colour, or the window crops the den
         let wrong = 0;
         if (isKnown(0) < 0.5) {
           wrong = isCovered() > 0.5 ? COVERED : FIRST_WRONG;
@@ -1566,8 +1028,6 @@ const told: Buffer = buffer(
       if (row < 3.5) {
         return vec4(level, dusk, night, dayP);
       }
-      // the shafts of light start a little over the surface, and lean
-      // away from the sun
       return vec4(
         top - SHAFT_ABOVE,
         1 / (SAND_TOP + SHAFT_BELOW - top + SHAFT_ABOVE),
@@ -1579,7 +1039,6 @@ const told: Buffer = buffer(
       if (row > 3.5 || column > SCHOOL * 4 - 0.5) {
         return vec4(0);
       }
-      // a corner of one of the far school's fish: how much of it shows
       const fish = floor(column / 4);
       const corner = fishAt(fish, column - fish * 4, tm + time, top);
       return vec4(1 - frontAt(vec2(corner.xy)), 0, 0, 0);
@@ -1633,15 +1092,8 @@ const told: Buffer = buffer(
   },
 );
 
-/** @return The painter's clock now, in seconds. */
 const tmNow = (): number => told.at(vec2(MOST_CREATURES, 2)).y + time;
 
-/**
- * @param index Which creature.
- * @param t Seconds since the picture's moment.
- * @return Where its foot is then, as its own motions have it (the
- *     creatures' pass works the same out for its own).
- */
 const footOf = (index: number, t: number): vec2 => {
   const at = told.at(vec2(index, 0));
   const one = told.at(vec2(index, 1));
@@ -1665,12 +1117,6 @@ const footOf = (index: number, t: number): vec2 => {
   return vec2(x, y);
 };
 
-/**
- * @param t Seconds from a meal's bite.
- * @return How far from its own place to its prey the resident is (meal.js's
- *     `reachAt`): it draws back a little, goes faster and faster, stays
- *     for the bite, and goes home.
- */
 const reachAt = (t: number): number => {
   if (t < 0) {
     const share = clamp(1 + t / MEAL_LEAD, 0, 1);
@@ -1679,37 +1125,15 @@ const reachAt = (t: number): number => {
   return 1 - smoothstep(MEAL_HOLD, MEAL_HOLD + MEAL_BACK, t);
 };
 
-/**
- * @param level How high the tide stands, 0 to 1.
- * @return How far down the water's surface stands, its wave apart
- *     (pool_painter.js's `surfaceYOf`).
- */
 const surfaceAt = (level: number): number =>
   mix(HEIGHT * SURFACE_LOW, HEIGHT * (SURFACE_LOW - SURFACE_TIDE), level);
 
-/**
- * @param seed A whole number.
- * @return A number from 0 to 1 that has nothing to do with the next
- *     seed's: the shader's own scattering, for what the painter scatters
- *     by a seed that grows without end.
- */
 const scatterOf = (seed: number): number => {
   const mixed = int(int(seed) * 1103515245 + 12345);
   const stirred = int(int(mixed ^ (mixed >>> 15)) * 739982445);
   return unsigned(int(int(stirred ^ (stirred >>> 13)) & 65535)) / 65536;
 };
 
-/**
- * Each kind of drawing, read once a frame, a column each: its foot in the
- * atlas on black, and how far it reaches left and right of it (the first
- * texel); up and down, how much larger than its own size it is kept there,
- * and 1 where it is turned a quarter round there, clockwise (the second).
- * The third row's first texels hold the residents' meals, one each: which
- * creature eats (less than 0 for none), which it takes, and how many
- * seconds it is from the bite now (before it, less than 0): of the bites
- * its dots tell, the one it is at or last was, each taking one of its two
- * prey in turn.
- */
 const kinds: Buffer = buffer(
   {size: [MOST_KINDS, 3], float: 32, filter: 'nearest'},
   p => {
@@ -1755,11 +1179,6 @@ const kinds: Buffer = buffer(
   },
 );
 
-/**
- * @param at A point of the atlas on black, in the picture's units.
- * @return The drawing there, premultiplied: over what is behind it, it
- *     shows as onBlack + behind * through, so its own part is onBlack.
- */
 const ownAt = (at: vec2): vec4 => {
   const offset = told.at(vec2(MOST_CREATURES, 0)).w;
   const onBlack = scene.sample(uvOf(at));
@@ -1767,16 +1186,6 @@ const ownAt = (at: vec2): vec4 => {
   return vec4(onBlack.rgb, 1 - throughOf(onBlack, onWhite));
 };
 
-/**
- * The pool's light, as the painter lays it over the whole pool: the edges
- * a little darker, a warm dusk deepest at the top, and a blue night, each a
- * colour over what is under it.
- * @param s A point in the picture, in its units.
- * @param dusk How far into dusk the pool is.
- * @param dark How far into night.
- * @return What the light makes of a colour c there: c * w + rgb, with c and
- *     rgb premultiplied.
- */
 const lightAt = (s: vec2, dusk: number, dark: number): vec4 => {
   const far = clamp(
     (length(vec2(s - vec2(EDGE_X, EDGE_Y))) - EDGE_NEAR) /
@@ -1788,8 +1197,6 @@ const lightAt = (s: vec2, dusk: number, dark: number): vec4 => {
   let keep = 1 - edge;
   let add = vec3((vec3(EDGE_R, EDGE_G, EDGE_B) / 255) * edge);
   if (dusk > 0.01) {
-    // the dusk's four stops, down the picture: colour and strength each
-    // mixed between them, as an Svg's gradient mixes them
     const down = clamp(s.y / HEIGHT, 0, 1);
     const top = vec4(vec3(255, 96, 60) / 255, DUSK_TOP);
     const upper = vec4(vec3(255, 170, 80) / 255, DUSK_UPPER);
@@ -1824,12 +1231,6 @@ const lightAt = (s: vec2, dusk: number, dark: number): vec4 => {
   return vec4(add, keep);
 };
 
-/**
- * @param color A colour painted on the sand.
- * @param y How far down.
- * @return It as the water over the sand shows it there: darker the deeper,
- *     and on the reef whiter.
- */
 const sunk = (color: vec3, y: number): vec3 => {
   const deep = clamp((y - DEEP_FROM) / (HEIGHT - DEEP_FROM), 0, 1) * DEEP_MOST;
   const dark = vec3(mix(color, vec3(DEEP_R, DEEP_G, DEEP_B) / 255, deep));
@@ -1841,11 +1242,6 @@ const sunk = (color: vec3, y: number): vec3 => {
   return isReef ? vec3(mix(dark, white, mix(REEF_TOP, REEF_FOOT, down))) : dark;
 };
 
-/**
- * @param y Down the den, in the picture's units.
- * @return The sand there, before the pool's light falls on it, as the
- *     painter lays it, deepened (and, on the reef, whitened) as it is.
- */
 const bareSandAt = (y: number): vec3 =>
   sunk(
     vec3(
@@ -1858,11 +1254,6 @@ const bareSandAt = (y: number): vec3 =>
     y,
   );
 
-/**
- * @param y How far down the picture, in its units.
- * @return About what lies behind a light in the water there: the still
- *     water's colour, or the bare sand's.
- */
 const behindAt = (y: number): vec3 =>
   y < SAND_TOP
     ? vec3(
@@ -1874,24 +1265,9 @@ const behindAt = (y: number): vec3 =>
       )
     : bareSandAt(y);
 
-/**
- * @param shine A light, as strong as it is in each of its lanes.
- * @param behind About what lies behind it.
- * @return A paint that, laid over what is behind, lightens it as the app
- *     shows the painter's added light (svg_context.js: 'screen'): each
- *     lane by as much of the light as the lane lacks of full. A paint has
- *     one strength for all its lanes, here the light's green; what that
- *     does wrongly to the other two is made up for from `behind`.
- */
 const shineOf = (shine: vec3, behind: vec3): vec4 =>
   vec4(vec3(shine + behind * (shine.g - shine)), shine.g);
 
-/**
- * @param y How far down the picture, in its units.
- * @param top How far down the water's surface stands.
- * @return A bloom's gold in the water there, as strong as `bloom` says,
- *     a paint (pool_painter.js); over the surface, as it is at the surface.
- */
 const goldAt = (y: number, top: number): vec4 => {
   const mixed = vec4(
     mix(
@@ -1903,15 +1279,6 @@ const goldAt = (y: number, top: number): vec4 => {
   return shineOf(vec3(mixed.rgb * (mixed.a * bloom)), behindAt(max(y, top)));
 };
 
-/**
- * @param y How far down the picture, in its units.
- * @param top How far down the water's surface stands.
- * @return About `goldAt` there, for a pixel's paint, where that costs too
- *     much: a straight run from the gold at the surface to the gold at the
- *     picture's foot. What is behind the gold does not run straight (water,
- *     then sand), so its red and blue are a little off: 2 of 255 or so at
- *     most, which a test holds.
- */
 const goldAbout = (y: number, top: number): vec4 =>
   vec4(
     mix(
@@ -1921,12 +1288,6 @@ const goldAbout = (y: number, top: number): vec4 =>
     ) * bloom,
   );
 
-/**
- * The pool's light now, all over the picture and a little past its edges,
- * worked out once a frame at a few points: what it makes of a colour c at
- * each is c * w + rgb. A bloom's gold is in it, laid under the light, over
- * the surface too, where it has to be taken out again.
- */
 const light: Buffer = buffer(
   {size: [LIGHT_COLUMNS, LIGHT_ROWS], float: 16, filter: 'linear'},
   p => {
@@ -1941,11 +1302,6 @@ const light: Buffer = buffer(
   },
 );
 
-/**
- * @param s A point in the picture, in its units.
- * @return The pool's light there now, as `lightAt` has it, and a bloom's
- *     gold in it.
- */
 const lightNow = (s: vec2): vec4 =>
   light.sample(
     vec2(
@@ -1954,27 +1310,12 @@ const lightNow = (s: vec2): vec4 =>
     ),
   );
 
-/**
- * @param d How far out of a shape a pixel's middle is, in the picture's
- *     units: inside, less than 0.
- * @return How much of the pixel the shape covers.
- */
 const coverOf = (d: number): number => {
   const k = max(size.x / WIDTH, size.y / HEIGHT);
   return clamp(0.5 - d * k, 0, 1);
 };
 
-/**
- * @param s A point in the picture, in its units.
- * @return How far out of the nearer rock wall it is, across the wall's
- *     edge, its outline not counted: within the wall, less than 0. Over
- *     the walls' top, how far out of the wall's edge run on upward.
- */
 const outOfWalls = (s: vec2): number => {
-  // the wall's edge there: between the two points it runs through, above
-  // and below. Over the walls' top it runs on as its first stretch does:
-  // no wall stands there, but a shape that reaches over the top says the
-  // distance at its corners, and the stretch must be one line between them
   const row = min((s.y - WALL_TOP) / WALL_STEP, WALLS.length - 1);
   const upper = clamp(floor(row), 0, WALLS.length - 2);
   const above = WALLS.at(upper);
@@ -1987,63 +1328,30 @@ const outOfWalls = (s: vec2): number => {
   return (inward - mix(from, to, row - upper)) / sqrt(1 + slope * slope);
 };
 
-/**
- * @param s A point in the picture, in its units.
- * @return How far within what the walls leave to be seen it is: the
- *     painter draws them, outline and all, over all but the creatures'
- *     weeds. A shape carries this from its corners, and `coverOf` of it,
- *     turned round, is how much of a pixel shows.
- */
 const shownAt = (s: vec2): number => outOfWalls(s) - WALL_EDGE_HALF;
 
-/**
- * @param off A point, from an oval's middle.
- * @param radii The oval's two radii, the first no less than the second.
- * @return How far out of the oval's edge the point is, from how fast it
- *     leaves the oval there.
- */
-const ovalOut = (off: vec2, radii: vec2): number => {
-  const round = length(vec2(off / radii));
+const ovalOut = (off: vec2, radiiLargerFirst: vec2): number => {
+  const round = length(vec2(off / radiiLargerFirst));
   const growth = clamp(
-    length(vec2(off / (radii * radii))) / max(round, 0.0001),
-    1 / radii.x,
-    1 / radii.y,
+    length(vec2(off / (radiiLargerFirst * radiiLargerFirst))) /
+      max(round, 0.0001),
+    1 / radiiLargerFirst.x,
+    1 / radiiLargerFirst.y,
   );
   return (round - 1) / growth;
 };
 
-/**
- * @param point A point in the picture, in its units.
- * @return Where a shape's corner there is put.
- */
 const placed = (point: vec2): vec4 => {
   const uv = uvOf(point);
   return vec4(uv.x * 2 - 1, uv.y * 2 - 1, 0, 1);
 };
 
-/**
- * @param paint A colour, premultiplied.
- * @param lit The pool's light where it is.
- * @return It in that light, premultiplied.
- */
 const litOf = (paint: vec4, lit: vec4): vec4 =>
   vec4(vec3(paint.rgb * lit.w + lit.rgb * paint.a), paint.a);
 
-/**
- * @param r A colour's red, 0 to 255.
- * @param g Its green.
- * @param b Its blue.
- * @param alpha How strong it is.
- * @return It, premultiplied.
- */
 const paintOf = (r: number, g: number, b: number, alpha: number): vec4 =>
   vec4(vec3(r, g, b) * (alpha / 255), alpha);
 
-/**
- * @param s A point in the picture, in its units.
- * @return The pool's light there now with no gold in it: the light of what
- *     the painter draws after a bloom's gold, and so over it.
- */
 const plainLight = (s: vec2): vec4 => {
   const lit = lightNow(s);
   const gold = goldAt(s.y, told.at(vec2(MOST_CREATURES, 4)).w);
@@ -2051,11 +1359,6 @@ const plainLight = (s: vec2): vec4 => {
   return vec4(vec3(lit.rgb - gold.rgb * keep), keep);
 };
 
-/**
- * @param s A point in the picture, in its units.
- * @return The pool's light there now, a bloom's gold in it under the
- *     surface only: the light of what the painter draws before the gold.
- */
 const goldenLight = (s: vec2): vec4 =>
   vec4(
     mix(
@@ -2065,12 +1368,6 @@ const goldenLight = (s: vec2): vec4 =>
     ),
   );
 
-/**
- * @param s A point.
- * @param from One end of a line.
- * @param to Its other end.
- * @return How far the point is from the line.
- */
 const lineDistance = (s: vec2, from: vec2, to: vec2): number => {
   const along = vec2(to - from);
   const share = clamp(
@@ -2081,18 +1378,11 @@ const lineDistance = (s: vec2, from: vec2, to: vec2): number => {
   return length(vec2(s - from - along * share));
 };
 
-/**
- * @param s A point of the den, in the picture's units.
- * @param bare The sand there, before the pool's light falls on it.
- * @return The sand with what lies on it there, as the painter draws it
- *     under the den: ripples, pebbles and shells.
- */
 const markedAt = (s: vec2, bare: vec3): vec3 => {
   let color = vec3(bare);
   const ripple = sunk(vec3(vec3(RIPPLE_R, RIPPLE_G, RIPPLE_B) / 255), s.y);
   for (const i of range(RIPPLES.length)) {
     const r = RIPPLES.at(i);
-    // only one near enough to show is drawn
     const isNear =
       s.x > r.x - RIPPLE_HALF - 1 &&
       s.x < r.x + r.z + RIPPLE_HALF + 1 &&
@@ -2102,7 +1392,6 @@ const markedAt = (s: vec2, bare: vec3): vec3 => {
       const share = clamp((s.x - r.x) / r.z, 0, 1);
       const bow = RIPPLE_BOW * share * (1 - share);
       const off = vec2(s - vec2(r.x + r.z * share, r.y - bow));
-      // between its ends, how far across the bow; past them, from the end
       const slope = (RIPPLE_BOW * (2 * share - 1)) / r.z;
       const isBetween = share > 0 && share < 1;
       const d = isBetween ? abs(off.y) / sqrt(1 + slope * slope) : length(off);
@@ -2144,7 +1433,6 @@ const markedAt = (s: vec2, bare: vec3): vec3 => {
       length(vec2(s - shell.xy)) < SCALLOP_SIZE + SCALLOP_EDGE_HALF + 1;
     if (isNear) {
       const off = vec2(s - shell.xy);
-      // into the shell's own frame: its hinge at 0, its fan opening up
       const c = cos(shell.z);
       const n = sin(shell.z);
       const own = vec2(c * off.x + n * off.y, n * off.x - c * off.y);
@@ -2170,17 +1458,9 @@ const markedAt = (s: vec2, bare: vec3): vec3 => {
   return color;
 };
 
-/**
- * @param s A point of the den, in the picture's units.
- * @return The sand the den is hidden under, before the pool's light falls
- *     on it: as the painter lays it, and at its top as the row just over it
- *     is, so that no edge shows along its top.
- */
 const overDen = (s: vec2): vec3 => {
-  const over = vec2(s.x, DEN_TOP - OVER);
-  const near = clamp(1 - (s.y - DEN_TOP) / BLEND_DOWN, 0, 1);
-  // what the picture has there that the sand drawn here lacks, marks and
-  // all: read only where it is laid on
+  const over = vec2(s.x, DEN_TOP - MATCH_ROW_ABOVE_DEN);
+  const near = clamp(1 - (s.y - DEN_TOP) / MATCH_FADE, 0, 1);
   const off =
     near > 0
       ? vec3(scene.sample(uvOf(over)).rgb - markedAt(over, bareSandAt(over.y)))
@@ -2188,12 +1468,6 @@ const overDen = (s: vec2): vec3 => {
   return vec3(markedAt(s, bareSandAt(s.y)) + off * near);
 };
 
-/**
- * @param x Across, in the picture's units.
- * @param level How high the tide stands, 0 to 1.
- * @return How far down the water's surface is there now, wave and all
- *     (pool_painter.js's `waveYOf`).
- */
 const waveAt = (x: number, level: number): number => {
   const tm = tmNow();
   return (
@@ -2203,13 +1477,6 @@ const waveAt = (x: number, level: number): number => {
   );
 };
 
-/**
- * @param s A point in the band, in the picture's units.
- * @param isReef Whether the pool is the reef.
- * @return The still water there, as the painter lays it, and over it the
- *     rock wall where one stands there: drawn here, since the picture's own
- *     wall has the sky beside it, which would show as a fringe on the water.
- */
 const waterAt = (s: vec2, isReef: boolean): vec3 => {
   let color = vec3(
     mix(
@@ -2253,15 +1520,6 @@ const waterAt = (s: vec2, isReef: boolean): vec3 => {
   return color;
 };
 
-/**
- * The shafts of light now, worked out once a frame at a few points.
- * Across, the points run with the shafts' lean; down, from the shafts' top
- * to their foot. At each: how much of a pixel there the nearest shaft
- * covers, for as long as that lies between 0 and 1 (less than 0 farther
- * out, more than 1 farther in), of every other shaft from the first (x)
- * and of those between them (y), which may lie over the others at their
- * feet; and how strong a shaft's light is so far down (z).
- */
 const glow: Buffer = buffer(
   {size: [GLOW_COLUMNS, GLOW_ROWS], float: 16, filter: 'linear'},
   p => {
@@ -2297,8 +1555,6 @@ const glow: Buffer = buffer(
   },
 );
 
-/** The pool, lit, with its water up to where the tide stands and the light
- * in it, the den hidden, and the dot on it where no creature is drawn. */
 const pool = picture(p => {
   const s = pictureOf(p.uv);
   const point = vec2(p.uv * size);
@@ -2321,32 +1577,23 @@ const pool = picture(p => {
     return vec4(0.85, 0.1, 0.1, 1);
   }
   if (head.y < 0.5) {
-    // no den to read: a picture under its cover, lit as it is and whole,
-    // shows as it is, and so does one misread
     return scene.sample(p.uv);
   }
   const edges = told.at(vec2(MOST_CREATURES, 1));
   const now = told.at(vec2(MOST_CREATURES, 3));
   const isReef = edges.w > 0.5;
-  // where the shafts of light start and the surface stands
   const shaft = told.at(vec2(MOST_CREATURES, 4));
   let color = vec3(0);
-  // how much of the water's shafts of light shows: none of it over the
-  // band; and how much of a bloom's gold
   let under = s.y > BAND_TOP ? 1 : 0;
   let gilded = under;
-  // how much of what the rock walls hide shows: none where one stands
   const shown =
     s.x < WALL_WIDEST || s.x > WIDTH - WALL_WIDEST ? coverOf(-shownAt(s)) : 1;
   if (s.x > edges.x && s.x < edges.y && s.y > DEN_TOP) {
-    // the den, under sand as the painter lays it
     color = overDen(s);
   } else {
     color = vec3(scene.sample(p.uv).rgb);
     const foot = (isReef ? BAND_FOOT_REEF : BAND_FOOT) + BAND_PAST;
     if (s.y < foot) {
-      // the sky: in rain a grey veil lies over it, but not over a rock
-      // wall, which starts at its top
       color = vec3(
         mix(
           color,
@@ -2355,20 +1602,14 @@ const pool = picture(p => {
         ),
       );
       if (s.y > BAND_TOP) {
-        // the band: the picture shows sky there, and the water is drawn
-        // over it below the wave
         under = coverOf(waveAt(s.x, now.x) - s.y);
         color = vec3(mix(color, waterAt(s, isReef), under));
-        // the gold starts at the surface's own height, wave or none; the
-        // shafts reach the wave
         gilded = under * coverOf(shaft.w - s.y);
       }
     }
   }
-  // none of the light in the water shows where a rock wall stands
   under = under * shown;
   gilded = gilded * shown;
-  // the shafts of light from the surface
   if (under > 0 && s.y > shaft.x && s.y < SAND_TOP) {
     const down = (s.y - shaft.x) * shaft.y;
     const shafts = glow.sample(
@@ -2378,7 +1619,6 @@ const pool = picture(p => {
         (down * (GLOW_ROWS - 1) + 0.5) / GLOW_ROWS,
       ),
     );
-    // each lane lit by as much as it lacks of full (`shineOf`)
     color = vec3(
       color +
         (vec3(SHAFT_R, SHAFT_G, SHAFT_B) / 255) *
@@ -2388,43 +1628,16 @@ const pool = picture(p => {
     );
   }
   if (gilded < 1) {
-    // a bloom's gold, which the pool's light holds all over as it is at
-    // each depth, taken out again wherever the water is not: over the
-    // surface, and on the rock walls
     const gold = goldAbout(s.y, shaft.w);
     color = vec3(mix((color - gold.rgb) / (1 - gold.a), color, gilded));
   }
-  // the pool's light over all of it
   const lit = lightNow(s);
   return vec4(vec3(color * lit.w + lit.rgb), 1);
 });
 
-/**
- * @param from Where a curve starts.
- * @param bend The point it bends toward.
- * @param to Where it ends.
- * @param t How far along it, 0 to 1.
- * @return The curve's point there, as a canvas draws a
- *     `quadraticCurveTo`.
- */
 const curveAt = (from: vec2, bend: vec2, to: vec2, t: number): vec2 =>
   vec2(from * ((1 - t) * (1 - t)) + bend * (2 * t * (1 - t)) + to * (t * t));
 
-/**
- * What the painter draws on the sky, in its order, each lit as the pool
- * is: the sun's glow, in parts round it, each a corner at the sun and two
- * on the glow's rim, or on the wave where that is nearer; the
- * sun; the rainbow's bands, each in parts along it; the clouds, three
- * puffs each; in rain the streaks; the boat's hull and its two sails; and
- * the gulls' wings, in parts along each. The rain's veil is in the pool's
- * own pass, laid before these: the sun, the bow and the clouds, which the
- * painter draws under it, are mixed with its colour here instead, which
- * comes to the same. `a` carries each one's paint in the pool's light;
- * `b`, where in the shape a pixel is and how far from its middle the
- * shape reaches there, so that it covers a pixel as far as the second is
- * more than the first's length, and how far within what shows of the sky
- * the pixel is: over the wave and out of the rock walls.
- */
 const sky = shapes(
   {
     count: 4,
@@ -2454,12 +1667,6 @@ const sky = shapes(
     const rain = passing.z;
     const corner = cornerOf(vertex);
     const isLater = vertex > 1.5;
-    // where the corner is; its colour, 0 to 255, and how strong; how much
-    // of the veil's colour is mixed into it; what `b` carries; and
-    // whether the wave may hide it, and the rock walls. (Each is asked only
-    // of a shape that can reach it: a shape's corners say one distance
-    // between them, the lesser, and that runs straight across the shape
-    // only where one of the two is the lesser at every corner.)
     let point = vec2(0);
     let color = vec3(0);
     let alpha = 1;
@@ -2488,12 +1695,6 @@ const sky = shapes(
       const sr = SUN_SIZE + low * SUN_LARGER;
       const green = floor(SUN_G - low * SUN_G_LESS + 0.5);
       if (bands < -1.5) {
-        // a part of the glow: a corner at the sun, and two out along the
-        // part's two sides, on the rim, which stands out far enough for
-        // the round glow to lie within the parts, or on the wave if that
-        // is nearer: the glow ends at the wave by its shape. Where the
-        // wave cuts one side only, the last corner is where it cuts the
-        // rim between the two; else it is the third again
         const rim = (sr * SUN_GLOW_TO) / cos(PI / SUN_PARTS);
         const first = (index * TURN) / SUN_PARTS;
         const second = ((index + 1) * TURN) / SUN_PARTS;
@@ -2506,7 +1707,6 @@ const sky = shapes(
         const way = vec2(cos(turn), sin(turn));
         let out = 0;
         if (vertex > 0.5) {
-          // the wave along that side, found in a few steps
           out = min(rim, (top - sun.y) / max(way.y, 0.001));
           for (let i = 0; i < 3; i++) {
             out = min(
@@ -2521,8 +1721,6 @@ const sky = shapes(
             )
           : vec2(sun + way * out);
         isCut = false;
-        // the glow's colour runs from its inner ring to its rim; its
-        // strength, from full within the inner ring to none at the rim
         const share = (isBetween ? rim : out) / (sr * SUN_GLOW_TO);
         const inner = SUN_GLOW_FROM / SUN_GLOW_TO;
         color = vec3(
@@ -2579,8 +1777,6 @@ const sky = shapes(
           abs(puff) * q * PUFF_DOWN +
           off.y,
       );
-      // a puff is wider than high: across, a pixel counts as that much
-      // nearer its middle
       own = vec2((off.x * PUFF_HIGH) / PUFF_WIDE, off.y);
       const shade = floor(255 - rain * CLOUD_DARKER + 0.5);
       color = vec3(shade, shade, min(255, shade + CLOUD_BLUER));
@@ -2591,8 +1787,6 @@ const sky = shapes(
       if (rain <= 0.01) {
         return {hide: true};
       }
-      // a streak, where the shader's own scattering has it: its column,
-      // and where in its fall it is
       const fall =
         fract(
           scatterOf(streak * 3 + 1) +
@@ -2622,7 +1816,6 @@ const sky = shapes(
       const q = BOAT_SIZE;
       const isLeft = corner.x < 0;
       if (boatPart < 0.5) {
-        // the hull: its top and its foot, each end slanting between them
         const half = (q * HULL_HIGH) / 2;
         const end = isLeft ? HULL_STERN : HULL_BOW;
         own = vec2((isLater ? 1 : -1) * (half + PAD), 0);
@@ -2636,10 +1829,6 @@ const sky = shapes(
         color = vec3(HULL_R, HULL_G, HULL_B);
         reach = half + 0.5 / k;
       } else {
-        // a sail: a mast, a slant from its top out to a corner, and a
-        // foot from there back to the mast. `b` carries how far within
-        // the mast and the slant a pixel is, as half their difference and
-        // half their sum
         const isJib = boatPart > 1.5;
         const way = isJib ? -1 : 1;
         const mast = boat.x - (isJib ? q * JIB_MAST : 0);
@@ -2667,12 +1856,6 @@ const sky = shapes(
       veiled = 0;
       isCut = false;
     } else {
-      // a part of a gull's wing, which curves from its tip in to the
-      // gull's middle. The painter strokes both wings as one line, round
-      // at its two ends and pointed where the wings meet: so a wing
-      // starts a little before its tip, and ends cut straight down
-      // through the gull's middle, where the other wing's end lies
-      // against it
       const gull = floor(wings / (2 * GULL_PARTS));
       const part = wings - gull * 2 * GULL_PARTS;
       const isRight = part > GULL_PARTS - 0.5;
@@ -2725,7 +1908,6 @@ const sky = shapes(
   },
   (spot: Spot) => {
     const k = max(size.x / WIDTH, size.y / HEIGHT);
-    // the rock walls start at their top: over that, all the sky shows
     const shown =
       spot.uv.y * size.y > (HEIGHT - WALL_TOP + WALL_EDGE_HALF) * k
         ? 1
@@ -2736,11 +1918,6 @@ const sky = shapes(
   },
 );
 
-/**
- * @param going How fast it goes across: its direction is what counts.
- * @return How wide it is drawn, as the painter turns its own: the way it
- *     goes, and narrow (never flat) as it turns round.
- */
 const widthOf = (going: number): number => {
   const turning = clamp(going * 5, -1, 1);
   if (abs(turning) < NARROWEST) {
@@ -2749,23 +1926,10 @@ const widthOf = (going: number): number => {
   return turning;
 };
 
-/**
- * @param x Across.
- * @param first Where the first swell was when painted.
- * @param second Where the second was.
- * @param t Seconds since.
- * @return How far the surface stands off its middle there.
- */
 const swellAt = (x: number, first: number, second: number, t: number): number =>
   sin(x * WAVE_ACROSS_0 + first + WAVE_RATE_0 * t) * WAVE_HEIGHT_0 +
   sin(x * WAVE_ACROSS_1 + second + WAVE_RATE_1 * t) * WAVE_HEIGHT_1;
 
-/**
- * @param x Across, in the picture's units.
- * @param line Which of the light's lines on the sand, from 0.
- * @param tm The painter's clock.
- * @return How far down that line runs there (pool_painter.js).
- */
 const causticAt = (x: number, line: number, tm: number): number =>
   SAND_TOP +
   CAUSTIC_DOWN +
@@ -2775,12 +1939,6 @@ const causticAt = (x: number, line: number, tm: number): number =>
   sin(x * CAUSTIC_ACROSS_1 + tm * CAUSTIC_RATE_1 + line * CAUSTIC_APART_1) *
     CAUSTIC_HEIGHT_1;
 
-/**
- * The light's lines on the sand, den and all, each in parts from point to
- * point as the painter draws it. `a` carries a part's paint in the pool's
- * light; `b`, how far across the line a pixel is, and how far within what
- * the walls leave to be seen.
- */
 const caustics = shapes(
   {
     count: 4,
@@ -2803,7 +1961,6 @@ const caustics = shapes(
     const fromY = causticAt(from, line, tm);
     const toY = causticAt(to, line, tm);
     const slope = (toY - fromY) / CAUSTIC_STEP;
-    // across the line; straight down, that is farther as the part slopes
     const off = corner.y * (CAUSTIC_HALF + PAD);
     const point = vec2(
       corner.x < 0 ? from : to,
@@ -2825,17 +1982,6 @@ const caustics = shapes(
     vec4(spot.a * (coverOf(abs(spot.b.x) - CAUSTIC_HALF) * coverOf(-spot.b.w))),
 );
 
-/**
- * What the painter draws on the water before the creatures that float:
- * the far school's fish, each a body and a tail, fading where the
- * foreground hides it; the surface's two lines,
- * in parts along the wave; and, while it rains, the rings where drops
- * land, each scattered anew as it starts over. `a` carries each one's
- * paint in the pool's light; `b`, where in the shape a pixel is, which
- * shape it is (a fish's length; 0 for the lines; for a ring, less than -1
- * by how far it has spread) and how far within what the walls leave to be
- * seen.
- */
 const underlay = shapes(
   {
     count: 4,
@@ -2858,8 +2004,6 @@ const underlay = shapes(
       const fish = fishAt(one, vertex, tm, surfaceAt(now.x));
       own = vec3(fish.zw, SCATTERED.at(SCHOOL_ROW + one).z);
       point = vec2(fish.xy);
-      // behind the moss that hangs over a wall's edge, as the creatures
-      // are: each corner as much as the foreground leaves of it (`told`)
       color = vec4(
         litOf(
           paintOf(SCHOOL_R, SCHOOL_G, SCHOOL_B, SCHOOL_ALPHA),
@@ -2899,7 +2043,6 @@ const underlay = shapes(
     const off = vec2(spot.b.xy);
     let amount = 0;
     if (which > 0.5) {
-      // a fish: its body, and its tail, which widens from a point
       const body = ovalOut(off, vec2(which, which * SCHOOL_FLAT));
       const slope = TAIL_HALF / (TAIL_TO - TAIL_FROM);
       const tail = max(
@@ -2916,7 +2059,6 @@ const underlay = shapes(
       );
       amount = coverOf(abs(out) - RING_HALF);
     } else {
-      // the surface's line, and the second under it, over it
       amount =
         1 -
         (1 - LINE_ALPHA * coverOf(abs(off.y) - LINE_HALF)) *
@@ -2928,13 +2070,6 @@ const underlay = shapes(
   },
 );
 
-/**
- * Every creature, in the order the painter put them down: each its drawing's
- * box, placed where it is now, as wide as it is drawn, stretched and leaning
- * as it is. `a` carries the point of the atlas on black it draws, and 1 for
- * one that floats; `b`, the pool's light at each corner, a bloom's gold
- * in it.
- */
 const creatures = shapes(
   {count: 4, instances: MOST_CREATURES, draw: 'strip', cover: COVER},
   (vertex, index) => {
@@ -2948,10 +2083,8 @@ const creatures = shapes(
     const flags = one.w;
     const cell = kinds.at(vec2(at.w, 0));
     const reach = kinds.at(vec2(at.w, 1));
-    // where in each motion it is now, from where it was when painted
     const aNow = one.y + one.z * time;
     const bNow = two.y + two.z * time;
-    // as high as the tide has it now
     const level = told.at(vec2(MOST_CREATURES, 3)).x;
     let x = at.x;
     let y = at.y - two.w * level;
@@ -2979,23 +2112,17 @@ const creatures = shapes(
         long = 1 - cos(bNow) * STRETCH;
       }
     }
-    // at a meal (meal.js): the resident goes to its prey, bites and comes
-    // home; the prey is gone at the bite, and another of its kind comes out
-    // where it was
     let fed = 1;
     for (let i = 0; i < EATERS; i++) {
       const meal = kinds.at(vec2(i, 2));
       if (meal.x > -0.5 && meal.z > -MEAL_LEAD && meal.z < REGROW_AT + REGROW) {
         if (abs(meal.x - index) < 0.5) {
-          // the side it comes from is the one its prey lay on at the bite:
-          // both swing on meanwhile, and may pass each other
           const then = time - meal.z;
           const toward =
             footOf(meal.y, then).x < footOf(index, then).x ? -1 : 1;
           const prey = footOf(meal.y, time);
           const reached = reachAt(meal.z);
           if (meal.z < MEAL_HOLD + MEAL_BACK) {
-            // it faces its prey, and turns for home through the narrow
             const turned = (MEAL_TURN + 2 * (MEAL_HOLD - meal.z)) / MEAL_TURN;
             across = toward * widthOf(turned / 5);
           }
@@ -3010,13 +2137,10 @@ const creatures = shapes(
         }
       }
     }
-    // the corner of its box, from its foot, as it stands
     const corner = vec2(
       vertex === 0 || vertex === 2 ? cell.z : cell.w,
       vertex < 2 ? reach.x : reach.y,
     );
-    // where that corner lies in the atlas: turned a quarter round there,
-    // what stands right of its foot lies below it
     const inAtlas =
       reach.w > 0.5 ? vec2(-corner.y, corner.x) : vec2(corner.x, corner.y);
     const grown = (at.z * fed) / max(reach.z, 0.01);
@@ -3040,10 +2164,6 @@ const creatures = shapes(
   },
   (spot: Spot) => {
     let own = ownAt(vec2(spot.a.x, spot.a.y));
-    // its edge, blurred over a few of the den's pixels and drawn larger,
-    // sharpened back. How fast it fades across the den's pixels says what
-    // it fades to (from the next pixel of the screen across and up, and
-    // how far through the den each of those steps)
     const k = max(size.x / WIDTH, size.y / HEIGHT);
     const across = vec2(dx(vec2(spot.a.x, spot.a.y)) * k);
     const up = vec2(dy(vec2(spot.a.x, spot.a.y)) * k);
@@ -3057,31 +2177,23 @@ const creatures = shapes(
     );
     const step = EDGE_BLUR * length(inDen);
     const full = clamp(max(own.a, step), 0.001, 1);
-    // how many of the screen's pixels it rises over, brought to one
     const wide = full / max(length(onScreen), 0.001);
     const sharp = full * clamp((own.a / full - 0.5) * max(wide, 1) + 0.5, 0, 1);
     const shown = mix(own.a, sharp, smoothstep(EDGE_FROM, EDGE_TO, step));
     own = vec4(vec3(own.rgb / max(own.a, 0.001)) * shown, shown);
-    // what is all but clear is clear water
-    const kept = clamp((own.a - FAINT) / (SOLID - FAINT), 0, 1);
-    // in the pool's light where it is
+    const kept = clamp(
+      (own.a - CLEAR_BELOW) / (SOLID_FROM - CLEAR_BELOW),
+      0,
+      1,
+    );
     const lit = vec4(vec3(own.rgb * spot.b.w + spot.b.rgb * own.a), own.a);
-    // under the water's surface, unless it floats on it
     const s = pictureOf(spot.uv);
     const level = told.at(vec2(MOST_CREATURES, 3)).x;
     const under = max(spot.a.z, coverOf(waveAt(s.x, level) - s.y));
-    // behind the foreground: as much of it shows as the foreground does not
-    // hide
     return vec4(lit * (kept * under * (1 - frontAt(s))));
   },
 );
 
-/**
- * @param one Which of the drifting specks, from 0.
- * @param tm The painter's clock.
- * @param top How far down the water's surface stands.
- * @return Where it drifts now (pool_painter.js).
- */
 const speckAt = (one: number, tm: number, top: number): vec2 => {
   const speck = SCATTERED.at(one);
   return vec2(
@@ -3097,21 +2209,6 @@ const speckAt = (one: number, tm: number, top: number): vec2 => {
   );
 };
 
-/**
- * What is drawn over the creatures, each a round shape (the painter draws
- * the first three before the otters, and they show over an otter here;
- * the foam and the sparkles it draws after, as here): a bloom's
- * rising lights, as strong as `bloom` says, each a halo and a heart,
- * swaying, twinkling, under the surface; the drifting specks; the bubbles,
- * rising and wobbling, each with its edge and its shine, under the
- * surface; the foam's patches on the wave, where the foam is thick enough;
- * the surface's sparkles, when the tide is in; and the crumbs of a
- * resident's bite, small bubbles out and up from where its prey was.
- * `a` carries each one's
- * paint in the pool's light; `b`, where in it a pixel is, its size (less
- * than 0 for a bubble) and how far within what the walls, and for a light
- * or a bubble the wave, leave to be seen.
- */
 const overlay = shapes(
   {
     count: 4,
@@ -3138,7 +2235,6 @@ const overlay = shapes(
       if (bloom < 0.004) {
         return {hide: true};
       }
-      // a light's halo, then its heart
       const which = floor(index / 2);
       const isHeart = index - which * 2 > 0.5;
       const rising = SCATTERED.at(which);
@@ -3196,7 +2292,6 @@ const overlay = shapes(
       middle = vec2(x, waveAt(x, level) - reach * FOAM_LIFT);
       paint = vec4(FOAM_ALPHA);
     } else if (one > SPECKS + BUBBLES + FOAMS + SPARKLES - 0.5) {
-      // a bite's crumbs (meal.js's `crumbAt`)
       const crumb = one - SPECKS - BUBBLES - FOAMS - SPARKLES;
       const eater = floor(crumb / CRUMBS);
       const which = crumb - eater * CRUMBS;
@@ -3253,7 +2348,6 @@ const overlay = shapes(
     const d = length(off) - reach;
     let amount = coverOf(d);
     if (spot.b.z < 0) {
-      // a bubble: faint within, its edge over that, its shine over both
       amount =
         1 -
         (1 - BUBBLE_ALPHA * amount) *
@@ -3268,13 +2362,6 @@ const overlay = shapes(
   },
 );
 
-/**
- * The dark weed in the bottom corners, nearest of all, over the creatures
- * and the rock walls: each a strip from its foot up to its tip, between
- * the two curves the painter draws it with, which sway with its tip. `a`
- * carries its paint in the pool's light; `b`, how far within its left
- * edge a pixel is, and within its right.
- */
 const weeds = shapes(
   {
     count: 4,
@@ -3319,8 +2406,6 @@ const weeds = shapes(
       tip,
       t,
     );
-    // from its left edge to its right there; at the tip, where they meet,
-    // straight across
     const across = vec2(right - left + vec2(0.001, 0));
     const wide = length(across);
     const isLeft = vertex === 0 || vertex === 2;
@@ -3335,7 +2420,6 @@ const weeds = shapes(
   },
   (spot: Spot) => {
     const k = max(size.x / WIDTH, size.y / HEIGHT);
-    // as much of a pixel as lies within both edges
     return vec4(
       spot.a *
         max(
@@ -3346,18 +2430,6 @@ const weeds = shapes(
   },
 );
 
-/**
- * What the painter draws last, over the pool's light and so not lit by
- * it, at night: the stars, each where the table has it, twinkling, and
- * only while it is well over the wave; the moon's glow, the moon, and the
- * dark that makes a crescent of it; the moon's path on the water, bars
- * that widen and narrow and sway; and the drifting specks' glow, each a
- * glimmer and a spark, over the walls and the weed too. The path and the
- * glow are lights the painter adds, laid here as `shineOf` has them, over
- * the water as the night shows it. `a` carries each one's paint; `b`,
- * where in the shape a pixel is and how far from its middle the shape
- * reaches there, as in `sky`.
- */
 const afterDark = shapes(
   {
     count: 4,
@@ -3376,9 +2448,6 @@ const afterDark = shapes(
     const tm = tmNow();
     const k = max(size.x / WIDTH, size.y / HEIGHT);
     const top = surfaceAt(level);
-    // the shape's middle, how far its corners stand from it, its paint,
-    // and what `b` carries: where a pixel is, so many times over, and how
-    // far the shape reaches
     let middle = vec2(MOON_X, MOON_Y);
     let half = vec2(0);
     let paint = vec4(0);
@@ -3409,7 +2478,6 @@ const afterDark = shapes(
               (0.5 + 0.5 * sin(tm * STAR_RATE + index * STAR_APART))),
       );
     } else if (moonPart < 0.5) {
-      // the moon's glow: full within its inner ring, none at its rim
       half = vec2(MOON_SIZE * MOON_GLOW_TO);
       scale = 1 / (MOON_SIZE * (MOON_GLOW_TO - MOON_GLOW_FROM) * k);
       reach = MOON_SIZE * MOON_GLOW_TO * scale;
@@ -3446,7 +2514,6 @@ const afterDark = shapes(
       isLight = true;
       isBar = true;
     } else {
-      // a speck's glimmer, then its spark
       const one = floor(glows / 2);
       const isSpark = glows - one * 2 > 0.5;
       const glimmer = night * (0.5 + 0.5 * sin(tm * GLIMMER_RATE + one));
@@ -3463,7 +2530,6 @@ const afterDark = shapes(
       isLight = true;
     }
     if (isLight) {
-      // over the water as the night shows it there
       const lit = lightNow(middle);
       paint = shineOf(shine, vec3(behindAt(middle.y) * lit.w + lit.rgb));
     }

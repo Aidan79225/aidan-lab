@@ -1,17 +1,9 @@
-/**
- * @fileoverview Headless Chromium, as Playwright left it on this machine,
- * run from the command line: it loads a page and prints the document the
- * page ends as. Nothing is installed or downloaded.
- */
-
 import {spawn} from 'node:child_process';
 import {existsSync, mkdtempSync, readdirSync, rmSync} from 'node:fs';
 import {homedir, tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
-/** Where each kind of build keeps its program, under its own folder, and
- * what it must be told to run with no window. The headless shell first. */
 const BUILDS = [
   {
     folder: /^chromium_headless_shell-(\d+)$/,
@@ -34,9 +26,6 @@ const BUILDS = [
   },
 ];
 
-/**
- * @return {!Array<string>} The folders Playwright may keep browsers in.
- */
 function stores() {
   const home = homedir();
   return [
@@ -47,11 +36,15 @@ function stores() {
   ].filter(folder => folder && existsSync(folder));
 }
 
-/**
- * @return {{program: string, flags: !Array<string>}} The newest headless
- *     Chromium there is, and what it is run with. SHADER_CPU_CHROMIUM names
- *     another.
- */
+function removeProfileUnlessStillHeld(profile) {
+  try {
+    rmSync(profile, {recursive: true, force: true, maxRetries: 5});
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 export function findChromium() {
   if (process.env.SHADER_CPU_CHROMIUM) {
     return {program: process.env.SHADER_CPU_CHROMIUM, flags: ['--headless']};
@@ -79,12 +72,6 @@ export function findChromium() {
   );
 }
 
-/**
- * Loads a page and waits for its `load` handlers to return, however long
- * they take: Chromium prints the document only after them.
- * @param {string} file An HTML file that needs nothing but itself.
- * @return {!Promise<string>} The document it ends as, as HTML.
- */
 export function documentOf(file) {
   const {program, flags} = findChromium();
   const profile = mkdtempSync(join(tmpdir(), 'shader_cpu_'));
@@ -103,11 +90,7 @@ export function documentOf(file) {
     child.stderr.on('data', chunk => complaints.push(chunk));
     child.on('error', reject);
     child.on('close', code => {
-      try {
-        rmSync(profile, {recursive: true, force: true, maxRetries: 5});
-      } catch {
-        // the browser may still hold its profile: it is in the temp folder
-      }
+      removeProfileUnlessStillHeld(profile);
       const text = Buffer.concat(out).toString('utf8');
       if (text === '') {
         const said = Buffer.concat(complaints).toString('utf8').slice(-2000);

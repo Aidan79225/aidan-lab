@@ -1079,7 +1079,6 @@ body.folded #panel {
   display: none;
 }
 
-/* the residents: a card for each above the shop, and a sheet for one */
 #residents {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

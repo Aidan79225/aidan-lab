@@ -1,17 +1,19 @@
-// Little Tide Pool — the music. Nothing is loaded: a slow lo-fi loop and a bed of surf and hiss,
-// all made on the spot with Web Audio.
 const BPM = 72;
 const STEP = 60 / BPM / 4;
-const SWING = 0.035; // sixteenth notes; the off-beats drag a little
+const SWING_S = 0.035;
 const hz = m => 440 * Math.pow(2, (m - 69) / 12);
-// Fmaj7, Em7, Dm9, Cmaj7: the root for the bass, the voicing for the keys
-const CHORDS = [
-  {root: 41, notes: [57, 60, 64, 67]},
-  {root: 40, notes: [55, 59, 62, 67]},
-  {root: 38, notes: [57, 60, 64, 65]},
-  {root: 36, notes: [55, 59, 60, 64]},
-];
-const SCALE = [69, 72, 74, 76, 79, 81, 84]; // C major pentatonic, for the wandering line on top
+const CHORDS = {
+  Fmaj7: {root: 41, notes: [57, 60, 64, 67]},
+  Em7: {root: 40, notes: [55, 59, 62, 67]},
+  Dm9: {root: 38, notes: [57, 60, 64, 65]},
+  Cmaj7: {root: 36, notes: [55, 59, 60, 64]},
+};
+const PROGRESSION = [CHORDS.Fmaj7, CHORDS.Em7, CHORDS.Dm9, CHORDS.Cmaj7];
+const C_MAJOR_PENTATONIC = [69, 72, 74, 76, 79, 81, 84];
+const BARS_PER_DRUM_REST = 8;
+const DAY_CUTOFF_HZ = 3600;
+const NIGHT_CUTOFF_DROP_HZ = 1700;
+const AFTER_PAUSE_LEAD_S = 0.05;
 
 let ctx = null;
 let bus = null;
@@ -38,28 +40,39 @@ function build() {
   bus.gain.value = 0;
   tone = c.createBiquadFilter();
   tone.type = 'lowpass';
-  tone.frequency.value = 3600;
+  tone.frequency.value = DAY_CUTOFF_HZ;
   tone.Q.value = 0.3;
   const squash = c.createDynamicsCompressor();
   squash.threshold.value = -22;
   squash.ratio.value = 4;
   bus.connect(tone).connect(squash).connect(c.destination);
 
-  // tape that does not quite hold its speed
-  wobble = c.createGain();
-  wobble.gain.value = 7;
+  wobble = tapeWobble(c);
+  noise = whiteNoise(c);
+  surfThatSwells(c);
+  steadyHiss(c);
+}
+
+function tapeWobble(c) {
+  const speed = c.createGain();
+  speed.gain.value = 7;
   const lfo = c.createOscillator();
   lfo.frequency.value = 0.37;
-  lfo.connect(wobble);
+  lfo.connect(speed);
   lfo.start();
+  return speed;
+}
 
-  noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-  const d = noise.getChannelData(0);
+function whiteNoise(c) {
+  const buffer = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+  const d = buffer.getChannelData(0);
   for (let i = 0; i < d.length; i++) {
     d[i] = Math.random() * 2 - 1;
   }
+  return buffer;
+}
 
-  // the bed: surf that swells and falls, and a steady hiss over it
+function surfThatSwells(c) {
   const surf = c.createBufferSource();
   surf.buffer = noise;
   surf.loop = true;
@@ -76,6 +89,9 @@ function build() {
   tide.start();
   surf.connect(low).connect(swell).connect(bus);
   surf.start();
+}
+
+function steadyHiss(c) {
   const hiss = c.createBufferSource();
   hiss.buffer = noise;
   hiss.loop = true;
@@ -134,19 +150,48 @@ function kick(t, level) {
   o.stop(t + 0.3);
 }
 
+function isDrumRestBar(n) {
+  return n % BARS_PER_DRUM_REST === BARS_PER_DRUM_REST - 1;
+}
+
+function rollChordUp(chord, t, beat) {
+  chord.notes.forEach((n, i) => {
+    voice('sine', hz(n), t + i * 0.028, 0.03, beat * 2.6, beat * 1.2, 0.05);
+    voice('triangle', hz(n), t + i * 0.028, 0.03, beat * 2.2, beat, 0.022, 8);
+  });
+}
+
+function wanderingNote(t) {
+  walk = Math.max(
+    0,
+    Math.min(
+      C_MAJOR_PENTATONIC.length - 1,
+      walk + Math.floor(Math.random() * 5) - 2,
+    ),
+  );
+  voice('triangle', hz(C_MAJOR_PENTATONIC[walk]), t, 0.01, 0.06, 0.7, 0.045);
+}
+
+function dustOnTheRecord(t) {
+  hit(
+    t + Math.random() * STEP,
+    'bandpass',
+    2500 + Math.random() * 3000,
+    2,
+    0.02 + Math.random() * 0.03,
+    0.006,
+  );
+}
+
 function play(s, t) {
-  const chord = CHORDS[bar % 4];
+  const chord = PROGRESSION[bar % PROGRESSION.length];
   const beat = 60 / BPM;
-  const rest = bar % 8 === 7; // every eighth bar the drums sit out
+  const rest = isDrumRestBar(bar);
   if (s % 2 === 1) {
-    t += SWING;
+    t += SWING_S;
   }
   if (s === 0) {
-    // the chord, rolled from the bottom up
-    chord.notes.forEach((n, i) => {
-      voice('sine', hz(n), t + i * 0.028, 0.03, beat * 2.6, beat * 1.2, 0.05);
-      voice('triangle', hz(n), t + i * 0.028, 0.03, beat * 2.2, beat, 0.022, 8);
-    });
+    rollChordUp(chord, t, beat);
     voice('sine', hz(chord.root), t, 0.02, beat * 1.3, beat * 0.5, 0.2);
   }
   if (s === 10) {
@@ -185,23 +230,11 @@ function play(s, t) {
     (s === 3 || s === 6 || s === 8 || s === 11 || s === 14) &&
     Math.random() < (rest ? 0.6 : 0.3)
   ) {
-    // a few notes that wander
-    walk = Math.max(
-      0,
-      Math.min(SCALE.length - 1, walk + Math.floor(Math.random() * 5) - 2),
-    );
-    voice('triangle', hz(SCALE[walk]), t, 0.01, 0.06, 0.7, 0.045);
+    wanderingNote(t);
   }
   if (Math.random() < 0.2) {
-    hit(
-      t + Math.random() * STEP,
-      'bandpass',
-      2500 + Math.random() * 3000,
-      2,
-      0.02 + Math.random() * 0.03,
-      0.006,
-    );
-  } // dust on the record
+    dustOnTheRecord(t);
+  }
 }
 
 function schedule() {
@@ -209,8 +242,8 @@ function schedule() {
     return;
   }
   if (nextT < ctx.currentTime) {
-    nextT = ctx.currentTime + 0.05;
-  } // after a pause, pick the beat up from now
+    nextT = ctx.currentTime + AFTER_PAUSE_LEAD_S;
+  }
   while (nextT < ctx.currentTime + 0.35) {
     play(step, nextT);
     nextT += STEP;
@@ -221,7 +254,6 @@ function schedule() {
   }
 }
 
-// Call from a click: browsers only let sound begin there.
 function setMusic(on) {
   wanted = on;
   if (on && !bus) {
@@ -244,10 +276,13 @@ function setMusic(on) {
     timer = 0;
   }
 }
-// 0 by day, 1 at night: after dark the top end is rolled off.
 function setNight(k) {
   if (tone) {
-    tone.frequency.setTargetAtTime(3600 - 1700 * k, ctx.currentTime, 1.5);
+    tone.frequency.setTargetAtTime(
+      DAY_CUTOFF_HZ - NIGHT_CUTOFF_DROP_HZ * k,
+      ctx.currentTime,
+      1.5,
+    );
   }
 }
 function pause() {
