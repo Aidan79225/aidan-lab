@@ -135,9 +135,58 @@ const COVERED_B = 92;
 const COVERED_NEAR = 12;
 
 /** How many dots the header takes, each kind, and each creature. */
-const HEADER_DOTS = 10;
+const HEADER_DOTS = 19;
 const KIND_DOTS = 5;
 const CREATURE_DOTS = 7;
+
+/** The residents' meals (stage.js): where in the header their dots start,
+ * how many residents' are told, the dots of each, what a prey's place says
+ * where there is none, and how the first bite is kept: to a sixteenth of a
+ * second, from so many seconds before the picture's moment. */
+const MEALS_FROM = 10;
+const EATERS = 3;
+const MEAL_DOTS = 3;
+const NOBODY = 255;
+const MEAL_FINE = 16;
+const MEAL_BEFORE = 4;
+
+/** A meal as it is played (meal.js), in seconds about the bite: how long
+ * before it the resident sets off, how long it stays at its prey, how long
+ * it takes home; when another of the prey's kind comes out where the eaten
+ * one was, and how long it takes to. How much a bite stretches it, and how
+ * many bites; how far short of its prey its own place stops, for each
+ * unit of its size; and how long its turn for home takes. */
+const MEAL_LEAD = 1.8;
+const MEAL_HOLD = 0.6;
+const MEAL_BACK = 1.4;
+const MEAL_TURN = 0.15;
+
+/** One that keeps to the floor hops for its prey (meal.js): how long before
+ * the bite it leaves the floor, and after it is down again; and how little
+ * one bobs, in the picture's units, that keeps to the floor. */
+const HOP = 0.45;
+const BOBS = 0.5;
+const REGROW_AT = 2.2;
+const REGROW = 0.8;
+const CHOMP = 0.16;
+const CHOMPS = 2;
+const MOUTH = 20;
+
+/** A bite's crumbs (meal.js, in the picture's units): how many, how long
+ * they last, how large each begins and ends, how far out and up they go,
+ * how far above the prey's place they start, how much flatter than wide
+ * their ring is, and where round it the first goes. */
+const CRUMBS = 5;
+const CRUMB_S = 1.6;
+const CRUMB_SIZE = 6.75;
+const CRUMB_LEAST = 0.625;
+const CRUMB_OUT = 32.5;
+const CRUMB_UP = 30;
+const CRUMB_ABOVE = 7.5;
+const CRUMB_FLAT = 0.6;
+const CRUMB_TURN = 0.5;
+const CRUMB_NEAR = 0.6;
+const CRUMB_APART = 0.37;
 
 /** The most creatures, and the most kinds of drawing. */
 const MOST_CREATURES = 240;
@@ -1205,7 +1254,7 @@ const COVER = 1;
  * the specks' glow). */
 const CAUSTIC_COVER = 0.09;
 const UNDER_COVER = 0.065;
-const OVER_COVER = 0.072;
+const OVER_COVER = 0.089;
 const SKY_COVER = 0.25;
 const WEED_COVER = 0.054;
 const DARK_COVER = 0.093;
@@ -1588,6 +1637,49 @@ const told: Buffer = buffer(
 const tmNow = (): number => told.at(vec2(MOST_CREATURES, 2)).y + time;
 
 /**
+ * @param index Which creature.
+ * @param t Seconds since the picture's moment.
+ * @return Where its foot is then, as its own motions have it (the
+ *     creatures' pass works the same out for its own).
+ */
+const footOf = (index: number, t: number): vec2 => {
+  const at = told.at(vec2(index, 0));
+  const one = told.at(vec2(index, 1));
+  const two = told.at(vec2(index, 2));
+  const flags = one.w;
+  const aNow = one.y + one.z * t;
+  const bNow = two.y + two.z * t;
+  let x = at.x;
+  let y = at.y - two.w * told.at(vec2(MOST_CREATURES, 3)).x;
+  if (!has(flags, LEANS)) {
+    x = x + one.x * (sin(aNow) - sin(one.y));
+  }
+  if (has(flags, HOPS)) {
+    y =
+      y +
+      two.x *
+        (abs(sin(two.y)) * abs(cos(one.y)) - abs(sin(bNow)) * abs(cos(aNow)));
+  } else if (!has(flags, FLOATS)) {
+    y = y + two.x * (sin(bNow) - sin(two.y));
+  }
+  return vec2(x, y);
+};
+
+/**
+ * @param t Seconds from a meal's bite.
+ * @return How far from its own place to its prey the resident is (meal.js's
+ *     `reachAt`): it draws back a little, goes faster and faster, stays
+ *     for the bite, and goes home.
+ */
+const reachAt = (t: number): number => {
+  if (t < 0) {
+    const share = clamp(1 + t / MEAL_LEAD, 0, 1);
+    return share * share * (2 * share - 1);
+  }
+  return 1 - smoothstep(MEAL_HOLD, MEAL_HOLD + MEAL_BACK, t);
+};
+
+/**
  * @param level How high the tide stands, 0 to 1.
  * @return How far down the water's surface stands, its wave apart
  *     (pool_painter.js's `surfaceYOf`).
@@ -1612,10 +1704,36 @@ const scatterOf = (seed: number): number => {
  * atlas on black, and how far it reaches left and right of it (the first
  * texel); up and down, how much larger than its own size it is kept there,
  * and 1 where it is turned a quarter round there, clockwise (the second).
+ * The third row's first texels hold the residents' meals, one each: which
+ * creature eats (less than 0 for none), which it takes, and how many
+ * seconds it is from the bite now (before it, less than 0): of the bites
+ * its dots tell, the one it is at or last was, each taking one of its two
+ * prey in turn.
  */
 const kinds: Buffer = buffer(
-  {size: [MOST_KINDS, 2], float: 32, filter: 'nearest'},
+  {size: [MOST_KINDS, 3], float: 32, filter: 'nearest'},
   p => {
+    if (p.cell.y > 1.5) {
+      const eater = p.cell.x;
+      if (eater > EATERS - 0.5) {
+        return vec4(-1, 0, 0, 0);
+      }
+      const meal = MEALS_FROM + eater * MEAL_DOTS;
+      const often = wholeAt(meal);
+      const meals = highOf(often);
+      const every = lowOf(often);
+      const who = wholeAt(meal + 2);
+      const column = floor(who / 65536);
+      const first = floor(who / 256) - column * 256;
+      if (meals < 0.5 || every < 0.5 || first > NOBODY - 0.5) {
+        return vec4(-1, 0, 0, 0);
+      }
+      const since = time - wholeAt(meal + 1) / MEAL_FINE + MEAL_BEFORE;
+      const nth = clamp(floor((since + MEAL_LEAD) / every), 0, meals - 1);
+      const second = who - floor(who / 256) * 256;
+      const isFirst = nth - floor(nth / 2) * 2 < 0.5;
+      return vec4(column, isFirst ? first : second, since - nth * every, 0);
+    }
     const from = HEADER_DOTS + p.cell.x * KIND_DOTS;
     const footX = wholeAt(from) / FINE;
     const footY = wholeAt(from + 1) / FINE;
@@ -2861,6 +2979,37 @@ const creatures = shapes(
         long = 1 - cos(bNow) * STRETCH;
       }
     }
+    // at a meal (meal.js): the resident goes to its prey, bites and comes
+    // home; the prey is gone at the bite, and another of its kind comes out
+    // where it was
+    let fed = 1;
+    for (let i = 0; i < EATERS; i++) {
+      const meal = kinds.at(vec2(i, 2));
+      if (meal.x > -0.5 && meal.z > -MEAL_LEAD && meal.z < REGROW_AT + REGROW) {
+        if (abs(meal.x - index) < 0.5) {
+          // the side it comes from is the one its prey lay on at the bite:
+          // both swing on meanwhile, and may pass each other
+          const then = time - meal.z;
+          const toward =
+            footOf(meal.y, then).x < footOf(index, then).x ? -1 : 1;
+          const prey = footOf(meal.y, time);
+          const reached = reachAt(meal.z);
+          if (meal.z < MEAL_HOLD + MEAL_BACK) {
+            // it faces its prey, and turns for home through the narrow
+            const turned = (MEAL_TURN + 2 * (MEAL_HOLD - meal.z)) / MEAL_TURN;
+            across = toward * widthOf(turned / 5);
+          }
+          if (meal.z > 0 && meal.z < MEAL_HOLD) {
+            long = 1 + CHOMP * sin((meal.z / MEAL_HOLD) * CHOMPS * TURN);
+          }
+          x = mix(x, prey.x - toward * MOUTH * at.z, reached);
+          const hopped = max(1 - (meal.z * meal.z) / (HOP * HOP), 0);
+          y = mix(y, prey.y, abs(two.x) < BOBS ? hopped : reached);
+        } else if (abs(meal.y - index) < 0.5 && meal.z > 0) {
+          fed = smoothstep(REGROW_AT, REGROW_AT + REGROW, meal.z);
+        }
+      }
+    }
     // the corner of its box, from its foot, as it stands
     const corner = vec2(
       vertex === 0 || vertex === 2 ? cell.z : cell.w,
@@ -2870,7 +3019,7 @@ const creatures = shapes(
     // what stands right of its foot lies below it
     const inAtlas =
       reach.w > 0.5 ? vec2(-corner.y, corner.x) : vec2(corner.x, corner.y);
-    const grown = at.z / max(reach.z, 0.01);
+    const grown = (at.z * fed) / max(reach.z, 0.01);
     const sideways = corner.x * grown * across * long;
     const upright = (corner.y * grown) / long;
     const point = vec2(
@@ -2956,7 +3105,9 @@ const speckAt = (one: number, tm: number, top: number): vec2 => {
  * swaying, twinkling, under the surface; the drifting specks; the bubbles,
  * rising and wobbling, each with its edge and its shine, under the
  * surface; the foam's patches on the wave, where the foam is thick enough;
- * and the surface's sparkles, when the tide is in. `a` carries each one's
+ * the surface's sparkles, when the tide is in; and the crumbs of a
+ * resident's bite, small bubbles out and up from where its prey was.
+ * `a` carries each one's
  * paint in the pool's light; `b`, where in it a pixel is, its size (less
  * than 0 for a bubble) and how far within what the walls, and for a light
  * or a bubble the wave, leave to be seen.
@@ -2964,7 +3115,8 @@ const speckAt = (one: number, tm: number, top: number): vec2 => {
 const overlay = shapes(
   {
     count: 4,
-    instances: 2 * BLOOM_LIGHTS + SPECKS + BUBBLES + FOAMS + SPARKLES,
+    instances:
+      2 * BLOOM_LIGHTS + SPECKS + BUBBLES + FOAMS + SPARKLES + EATERS * CRUMBS,
     draw: 'strip',
     cover: OVER_COVER,
   },
@@ -3043,6 +3195,32 @@ const overlay = shapes(
           FOAM_FLUTTER * sin(x * FOAM_FLUTTER_ACROSS + tm * FOAM_FLUTTER_RATE));
       middle = vec2(x, waveAt(x, level) - reach * FOAM_LIFT);
       paint = vec4(FOAM_ALPHA);
+    } else if (one > SPECKS + BUBBLES + FOAMS + SPARKLES - 0.5) {
+      // a bite's crumbs (meal.js's `crumbAt`)
+      const crumb = one - SPECKS - BUBBLES - FOAMS - SPARKLES;
+      const eater = floor(crumb / CRUMBS);
+      const which = crumb - eater * CRUMBS;
+      const meal = kinds.at(vec2(eater, 2));
+      if (meal.x < -0.5 || meal.z < 0 || meal.z > CRUMB_S) {
+        return {hide: true};
+      }
+      const out = meal.z / CRUMB_S;
+      const way = (which * TURN) / CRUMBS + CRUMB_TURN;
+      const far =
+        CRUMB_OUT *
+        sqrt(out) *
+        (CRUMB_NEAR + (1 - CRUMB_NEAR) * fract(which * CRUMB_APART));
+      middle = vec2(
+        footOf(meal.y, time) +
+          vec2(
+            cos(way) * far,
+            sin(way) * far * CRUMB_FLAT - CRUMB_UP * out - CRUMB_ABOVE,
+          ),
+      );
+      reach = CRUMB_SIZE * (1 - out) + CRUMB_LEAST;
+      paint = vec4(1);
+      isBubble = true;
+      isUnder = true;
     } else {
       const sparkle = one - SPECKS - BUBBLES - FOAMS;
       reach =

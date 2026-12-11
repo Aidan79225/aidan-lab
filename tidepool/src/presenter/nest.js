@@ -122,9 +122,12 @@ function presentStatus(state, resident, t) {
   if (R.isReady(resident)) {
     return t('resStatusReady');
   }
-  const food = R.foodFor(state, resident.diet);
-  return food === null
-    ? t('resStatusAsleep', t('diet_' + resident.diet))
+  const food = R.mealFor(state, resident);
+  if (food === null) {
+    return t('resStatusAsleep');
+  }
+  return R.isMakingDo(state, resident)
+    ? t('resStatusMakingDo', t(food), t('diet_' + resident.diet))
     : t('resStatusEating', t(food));
 }
 
@@ -143,7 +146,7 @@ function presentResident(state, resident, t) {
   const otherPortion = R.PORTIONS.find(kind => kind !== portion);
   const petWait = isKnown ? R.petWait(state, resident) : 0;
   const feedWait = isKnown ? R.feedWait(state, resident) : 0;
-  const canEat = R.foodFor(state, diet) !== null;
+  const canEat = isKnown && R.mealFor(state, resident) !== null;
   const need = isKnown ? R.need(resident) : 0;
   const growth = Math.floor(resident.growth || 0);
   const gauge = isKnown
@@ -289,7 +292,7 @@ export function fedNews(t, resident, id) {
  */
 export function asleepNews(t, resident) {
   const name = residentName(t, resident.name);
-  return t('toastAsleep', name, t('diet_' + resident.diet));
+  return t('toastAsleep', name);
 }
 
 /**
@@ -352,25 +355,34 @@ function cheapestOf(state, diet) {
 }
 
 /**
- * The first resident asleep for want of food, and what would wake it: the
- * cheapest of its kind to be had on this shore.
+ * @param {!Object<string, *>} state
+ * @param {!Object<string, *>} resident One asleep.
+ * @return {string|undefined} What to buy more of to wake it: the cheapest
+ *     to be had here of what it is set to eat, or failing that of the other
+ *     food, which it makes do with.
+ */
+function wakingFood(state, resident) {
+  const other = R.DIETS.find(kind => kind !== resident.diet);
+  return cheapestOf(state, resident.diet) ?? cheapestOf(state, other);
+}
+
+/**
+ * The first resident asleep for want of food, and what would wake it: more
+ * of the cheapest kind it eats that is to be had on this shore, until the
+ * pool has some to spare.
  * @param {!Object<string, *>} state
  * @param {function(string, ...*): string} t
- * @return {string} The line; '' when none is asleep, or when nothing of its
- *     kind can be had here yet or for a good while, which `asleepWaitStep`
+ * @return {string} The line; '' when none is asleep, or when nothing it
+ *     eats can be had here yet or for a good while, which `asleepWaitStep`
  *     tells once there is nothing better to do.
  */
 export function asleepStep(state, t) {
   const asleep = firstAsleep(state);
-  const cheapest = asleep && cheapestOf(state, asleep.diet);
+  const cheapest = asleep && wakingFood(state, asleep);
   if (!cheapest) {
     return '';
   }
-  const name = residentName(t, asleep.name);
-  const other = R.DIETS.find(kind => kind !== asleep.diet);
-  return R.foodFor(state, other) === null
-    ? t('nextAsleepBuy', name, t(cheapest))
-    : t('nextAsleep', name, t(cheapest), t('diet_' + other));
+  return t('nextAsleepBuy', residentName(t, asleep.name), t(cheapest), R.SPARE);
 }
 
 /**
@@ -381,7 +393,7 @@ export function asleepStep(state, t) {
  */
 export function asleepWaitStep(state, t) {
   const asleep = firstAsleep(state);
-  return asleep && !cheapestOf(state, asleep.diet)
+  return asleep && !wakingFood(state, asleep)
     ? t('nextAsleepWait', residentName(t, asleep.name))
     : '';
 }

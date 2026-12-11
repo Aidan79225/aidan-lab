@@ -4,7 +4,81 @@
  * was painted, so one painted later takes up where the last left off.
  */
 
+import {CHOMP, CHOMPS, HOP, MEAL, TAIL, TURN} from '../../presenter/meal.js';
+
 const TAU = Math.PI * 2;
+
+/** How long a resident is away from its own way at a meal, in seconds:
+ * out to its prey, at it, and home. */
+const MEAL_SHOW = MEAL.lead + MEAL.hold + MEAL.back;
+
+/**
+ * @param {number} seconds Into a meal's show.
+ * @param {number=} of How long the whole lasts.
+ * @return {string} That moment as a keyframe's place.
+ */
+function at(seconds, of = MEAL_SHOW) {
+  return Math.round((seconds / of) * 10000) / 100 + '%';
+}
+
+/**
+ * @param {number} long How much longer than tall a bite draws it.
+ * @return {string} That as a keyframe's scale, about the way it faces.
+ */
+function chomped(long) {
+  const part = value => Math.round(value * 100) / 100;
+  return `{scale:calc(var(--s)*${part(long)}) ${part(1 / long)}}`;
+}
+
+/**
+ * The rules of a meal (meal.js): while a resident is at one, its own mark
+ * is hidden (`h`) and a copy of it shows (`e`), which goes from where
+ * the resident was (`--a`) to its prey (`--b`), drawing back a little
+ * first, stays for the bite and goes home to where the resident then is
+ * (`--c`), or, for one that walks (`j`), crosses the floor to where it
+ * hops (`--m`), is up at its prey for the bite and down again (`--n`),
+ * and walks home; within it (`k`) the copy faces its prey (`--s`), bites
+ * as often as meal.js says, each bite longer and then shorter, and turns
+ * round for home through the narrow; the prey (`p`) is gone from the bite until
+ * another grows where it was; and each crumb (`c`) goes its way
+ * (`--b`) from the bite and fades. Each starts `--d` from the paint.
+ */
+const MEAL_STYLE =
+  `.h{animation:mh ${MEAL_SHOW}s var(--d) 1 linear}` +
+  `.e{visibility:hidden;animation:me ${MEAL_SHOW}s var(--d) 1 linear}` +
+  `.j{visibility:hidden;animation:mj ${MEAL_SHOW}s var(--d) 1 linear}` +
+  `.k{animation:mk ${MEAL_SHOW}s var(--d) 1 linear}` +
+  `.p{animation:mp ${TAIL}s var(--d) 1 linear}` +
+  '.c{opacity:0;animation:mc var(--p) var(--d) 1 ease-out}' +
+  '@keyframes mh{0%,100%{visibility:hidden}}' +
+  '@keyframes me{0%{visibility:visible;translate:var(--a);' +
+  'animation-timing-function:cubic-bezier(.5,-.3,.9,.45)}' +
+  `${at(MEAL.lead)}{translate:var(--b);animation-timing-function:linear}` +
+  `${at(MEAL.lead + MEAL.hold)}{translate:var(--b);` +
+  'animation-timing-function:cubic-bezier(.45,0,.55,1)}' +
+  '100%{visibility:visible;translate:var(--c)}}' +
+  '@keyframes mj{0%{visibility:visible;translate:var(--a);' +
+  'animation-timing-function:cubic-bezier(.5,-.3,.9,.45)}' +
+  `${at(MEAL.lead - HOP)}{translate:var(--m);` +
+  'animation-timing-function:ease-out}' +
+  `${at(MEAL.lead)}{translate:var(--b);animation-timing-function:ease-in}` +
+  `${at(MEAL.lead + HOP)}{translate:var(--n);` +
+  'animation-timing-function:linear}' +
+  `${at(MEAL.lead + MEAL.hold)}{translate:var(--n);` +
+  'animation-timing-function:cubic-bezier(.45,0,.55,1)}' +
+  '100%{visibility:visible;translate:var(--c)}}' +
+  `@keyframes mk{0%,${at(MEAL.lead)}{scale:var(--s) 1}` +
+  Array.from(
+    {length: 2 * CHOMPS},
+    (_, i) =>
+      at(MEAL.lead + (MEAL.hold * (2 * i + 1)) / (4 * CHOMPS)) +
+      chomped(i % 2 === 0 ? 1 + CHOMP : 1 - CHOMP),
+  ).join('') +
+  `${at(MEAL.lead + MEAL.hold)}{scale:var(--s) 1}` +
+  `${at(MEAL.lead + MEAL.hold + TURN)},100%{scale:calc(var(--s)*-1) 1}}` +
+  `@keyframes mp{0%,${at(MEAL.regrowAt, TAIL)}{scale:0}100%{scale:1}}` +
+  '@keyframes mc{0%{translate:0 0;opacity:1}60%{opacity:1}' +
+  '100%{translate:var(--b);opacity:0}}';
 
 /** Eases like a sine wave, so a swing slows into each turn. */
 const SWING = 'cubic-bezier(.37,0,.63,1)';
@@ -33,7 +107,9 @@ export const MOTION_STYLE =
   '56%,94%{scale:-1 1}100%{scale:-.2 1}}' +
   '@keyframes fr{0%{scale:-.2 1}6%,44%{scale:-1 1}' +
   '56%,94%{scale:1 1}100%{scale:.2 1}}' +
-  '@media (prefers-reduced-motion:reduce){.s,.w,.f,.g,.l,.o{animation:none}}' +
+  MEAL_STYLE +
+  '@media (prefers-reduced-motion:reduce)' +
+  '{.s,.w,.f,.g,.l,.o,.h,.e,.j,.k,.p,.c{animation:none}}' +
   '</style>';
 
 /**
@@ -158,6 +234,16 @@ function leaning(lean, pivot) {
  */
 export function sceneryMotion(motion) {
   const groups = [];
+  if (motion.crumb) {
+    const {x, y, period, since} = motion.crumb;
+    return [
+      attributes(
+        'c',
+        `--b:${whole(x)}px ${whole(y)}px;--p:${seconds(period)};` +
+          `--d:${seconds(-since)}`,
+      ),
+    ];
+  }
   if (motion.x) {
     groups.push(shifting('x', motion.x));
   }
@@ -201,6 +287,63 @@ export function creatureMotion(motion, x, y, facing) {
       `;transform-origin:${whole(x)}px ${whole(y)}px`,
   );
   return {around, own};
+}
+
+/**
+ * @param {{x: number, y: number}} shift
+ * @return {string} A shift both ways, as CSS writes one.
+ */
+function both(shift) {
+  return `${whole(shift.x)}px ${whole(shift.y)}px`;
+}
+
+/**
+ * @param {{t: number, toward: number, from: !Object, to: !Object,
+ *     home: !Object, hop: ?{off: !Object, down: !Object}}} meal What the
+ *     painter said of a resident's meal: how many seconds it is from the
+ *     bite, the side its prey lies on, and where, from where it is
+ *     painted, it sets off from, bites and comes home to; for one that
+ *     walks, where it leaves the floor and where it lands.
+ * @param {number} x Where the resident is painted.
+ * @param {number} y
+ * @return {{hides: string, goes: string, bites: string}} The attributes of
+ *     the group that hides its own mark meanwhile, and of the two round the
+ *     copy that goes for the prey, `bites` inside `goes`.
+ */
+export function mealMotion(meal, x, y) {
+  const delay = `--d:${seconds(-(meal.t + MEAL.lead))}`;
+  return {
+    hides: attributes('h', delay),
+    goes: attributes(
+      meal.hop ? 'j' : 'e',
+      `--a:${both(meal.from)};--b:${both(meal.to)};` +
+        `--c:${both(meal.home)};` +
+        (meal.hop
+          ? `--m:${both(meal.hop.off)};--n:${both(meal.hop.down)};`
+          : '') +
+        delay,
+    ),
+    bites: attributes(
+      'k',
+      `--s:${meal.toward < 0 ? -1 : 1};${delay}` +
+        `;transform-origin:${whole(x)}px ${whole(y)}px`,
+    ),
+  };
+}
+
+/**
+ * @param {{t: number}} eaten What the painter said of a creature a meal
+ *     takes: how many seconds it is from the bite.
+ * @param {number} x Where the creature is painted.
+ * @param {number} y
+ * @return {string} The attributes of the group that has it gone from the
+ *     bite, and grown again after.
+ */
+export function eatenMotion(eaten, x, y) {
+  return attributes(
+    'p',
+    `--d:${seconds(-eaten.t)};transform-origin:${whole(x)}px ${whole(y)}px`,
+  );
 }
 
 /**

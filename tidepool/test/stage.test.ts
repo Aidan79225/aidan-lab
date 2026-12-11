@@ -11,6 +11,7 @@ import * as STAGE from '../src/adapter/claude/stage.js';
 import {DAY_STARTS_H, TIDE_S, highsBegun, sea} from '../src/domain/clock.js';
 import * as R from '../src/domain/residents.js';
 import * as sim from '../src/domain/sim.js';
+import {MEAL} from '../src/presenter/meal.js';
 import {SHOWN} from '../src/presenter/pool_painter.js';
 
 const NOW = 1e12;
@@ -108,14 +109,66 @@ function wrapped(ms: number): number {
  */
 function askedFrom(game: Game, from: number, to: number): Set<string> {
   const pictures = new Set<string>();
+  // the stage hands the very same picture back while it holds, and that
+  // one is looked at once
+  let last: string | undefined;
   for (let at = from; at <= to; at += 100) {
     if ((at - from) % 1000 === 0) {
       game.tick(at);
     }
-    pictures.add(uncovered(game.stagePicture(at)));
+    const handed = game.stagePicture(at);
+    if (handed !== last) {
+      pictures.add(uncovered(handed));
+      last = handed;
+    }
   }
   return pictures;
 }
+
+/**
+ * A game whose pool has food to spare and two residents of eating age: a
+ * walker that eats shelled creatures, its next bite `first` seconds on,
+ * and a swimmer that eats fish, its next `second` seconds on.
+ */
+async function eatingAt(first: number, second: number): Promise<Game> {
+  const store = storeAt(NOW);
+  const {save} = (await store.read()) as any;
+  const st = save.st;
+  Object.assign(st.counts, {
+    algae: 400,
+    barnacle: R.SPARE + 20,
+    snail: R.SPARE + 10,
+    goby: R.SPARE + 20,
+  });
+  st.best.goby = 1;
+  const eater = (uid: string, form: string, diet: string, mealIn: number) => ({
+    uid,
+    form,
+    diet,
+    mealIn,
+  });
+  st.res = R.restoreResidents({
+    v: R.RES_VERSION,
+    top: 3,
+    laid: 2,
+    list: [
+      eater('r0', 'bulwark', 'shell', first),
+      eater('r1', 'finling', 'fish', second),
+    ],
+  });
+  await store.write(save);
+  return gameAt(NOW, store);
+}
+
+/** The meals a stage's picture tells of, by the seconds between bites. */
+function mealsOf(picture: string): Map<number, any> {
+  const meals: any[] = stageOf(uncovered(picture)).meals;
+  return new Map(meals.map(meal => [meal.every, meal]));
+}
+
+/** How near the bite a picture tells of is to the pool's own, in seconds:
+ * the stage is asked ten times a second, and a dot says a sixteenth. */
+const BITE_NEAR = 0.11 + 1 / STAGE.MEAL_FINE;
 
 /** The pool behind a game, as its tests may reach it. */
 function poolOf(game: Game): any {
@@ -1253,4 +1306,181 @@ test('a creature that joins while the cover shows waits for it to go', async () 
   expect(
     Math.abs(stageOf(scene.source).time - wrapped(NOW + 5000 + AHEAD_MS)),
   ).toBeLessThan(1e-3);
+});
+
+test("residents' meals are told by the picture's dots, and a meal paints no picture", async () => {
+  const game = await eatingAt(30, 40);
+  const pool = poolOf(game);
+  const [walker, swimmer] = pool.res.list;
+  const start = game.stagePicture(NOW);
+  const began: number = pool.res.t;
+  expect(start.includes(COVER)).toBe(true);
+  // the picture is painted for the moment its cover comes off, and says
+  // each resident's bites from then: when the first falls, how far apart
+  // they are, how many keep that beat, who eats and which two it takes
+  const told = mealsOf(start);
+  const every = [R.mealSeconds(walker), R.mealSeconds(swimmer)];
+  expect([...told.keys()].sort()).toEqual([...every].sort());
+  const [walks, swims] = every.map(seconds => told.get(seconds));
+  const lead = UNCOVER_MS / 1000;
+  expect(Math.abs(walks.first - (30 - lead))).toBeLessThan(BITE_NEAR);
+  expect(Math.abs(swims.first - (40 - lead))).toBeLessThan(BITE_NEAR);
+  expect(walks.meals).toBe(
+    Math.floor((STAGE.MEALS_AHEAD_S - walks.first) / every[0]!) + 1,
+  );
+  const creatures = stageOf(uncovered(start)).creatures.length;
+  for (const meal of [walks, swims]) {
+    for (const column of [meal.column, ...meal.prey]) {
+      expect(column).toBeLessThan(creatures);
+    }
+    expect(meal.prey.includes(meal.column)).toBe(false);
+    expect(meal.prey[0]).not.toBe(meal.prey[1]);
+  }
+  expect(walks.column).not.toBe(swims.column);
+  expect(walks.prey.some((prey: number) => swims.prey.includes(prey))).toBe(
+    false,
+  );
+  // before the meals, through both and long after, the stage is asked ten
+  // times a second and hands one picture: the shader plays the meals
+  const before = askedFrom(game, NOW, NOW + 29000);
+  expect(walker.ate).toBe(null);
+  const through = askedFrom(game, NOW + 29100, NOW + 45000);
+  // the pool's own bites fell when the dots said they would
+  expect(Math.abs(walker.ate.at - began - 30)).toBeLessThan(1e-6);
+  expect(Math.abs(swimmer.ate.at - began - 40)).toBeLessThan(1e-6);
+  const after = askedFrom(game, NOW + 45100, NOW + 4 * MINUTE);
+  expect(before).toEqual(new Set([uncovered(start)]));
+  expect(through).toEqual(before);
+  expect(after).toEqual(before);
+  expect(pool.counts.barnacle + pool.counts.snail).toBe(2 * R.SPARE + 30 - 1);
+  // as the shader reads them: on its way a little before the bite, at its
+  // prey at the bite, the next bite one beat on and of the other prey
+  const at = (seconds: number) => STAGE.mealAt(walks, seconds, MEAL.lead);
+  expect(Math.abs(at(walks.first - 1).t - -1)).toBeLessThan(1e-6);
+  expect(at(walks.first).prey).toBe(walks.prey[0]);
+  expect(Math.abs(at(walks.first + 2).t - 2)).toBeLessThan(1e-6);
+  expect(at(walks.first + every[0]! - 1).prey).toBe(walks.prey[1]);
+  expect(Math.abs(at(walks.first + every[0]! - 1).t - -1)).toBeLessThan(1e-6);
+});
+
+test('a picture painted in the middle of a meal goes on with it, a stage come back to as well', async () => {
+  const game = await eatingAt(30, 40);
+  const pool = poolOf(game);
+  const start = uncovered(game.stagePicture(NOW));
+  askedFrom(game, NOW, NOW + 38900);
+  // a creature bought as the swimmer sets off: the picture painted for it
+  // a moment later says the same bite, now just past, so that the swimmer
+  // is on its way home in it and not back in its place at a blink
+  pool.counts.crab = 1;
+  let painted = 0;
+  let source = start;
+  for (let at = NOW + 39000; at <= NOW + 44000 && painted === 0; at += 100) {
+    if (at % 1000 === 0) {
+      game.tick(at);
+    }
+    source = game.stagePicture(at);
+    if (uncovered(source) !== start) {
+      painted = at;
+    }
+  }
+  expect(painted).toBeGreaterThan(NOW + 40000);
+  expect(source.includes(COVER)).toBe(false);
+  const swims = mealsOf(source).get(R.mealSeconds(pool.res.list[1]));
+  const moment = (painted - NOW + AHEAD_MS) / 1000;
+  expect(swims.first).toBeLessThan(0);
+  expect(Math.abs(moment + swims.first - 40)).toBeLessThan(BITE_NEAR);
+  // and the walker's next, most of a beat on
+  const walks = mealsOf(source).get(R.mealSeconds(pool.res.list[0]));
+  expect(Math.abs(moment + walks.first - 330)).toBeLessThan(BITE_NEAR);
+  // nobody sits here a while; back, the stage starts under a cover, and
+  // its picture says the bites from the moment the cover comes off
+  askedFrom(game, painted + 100, NOW + 60000);
+  const back = NOW + 5 * MINUTE;
+  const again = game.stageScene(back).source;
+  expect(again.includes(COVER)).toBe(true);
+  const next = mealsOf(again);
+  // (the residents ate a part of the time away, so their next bites are
+  // where the pool now has them)
+  const lead = UNCOVER_MS / 1000;
+  expect(pool.wall).toBe(back);
+  for (const resident of pool.res.list) {
+    const meal = next.get(R.mealSeconds(resident));
+    expect(Math.abs(meal.first + lead - resident.mealIn)).toBeLessThan(
+      BITE_NEAR,
+    );
+  }
+});
+
+test('a resident that comes to make do with the other food gets a picture whose dots name that food', async () => {
+  const game = await eatingAt(30, 40);
+  const pool = poolOf(game);
+  const [walker, swimmer] = pool.res.list;
+  // one goby to spare: the swimmer's next bite is its last of its own food
+  pool.counts.goby = R.SPARE + 1;
+  const start = game.stagePicture(NOW);
+  /** The kind of drawing a resident's dots name as its prey. */
+  const preyOf = (picture: string, resident: any): number[] => {
+    const stage = stageOf(uncovered(picture));
+    const meal = mealsOf(picture).get(R.mealSeconds(resident));
+    return meal.prey.map((column: number) => stage.creatures[column].kind);
+  };
+  const shells = preyOf(start, walker);
+  expect(shells[0]).toBe(shells[1]);
+  expect(preyOf(start, swimmer)[0]).not.toBe(shells[0]);
+  expect(R.isMakingDo(pool, swimmer)).toBe(false);
+  const first = askedFrom(game, NOW, NOW + 39900);
+  expect(first).toEqual(new Set([uncovered(start)]));
+  // it bites, and the pool has no goby left to spare: one new picture,
+  // soon, in which both of its prey are of the food it makes do with, as
+  // the card says and the other pictures show
+  const then = [...askedFrom(game, NOW + 40000, NOW + 50000)];
+  expect(R.isMakingDo(pool, swimmer)).toBe(true);
+  expect(R.mealFor(pool, swimmer)).toBe(R.mealFor(pool, walker));
+  expect(then.length).toBe(2);
+  expect(then[0]).toBe(uncovered(start));
+  const told = mealsOf(then[1]!).get(R.mealSeconds(swimmer));
+  expect(told.first).toBeGreaterThan(0);
+  expect(preyOf(then[1]!, swimmer)).toEqual(shells);
+  expect(preyOf(then[1]!, walker)).toEqual(shells);
+  // and none after, bite upon bite
+  const after = askedFrom(game, NOW + 50100, NOW + 11 * MINUTE);
+  expect(after).toEqual(new Set([then[1]]));
+  // gobies bought: its own food again, and a picture that says so
+  pool.counts.goby = R.SPARE + 20;
+  const own = [...askedFrom(game, NOW + 11 * MINUTE, NOW + 12 * MINUTE)];
+  expect(own.length).toBe(2);
+  expect(preyOf(own[1]!, swimmer)[0]).not.toBe(shells[0]);
+});
+
+test('one asleep, ready or full grown has no meal in the picture, and one kept lean eats half as often', async () => {
+  const game = await eatingAt(30, 40);
+  const pool = poolOf(game);
+  const [walker, swimmer] = pool.res.list;
+  const first = game.stagePicture(NOW);
+  expect(mealsOf(first).size).toBe(2);
+  askedFrom(game, NOW, NOW + 10000);
+  // kept lean: a new picture, whose bites are twice as far apart
+  game.setResidentPortion('r1', 'lean');
+  const lean = [...askedFrom(game, NOW + 10100, NOW + 20000)].pop()!;
+  const beat = R.MEAL_SECONDS[2]! * R.LEAN_EVERY;
+  expect(R.mealSeconds(swimmer)).toBe(beat);
+  expect(mealsOf(lean).has(beat)).toBe(true);
+  // nothing to spare for either: both sleep, and no meal is told
+  Object.assign(pool.counts, {barnacle: R.SPARE, snail: R.SPARE, goby: 3});
+  const asleep = [...askedFrom(game, NOW + 20100, NOW + 2 * MINUTE)].pop()!;
+  expect(R.isAsleep(pool, walker) && R.isAsleep(pool, swimmer)).toBe(true);
+  expect(mealsOf(asleep).size).toBe(0);
+  // fish to spare again: the swimmer wakes, and the walker makes do with
+  // them too
+  pool.counts.goby = R.SPARE + 30;
+  const awake = [
+    ...askedFrom(game, NOW + 2 * MINUTE + 100, NOW + 3 * MINUTE),
+  ].pop()!;
+  expect(mealsOf(awake).size).toBe(2);
+  // grown enough to molt, it eats no more
+  walker.growth = R.need(walker);
+  const ready = [
+    ...askedFrom(game, NOW + 3 * MINUTE + 100, NOW + 4 * MINUTE),
+  ].pop()!;
+  expect([...mealsOf(ready).keys()]).toEqual([beat]);
 });

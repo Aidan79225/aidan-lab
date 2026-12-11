@@ -738,3 +738,58 @@ step the tide took and `TIDE_EASE`, which eased it.
   of the real-time design, not yet looked at.
 - The end of a day, where section 8 mended a jump, is six in the morning
   now: night and dawn's warmth are both nothing there, as then.
+
+## 11. The residents' meals (0.6.0; `docs/residents-eating-design.md` has the whole of it)
+
+- The header is 19 dots, not 10: after the ten there are three for each of
+  three residents (`MEALS_FROM`, `EATERS`, `MEAL_DOTS` in stage.js). The
+  first says how many bites and how many seconds apart (12 bits each); the
+  second when the first bite falls, in sixteenths of a second, counted
+  from four seconds before the picture's moment (`MEAL_FINE`,
+  `MEAL_BEFORE`), so that a bite just past is told too; the third which
+  creature eats and which two it takes in turn (8 bits each, 255 for
+  nobody). A resident with no meal to come has no bites. The two are the
+  resident's regulars (meal.js's `regularsOf`), which no picture's moment
+  has a part in, ordered by which of its meals the first bite told is, so
+  that the shader's turn and turn about is the one every other picture
+  keeps. A first bite further back than the four seconds is left out, and
+  the beat begins at the next.
+- The dots are read in the `kinds` buffer, which has a third row for them:
+  a texel for each resident, saying who eats, which creature it takes and
+  how many seconds it is from the bite now. Reading them there costs a
+  hundredth of sharpness in the two covers' files (0.91 and 0.73 weak) and
+  none in the first (0.56); the motion costs nothing.
+- The creatures' pass moves the eater in its vertex part only: `footOf`
+  works out where any creature's foot is at any time from `told`, as the
+  pass does for its own, so the eater goes to where its prey then is. The
+  side it comes from is the one its prey lay on at the bite. The prey's
+  size is multiplied by how far it has grown back. Nothing was added to
+  the creatures' paint. Once it has bitten it turns for home through the
+  narrow (`widthOf`, as the creatures' own turns go) in `MEAL_TURN`
+  seconds. One that keeps to the floor (it has no bob of its own: under
+  `BOBS`) crosses on the floor and hops, up at its prey for the bite and
+  down again `HOP` seconds after. The turn and the hop took 18 steps and
+  31 bits, and no sharpness.
+- The crumbs are `EATERS * CRUMBS` more instances in the overlay pass,
+  drawn as bubbles; `OVER_COVER` is 0.089 for them, held honest by the
+  test that holds the others. With all of this the three files stand at
+  0.56, 0.91 and 0.73 weak, 8482 steps and 15255 bits.
+- The numbers of a meal (`MEAL_LEAD` and the rest) are the presenter's
+  (`meal.js`), written whole in the shader and held equal by a test, the
+  crumbs' in the picture's units.
+- game.ts hands every picture how far its moment is on from the pool's own
+  (`ahead`), and no value: `values` is still `{bloom}`. The stage's
+  picture is painted for what a resident eats (its diet, and whether it
+  is making do with the other food) and how often, and not for a meal.
+  Which kind of its food a bite takes is told for the first two bites
+  only: a resident whose kinds change in some other turn than one and the
+  other is shown taking those two all the same, until the next picture. The pool's rates are worked out once for each asking of the stage,
+  which is ten times a second.
+- The emulator: `pictures.js --pools eat,eatreef --forms … --diets …
+--bites 5,9,-1` makes a pool with food to spare and residents whose
+  first bites fall so many seconds after the picture's moment (less than
+  nought: that long ago); `render.js --times` then plays the meal, and
+  `--ahead` paints the painter's picture of each moment to set beside it.
+  `--played 8.5` with `--time` moved on as far makes the picture that
+  would be painted anew in the middle of those meals, to set beside the
+  one still running.

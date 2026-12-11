@@ -30,6 +30,7 @@ import {
   readyGlow,
   residentSpot,
   skyOf,
+  stageMeals,
   surfaceYOf,
   tideLevelOf,
   visitorSpot,
@@ -37,6 +38,7 @@ import {
   wantsOf,
   waveYOf,
 } from '../../presenter/pool_painter.js';
+import {TAIL} from '../../presenter/meal.js';
 import {putResident, residentIcon88} from '../../presenter/resident_art.js';
 import {
   MOTION_STYLE,
@@ -44,6 +46,8 @@ import {
   creatureMotion,
   creaturePose,
   creatureTrail,
+  eatenMotion,
+  mealMotion,
   sceneryMotion,
   sceneryTrail,
 } from './svg_motion.js';
@@ -56,6 +60,8 @@ import {
   COVERED_MARGIN,
   DEN_TOP,
   DOT as STAGE_DOT,
+  MEALS_AHEAD_S,
+  PREY,
   FRONT as STAGE_FRONT,
   FRONT_SCALE as STAGE_FRONT_SCALE,
   RANGES as STAGE_RANGES,
@@ -170,23 +176,35 @@ function makeStamp(draw, keyOf, low, moves, lift = null, trail = TRAIL) {
       // the atlas keeps each kind in proportion to the largest it is drawn
       const kind = lift.kinds.get(key);
       kind.largest = Math.max(kind.largest, Math.abs(scale));
-      lift.puts.push({key, x, y, scale, dir, said});
+      // with its kind and its seed, by which a meal's eater and prey are
+      // found among them
+      lift.puts.push({key, id, seed, x, y, scale, dir, said});
       return;
     }
-    const stamp = groups => {
+    const stamp = (groups, wide = across) => {
       // each motion has a group of its own: the stamp itself is placed by a
       // transform, which a turn or a lean about its foot would otherwise move
       groups.forEach(group => c.open(group));
       c.save();
       c.translate(x, y);
-      c.scale(scale * across * long, scale / long);
+      c.scale(scale * wide * long, scale / long);
       c.use(key);
       c.restore();
       groups.forEach(() => c.close());
     };
     if (moves) {
       const {around, own} = creatureMotion(motion, x, y, facing);
-      stamp([around, own].filter(Boolean));
+      if (motion && motion.meal) {
+        // a resident with a meal on or to come: its own mark hides for the
+        // while, and a copy of it, drawn facing on, goes for the prey
+        const {hides, goes, bites} = mealMotion(motion.meal, x, y);
+        stamp([hides, around, own].filter(Boolean));
+        stamp([goes, bites], Math.abs(across) || 1);
+        return;
+      }
+      const eaten =
+        motion && motion.eaten ? eatenMotion(motion.eaten, x, y) : '';
+      stamp([around, own, eaten].filter(Boolean));
       return;
     }
     // still: where it was a moment before, fading, and then where it is
@@ -554,6 +572,8 @@ function paintCover(
     H: height,
     scene: stage.scene,
     st: {...state, wall: shownAt, zone: moment.zone},
+    // a meal is posed as it is the moment the cover shows
+    ahead: (options.ahead ?? 0) + covered.lead,
     session: isCalm ? NOBODY_PASSING : session,
     tideLevel,
     things: [],
@@ -662,6 +682,33 @@ function leastOf(session, options, detail, stage, level) {
 }
 
 /**
+ * @param {!Object<string, *>} view The view the stage's picture was painted
+ *     from.
+ * @param {!Array<!Object>} puts The creatures lifted out of it, in order.
+ * @return {!Array<!Object>} The residents' meals to come as the stage's
+ *     dots take them (stage.js's `Meals`): the painter says who eats and
+ *     whom, and here each is found among the creatures lifted out.
+ */
+function mealsOf(view, puts) {
+  const rates = sim.rates(view.st);
+  const columnOf = (isOne, id, seed) =>
+    puts.findIndex(put => isOne(put) && put.id === id && put.seed === seed);
+  const isResident = put => put.key.startsWith('r-');
+  const isCreature = put => put.key === put.id || put.key === put.id + '-sad';
+  return stageMeals(view, rates, MEALS_AHEAD_S, PREY)
+    .map(meal => ({
+      column: columnOf(isResident, meal.form, meal.seed),
+      prey: meal.prey
+        .map(prey => columnOf(isCreature, prey.id, prey.seed))
+        .filter(column => column >= 0),
+      first: meal.first,
+      every: meal.every,
+      meals: meal.meals,
+    }))
+    .filter(meal => meal.column >= 0 && meal.prey.length > 0);
+}
+
+/**
  * Paints the pool once, at one level of detail.
  * @param {!Session} session
  * @param {!Object} options As `poolPicture` takes them.
@@ -723,6 +770,11 @@ function paintPicture(session, options, detail) {
       H: height,
       scene,
       st: state,
+      // a meal: a picture that moves by itself is told of it, a still one
+      // shows it as it is at its moment, and the stage's own shows none
+      // (its shader plays the meals its dots tell)
+      ahead: options.ahead ?? 0,
+      mealsAs: lift ? 'none' : isStill ? undefined : 'said',
       session: isCalm ? NOBODY_PASSING : session,
       tideLevel,
       things: [],
@@ -789,12 +841,12 @@ function paintPicture(session, options, detail) {
     if (lift) {
       context.close();
     }
-    return {context, lift, scene};
+    return {context, lift, scene, view};
   };
   // the stage's is the pool at low tide (the reef's water stands at one
   // height); any other, as its tide stands, or as it is told to
   const lowLevel = isReef ? REEF_LEVEL : 0;
-  const {context, lift, scene} = paintAt(
+  const {context, lift, scene, view} = paintAt(
     isStage ? lowLevel : (options.tideLevel ?? tideLevelOf(state)),
   );
   let den = null;
@@ -821,12 +873,17 @@ function paintPicture(session, options, detail) {
     const {at, zone} = momentOf(state, options);
     paintStageDots(
       context,
-      stageDots(den, creatures, {
-        day: dayS(at, zone),
-        sea: sea(at),
-        time,
-        isReef,
-      }),
+      stageDots(
+        den,
+        creatures,
+        {
+          day: dayS(at, zone),
+          sea: sea(at),
+          time,
+          isReef,
+        },
+        mealsOf(view, lift.puts),
+      ),
     );
   }
   // it fills whatever frame it is put in, and keeps the pool's floor in it
@@ -1059,14 +1116,19 @@ export function residentIcon(form, size, isAsleep = false) {
 
 /**
  * @param {!Session} session
- * @param {boolean=} isWarmthTold Whether an egg's warmth is part of how it
- *     looks.
+ * @param {boolean=} isWarmthTold Whether an egg's warmth, and each
+ *     resident's last meal, are part of how it looks: for a picture that is
+ *     painted anew to show them.
+ * @param {!Object=} rates The pool's rates, where they are already known.
  * @return {{crowd: string, decor: string, residents: string}} How the pool's
  *     creatures, its decor and its residents look.
  */
-function lookOf(session, isWarmthTold = true) {
+function lookOf(
+  session,
+  isWarmthTold = true,
+  rates = sim.rates(session.state),
+) {
   const state = session.state;
-  const rates = sim.rates(state);
   const crowd = sim
     .speciesOf(state)
     .map(species => {
@@ -1086,12 +1148,26 @@ function lookOf(session, isWarmthTold = true) {
         isEgg && isWarmthTold
           ? Math.floor((resident.growth / R.need(resident)) * 4)
           : '';
+      // what it eats and how often say the meals a picture tells of, and
+      // so does making do with the other food; the last it ate, for a
+      // picture that shows one meal: it is painted anew at the bite, which
+      // it then shows the last of, and again once that is over, to tell
+      // of the next
+      const ate = isWarmthTold && resident.ate;
+      const isLate = ate && R.clock(state) - ate.at < TAIL;
+      const meals = R.eats(resident)
+        ? String(resident.diet)[0] +
+          String(resident.portion)[0] +
+          (R.isMakingDo(state, resident) ? 'm' : '') +
+          (ate ? Math.round(ate.at * 10) + (isLate ? '~' : '') : '')
+        : '';
       return (
         resident.uid +
         resident.form +
         (R.isAsleep(state, resident) ? 'z' : '') +
         (R.isReady(resident) ? '!' : '') +
-        warmth
+        warmth +
+        meals
       );
     })
     .join(',');
@@ -1149,14 +1225,14 @@ const WANTS_MARGIN = 0.05;
 /**
  * @param {!Session} session
  * @param {string=} shown The kind whose want was shown last, if any.
+ * @param {!Object=} rates The pool's rates, where they are already known.
  * @return {string} The kind whose want a picture is to show now: the one
  *     shown last while it is still hungry and none is hungrier by
  *     `WANTS_MARGIN`, else the hungriest (the painter's `wantsOf`); '' where
  *     none is hungry.
  */
-export function wantsIn(session, shown = '') {
+export function wantsIn(session, shown = '', rates = sim.rates(session.state)) {
   const state = session.state;
-  const rates = sim.rates(state);
   const hungriest = wantsOf(state, rates);
   if (hungriest === null) {
     return '';
@@ -1180,10 +1256,14 @@ export function wantsIn(session, shown = '') {
  *     or the night about them: with the kind whose want is shown, all that
  *     the stage's picture is painted anew for. An egg's warmth is not in it:
  *     a new picture stops the stage for a moment, and an egg's cracks can
- *     wait for the next one, or for the egg to hatch.
+ *     wait for the next one, or for the egg to hatch. Nor is a meal: the
+ *     picture tells its shader of the meals to come, and only what a
+ *     resident is set to eat, whether it makes do with the other food, and
+ *     how often it eats, change those.
+ * @param {!Object=} rates The pool's rates, where they are already known.
  */
-export function castKey(session) {
-  const {crowd, decor, residents} = lookOf(session, false);
+export function castKey(session, rates = sim.rates(session.state)) {
+  const {crowd, decor, residents} = lookOf(session, false, rates);
   return [
     sim.habOf(session.state),
     session.state.level,

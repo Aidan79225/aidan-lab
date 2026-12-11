@@ -32,8 +32,20 @@
  * gone). The pools: new (empty), owner (a
  * pool some way on), nest (the same with residents: one that swims and one
  * that walks, each ready to molt, one asleep and an egg, and a kind gone
- * hungry), tide and reef (the fullest of each). --pools new,reef writes
- * only those. No save is read.
+ * hungry), tide and reef (the fullest of each), and eat and eatreef (a
+ * pool some way on, of either shore, with food to spare and residents at
+ * their meals). --pools new,reef writes only those. No save is read.
+ *
+ * The residents of eat and eatreef: --forms scutlet,pincerpage,bulwark
+ * names them, --diets fish,shell,shell what each is set to eat, and --bites
+ * 5,9,-1 how many seconds after the stage's picture's moment each first
+ * bites (less than 0: it bit that long ago, and its next meal is one beat
+ * on). The stage's picture tells its shader of those meals, which
+ * render.js plays with --times; a plain picture --ahead shows the meal as
+ * it is that many seconds on. --played 8.5 lets that many seconds pass for
+ * the residents first, as the pool's own time passes: with --time moved on
+ * as far, the pictures are those painted anew in the middle of the meals,
+ * to set beside the ones still running.
  */
 
 import {mkdirSync, writeFileSync} from 'node:fs';
@@ -91,6 +103,66 @@ function some() {
   return state;
 }
 
+/** The residents of the pools `eat` and `eatreef`, as the command line
+ * names them: their forms, what each eats, and when each first bites. */
+const EATING = {
+  forms: ['finling', 'bulwark', 'scutlet'],
+  diets: ['fish', 'shell', 'shell'],
+  bites: [5, 9, 13],
+  played: 0,
+};
+
+/** How many of each kind a resident eats the pools `eat` and `eatreef`
+ * hold: more than the residents leave be. */
+const PLENTY = R.SPARE + 10;
+
+/** The residents' clock in those pools. */
+const EATING_CLOCK = 1000;
+
+/**
+ * @param {string} hab 'tide' or 'reef'.
+ * @return {!Object} A pool some way on, of that shore, with food to spare
+ *     and the residents `EATING` names, each with its meal to come or
+ *     just past.
+ */
+function eating(hab) {
+  const state = sim.newState(0);
+  state.hab = hab;
+  state.level = 12;
+  sim.speciesOf(state).forEach((species, i) => {
+    const isFood = Object.values(R.FOOD).some(ids => ids.includes(species.id));
+    state.counts[species.id] = isFood ? PLENTY : (SOME[i] ?? 1);
+  });
+  state.res = R.restoreResidents({
+    t: EATING_CLOCK,
+    list: EATING.forms.map((form, i) => {
+      const made = {
+        uid: 'r' + i,
+        form,
+        growth: 0,
+        diet: EATING.diets[i] ?? 'shell',
+        portion: 'full',
+        mealIn: 0,
+        ate: null,
+      };
+      const bite = EATING.bites[i] ?? 5 + 4 * i;
+      if (bite >= 0) {
+        made.mealIn = bite;
+      } else {
+        // (that bite was its first meal in this form, and is counted)
+        made.mealIn = R.mealSeconds(made) + bite;
+        made.ate = {id: R.mealFor(state, made), at: EATING_CLOCK + bite};
+        made.gauge = {[made.portion]: 1};
+      }
+      return made;
+    }),
+  });
+  if (EATING.played > 0) {
+    R.tickResidents(state, EATING.played);
+  }
+  return state;
+}
+
 /**
  * @param {number} uid
  * @param {function(!Object): boolean} isOne Which form.
@@ -130,6 +202,8 @@ const POOLS = {
   },
   tide: () => fullest('tide'),
   reef: () => fullest('reef'),
+  eat: () => eating('tide'),
+  eatreef: () => eating('reef'),
 };
 
 /**
@@ -199,7 +273,23 @@ function main() {
     cover: '0',
     limit: String(PLAIN.limit),
     pools: Object.keys(POOLS).join(','),
+    forms: EATING.forms.join(','),
+    diets: EATING.diets.join(','),
+    bites: EATING.bites.join(','),
+    played: '0',
   });
+  const named = list => list.split(',').filter(part => part !== '');
+  EATING.forms = named(given.forms);
+  EATING.diets = named(given.diets);
+  EATING.bites = listOf(given.bites).map(Number);
+  EATING.played = Number(given.played);
+  for (const form of EATING.forms) {
+    if (!R.FORM_BY_ID[form]) {
+      throw new Error(
+        `--forms ${form}: not one of ${Object.keys(R.FORM_BY_ID)}`,
+      );
+    }
+  }
   const out = resolve(given.out);
   const time = Number(given.time);
   const moment = momentOf(given);
@@ -224,14 +314,26 @@ function main() {
       const lead = COVERED.lead;
       files.push([
         `${pool}_plain_cover.svg`,
-        pictureOf(pool, plain, time + lead, later(lead), isBlooming),
+        pictureOf(
+          pool,
+          {...plain, ahead: lead},
+          time + lead,
+          later(lead),
+          isBlooming,
+        ),
       ]);
     }
     for (const ahead of listOf(given.ahead)) {
       const on = Number(ahead);
       files.push([
         `${pool}_plain_${ahead}.svg`,
-        pictureOf(pool, plain, time + on, later(on), isBlooming),
+        pictureOf(
+          pool,
+          {...plain, ahead: on},
+          time + on,
+          later(on),
+          isBlooming,
+        ),
       ]);
     }
     for (const [name, svg] of files) {

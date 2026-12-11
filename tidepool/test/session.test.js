@@ -17,6 +17,7 @@ import {
 } from '../src/adapter/claude/pool_picture.js';
 import {SvgContext} from '../src/adapter/claude/svg_context.js';
 import {
+  MOTION_STYLE,
   TRAIL,
   creatureMotion,
   creaturePose,
@@ -35,6 +36,7 @@ import {
   wantsOf,
 } from '../src/presenter/pool_painter.js';
 import {rnd, sandMarks, unitOf} from '../src/presenter/art.js';
+import * as Meal from '../src/presenter/meal.js';
 import {readFileSync} from 'fs';
 import {
   HOURLY,
@@ -1075,6 +1077,7 @@ const hourAt = (hour, zone = 0, days = 0) =>
   // size, not the picture's
   const code = shader.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   assert.ok(!/\bres\b/.test(code), 'no res');
+  const PICTURE_UNIT = unitOf(STAGE.PICTURE.width, STAGE.PICTURE.height);
   const expected = {
     WIDTH: STAGE.PICTURE.width,
     HEIGHT: STAGE.PICTURE.height,
@@ -1142,7 +1145,40 @@ const hourAt = (hour, zone = 0, days = 0) =>
     EDGE_NEAR: Math.min(STAGE.PICTURE.width, STAGE.PICTURE.height) * 0.45,
     EDGE_FAR: Math.max(STAGE.PICTURE.width, STAGE.PICTURE.height) * 0.8,
     HALF_WHOLE: 4095,
+    // a resident's meal is the presenter's (meal.js), and its dots the
+    // stage's; the crumbs are in the picture's units, as the painter
+    // draws them there
+    MEALS_FROM: STAGE.MEALS_FROM,
+    EATERS: STAGE.EATERS,
+    MEAL_DOTS: STAGE.MEAL_DOTS,
+    NOBODY: STAGE.NOBODY,
+    MEAL_FINE: STAGE.MEAL_FINE,
+    MEAL_BEFORE: STAGE.MEAL_BEFORE,
+    MEAL_LEAD: Meal.MEAL.lead,
+    MEAL_HOLD: Meal.MEAL.hold,
+    MEAL_BACK: Meal.MEAL.back,
+    REGROW_AT: Meal.MEAL.regrowAt,
+    REGROW: Meal.MEAL.regrow,
+    CHOMP: Meal.CHOMP,
+    CHOMPS: Meal.CHOMPS,
+    MOUTH: Meal.MOUTH,
+    MEAL_TURN: Meal.TURN,
+    HOP: Meal.HOP,
+    CRUMBS: Meal.CRUMBS,
+    CRUMB_S: Meal.MEAL.crumbs,
+    CRUMB_SIZE: Meal.CRUMB.size * PICTURE_UNIT,
+    CRUMB_LEAST: Meal.CRUMB.least * PICTURE_UNIT,
+    CRUMB_OUT: Meal.CRUMB.out * PICTURE_UNIT,
+    CRUMB_UP: Meal.CRUMB.up * PICTURE_UNIT,
+    CRUMB_ABOVE: Meal.CRUMB.above * PICTURE_UNIT,
+    CRUMB_FLAT: Meal.CRUMB.flat,
+    CRUMB_TURN: Meal.CRUMB.turn,
+    CRUMB_NEAR: Meal.CRUMB.near,
+    CRUMB_APART: Meal.CRUMB.apart,
   };
+  assert.strictEqual(STAGE.PREY, 2, 'the shader takes two prey in turn');
+  assert.strictEqual(STAGE.EATERS, R.SLOTS_MAX);
+  assert.ok(STAGE.MEAL_BEFORE > Meal.TAIL, 'a bite just past is told whole');
   for (const [name, value] of Object.entries(expected)) {
     assert.strictEqual(constant(name), value, name);
   }
@@ -1165,7 +1201,10 @@ const hourAt = (hour, zone = 0, days = 0) =>
   // nothing, so it holds its own copy of each number, written whole
   assert.strictEqual(STAGE.DAY, clock.DAY_S);
   assert.strictEqual(STAGE.TIDE_S, clock.TIDE_S);
-  assert.strictEqual(STAGE.HEADER_DOTS, 10);
+  assert.strictEqual(
+    STAGE.HEADER_DOTS,
+    STAGE.MEALS_FROM + STAGE.EATERS * STAGE.MEAL_DOTS,
+  );
   {
     const hours = clock.LIGHT_HOURS;
     const kept = {
@@ -1967,7 +2006,7 @@ const hourAt = (hour, zone = 0, days = 0) =>
       'vec4(GOLD_FOOT_R, GOLD_FOOT_G, GOLD_FOOT_B, GOLD_FOOT_G),',
       ') * bloom,',
       'const gold = goldAt(s.y, surfaceAt(now.x));',
-      'instances: 2 * BLOOM_LIGHTS + SPECKS + BUBBLES + FOAMS + SPARKLES,',
+      '2 * BLOOM_LIGHTS + SPECKS + BUBBLES + FOAMS + SPARKLES + EATERS * CRUMBS,',
     ]) {
       assert.ok(shader.includes(part), 'the shader draws so: ' + part);
     }
@@ -2235,7 +2274,13 @@ const hourAt = (hour, zone = 0, days = 0) =>
       }
       foamArea = Math.max(foamArea, area);
     }
-    honest('OVER_COVER', roundArea + foamArea);
+    // a bite's crumbs, every resident biting at once, each as large as it
+    // begins
+    const crumbsArea =
+      k('EATERS') *
+      k('CRUMBS') *
+      square(k('CRUMB_SIZE') + k('CRUMB_LEAST') + k('BUBBLE_EDGE_HALF'));
+    honest('OVER_COVER', roundArea + foamArea + crumbsArea);
 
     // the sky, the weed in the corners and what shows after dark are
     // drawn by the shader too, as the painter draws them: in its order,
@@ -2996,7 +3041,19 @@ const hourAt = (hour, zone = 0, days = 0) =>
       );
       const clocks = CLOCK_DOTS.map(dotPath);
       let gone = 0;
-      const rest = svg.replace(dot, found => {
+      // dots of one colour that stand together share a group, so a clock's
+      // dot may or may not be in one with its neighbours: each is given its
+      // own colour back first
+      const side = STAGE.DOT;
+      const apart = svg.replace(
+        new RegExp(
+          '<g fill="(#[0-9a-f]+)">((?:<path d="M[0-9.]+ [0-9.]+' +
+            `h${side}v${side}h-${side}z"/>)+)</g>`,
+          'g',
+        ),
+        (group, fill, dots) => dots.replaceAll('"/>', `" fill="${fill}"/>`),
+      );
+      const rest = apart.replace(dot, found => {
         if (isEvery || clocks.some(path => found.startsWith(path))) {
           gone++;
           return '';
@@ -4527,13 +4584,16 @@ const pass = (session, seconds) => {
   const again = fresh();
   again.adopt(restoreState(JSON.parse(JSON.stringify(session.state)), 0));
   assert.ok(!typesOf(pass(again, 2)).includes('residentAsleep'));
-  session.state.counts.barnacle = 4;
+  // (a kind the pool has no more of than it may show is left be)
+  session.state.counts.barnacle = R.SPARE;
+  assert.ok(R.isAsleep(session.state, resident));
+  session.state.counts.barnacle = R.SPARE + 4;
   resident.mealIn = 1;
   const woke = pass(session, 2);
   assert.ok(woke.some(e => e.type === 'residentAte' && e.id === 'barnacle'));
   assert.strictEqual(
     session.state.counts.barnacle,
-    3,
+    R.SPARE + 3,
     'the pool has one fewer',
   );
   // and a pet, a feeding by hand
@@ -4592,16 +4652,17 @@ const pass = (session, seconds) => {
 {
   const session = nesting();
   session.state.counts.algae = 10;
-  session.state.counts.barnacle = 50;
+  session.state.counts.barnacle = 500;
   pass(session, 1);
   const resident = session.residents()[0];
   resident.form = 'scutlet';
   resident.mealIn = 1;
   const back = session.welcomeBack(3600);
-  assert.strictEqual(back.ate, R.GROWTH[1]);
-  assert.strictEqual(session.state.counts.barnacle, 50 - R.GROWTH[1]);
+  const meals = Math.ceil((3600 * R.AWAY_RATE - 1) / R.MEAL_SECONDS[1]);
+  assert.strictEqual(back.ate, meals);
+  assert.strictEqual(session.state.counts.barnacle, 500 - meals);
   const lines = presentTimeAway(t, back).lines;
-  assert.strictEqual(lines[lines.length - 1], t('backAte', R.GROWTH[1]));
+  assert.strictEqual(lines[lines.length - 1], t('backAte', meals));
   const zh = makeTranslator(() => 'zh');
   assert.ok(presentTimeAway(zh, back).lines.pop().includes('住民'));
   // a short absence simply passes, the egg warming with it
@@ -4615,10 +4676,11 @@ const pass = (session, seconds) => {
 {
   const session = nesting();
   session.state.counts.algae = 10;
-  session.state.counts.barnacle = 50;
+  session.state.counts.barnacle = 500;
   pass(session, 1);
   const resident = session.residents()[0];
   resident.form = 'scutlet';
+  resident.growth = R.GROWTH[1] - 2;
   resident.mealIn = 1;
   session.welcomeBack(3600);
   assert.ok(R.isReady(resident));
@@ -4687,13 +4749,16 @@ const pass = (session, seconds) => {
   assert.ok(
     card.how.startsWith(t('howDiet')) && card.how.endsWith(t('gaugeTie')),
   );
-  assert.strictEqual(card.status, t('resStatusAsleep', 'shelled creatures'));
+  assert.strictEqual(card.status, t('resStatusAsleep'));
   assert.ok(card.isAsleep);
   assert.strictEqual(card.feed.text, t('resFeedNone'));
   assert.strictEqual(nest().gift, t('resGift', 1));
   card = look('pincerpage', {care: 3});
-  assert.strictEqual(card.gauge, 'Cared for by hand: 3/6');
-  assert.strictEqual(card.fork, '6 or more: Bulwark Crab · fewer: Lance Prawn');
+  assert.strictEqual(card.gauge, `Cared for by hand: 3/${R.CARE_MARK}`);
+  assert.strictEqual(
+    card.fork,
+    `${R.CARE_MARK} or more: Bulwark Crab · fewer: Lance Prawn`,
+  );
   assert.strictEqual(card.will, t('willBecome', 'Lance Prawn'));
   assert.strictEqual(card.how, t('howCare'));
   card = look('finling', {full: 1, lean: 2});
@@ -4702,16 +4767,22 @@ const pass = (session, seconds) => {
   card = look('bulwark');
   assert.strictEqual(card.will, t('gaugeNone', 'Castellan Crab'));
   assert.strictEqual(card.gauge + card.fork + card.how, '');
-  card = look('castellan', {tends: 5});
-  assert.strictEqual(card.gauge, 'Shores tended: 5/5');
+  card = look('castellan', {tends: R.TEND_MARK});
+  assert.strictEqual(
+    card.gauge,
+    `Shores tended: ${R.TEND_MARK}/${R.TEND_MARK}`,
+  );
   assert.strictEqual(card.will, t('willBecome', 'Reefwall Colossus'));
   card = look('halberd', {bubbles: 7});
-  assert.strictEqual(card.gauge, 'Bubbles caught by hand: 7/12');
+  assert.strictEqual(card.gauge, `Bubbles caught by hand: 7/${R.BUBBLE_MARK}`);
   assert.strictEqual(card.how, t('howBubbles'));
   session.state.res.stirLeft = 10;
   assert.strictEqual(nest().stirred, t('resStirred'));
   card = look('sabre');
-  assert.strictEqual(card.gauge, 'Spring tides lived through: 0/1');
+  assert.strictEqual(
+    card.gauge,
+    `Spring tides lived through: 0/${R.SPRING_MARK}`,
+  );
   assert.strictEqual(card.will, t('willBecome', 'Deeplight Warden'));
   card = look('deeplight');
   assert.strictEqual(card.will, '');
@@ -4720,8 +4791,20 @@ const pass = (session, seconds) => {
   assert.strictEqual(card.releaseAsk, t('resReleaseAsk', 'Pip'));
   assert.ok(card.route.startsWith('Rivetroe'));
   // a ready one can be molted, and feeding stops
-  session.state.counts.barnacle = 9;
+  session.state.counts.barnacle = R.SPARE + 9;
   card = look('scutlet', {shell: 9});
+  assert.ok(card.feed.can && !card.isAsleep);
+  // with none of its own food to spare it makes do with the other, and the card says so
+  session.state.counts.barnacle = R.SPARE;
+  session.state.counts.goby = R.SPARE + 1;
+  card = look('scutlet', {shell: 9});
+  assert.strictEqual(
+    card.status,
+    t('resStatusMakingDo', 'Goby', 'shelled creatures'),
+  );
+  assert.ok(card.feed.can && !card.isAsleep);
+  session.state.counts.goby = 0;
+  session.state.counts.barnacle = R.SPARE + 9;
   resident.growth = R.GROWTH[1];
   card = nest().residents[0];
   assert.ok(card.molt.can && !card.feed.can && card.isReady);
@@ -4762,16 +4845,21 @@ const pass = (session, seconds) => {
   resident.growth = 0;
   assert.strictEqual(
     presentNextStep(session, t),
-    t('nextAsleepBuy', 'Pip', 'Barnacle'),
+    t('nextAsleepBuy', 'Pip', 'Barnacle', R.SPARE),
   );
-  session.state.counts.goby = 1;
+  // a kind the pool holds no more of than it shows is not food, and the line stays
+  session.state.counts.goby = R.SPARE;
   session.state.counts.snail = 0;
   assert.strictEqual(
     presentNextStep(session, t),
-    t('nextAsleep', 'Pip', 'Barnacle', 'fish'),
+    t('nextAsleepBuy', 'Pip', 'Barnacle', R.SPARE),
   );
+  // with fish to spare it makes do, and is not asleep
+  session.state.counts.goby = R.SPARE + 1;
+  assert.ok(!presentNextStep(session, t).includes('asleep'));
+  session.state.counts.goby = 1;
   // food that is weeks away is not named: on a young reef a fish eater's nearest fish is the
-  // clownfish, and the line goes on to what the nutrients are best spent on, as the press does
+  // clownfish, and what is named is the shelled kind it would make do with meanwhile
   const state = session.state;
   state.habs = {reef: true};
   session.goTo('reef', 0);
@@ -4783,21 +4871,24 @@ const pass = (session, seconds) => {
   assert.ok(sim.secondsToGather(state, sim.price(state, 'clown')) > 86400);
   assert.ok(session.canFollow());
   const line = presentNextStep(session, t, 0);
-  assert.ok(!line.includes('asleep'), line);
-  assert.strictEqual(line, t('nextBuy', 'Cleaner shrimp', '3.50K'));
+  assert.strictEqual(line, t('nextAsleepBuy', 'Pip', 'Sea urchin', R.SPARE));
+  // and with those to spare it eats them and sleeps no more
+  state.counts.urchin = R.SPARE + 1;
+  assert.ok(R.isMakingDo(state, resident));
+  assert.ok(!presentNextStep(session, t, 0).includes('asleep'));
+  state.counts.urchin = 6;
   // with nothing to buy it is the wait that is told, and never a clownfish to save weeks for
   state.n = 0;
   assert.ok(!presentNextStep(session, t, 0).includes('Clownfish'));
-  // once one is within reach it is named, beside the other food there is here
+  // once one is within reach it is named
   state.n = sim.price(state, 'clown');
   assert.strictEqual(
     presentNextStep(session, t, 0),
-    t('nextAsleep', 'Pip', 'Clownfish', 'shelled creatures'),
+    t('nextAsleepBuy', 'Pip', 'Clownfish', R.SPARE),
   );
   for (const key of [
     'nextHatch',
     'nextMolt',
-    'nextAsleep',
     'nextAsleepBuy',
     'nextAsleepWait',
   ]) {
@@ -5697,6 +5788,724 @@ const pass = (session, seconds) => {
     next(beforeLow),
     t('nextSave', 'Crab', sim.fmt(22000), '43s'),
   );
+}
+
+// a resident's meal, as the presenter tells it to every surface
+{
+  const {lead, hold, back, regrowAt, regrow, crumbs} = Meal.MEAL;
+  // the way there and back: at home as it sets off, at its prey for the
+  // bite, home again after; never past its prey by much on the way
+  assert.strictEqual(Meal.reachAt(-lead - 1), 0);
+  assert.strictEqual(Meal.reachAt(-lead), 0);
+  assert.ok(Meal.reachAt(-lead * 0.8) < 0, 'it draws back first');
+  assert.strictEqual(Meal.reachAt(0), 1);
+  assert.strictEqual(Meal.reachAt(hold), 1);
+  assert.strictEqual(Meal.reachAt(hold + back), 0);
+  for (let t = -lead; t < Meal.TAIL; t += 0.01) {
+    const reach = Meal.reachAt(t);
+    assert.ok(reach > -0.2 && reach <= 1, `reach at ${t}`);
+    assert.ok(Math.abs(Meal.reachAt(t + 0.01) - reach) < 0.04, 'no jump');
+    assert.ok(Math.abs(Meal.chompAt(t) - 1) <= Meal.CHOMP);
+  }
+  assert.strictEqual(Meal.chompAt(-0.1), 1);
+  assert.strictEqual(Meal.chompAt(hold), 1);
+  assert.ok(Meal.chompAt(hold / (4 * Meal.CHOMPS)) > 1.1);
+  // the prey: whole until the bite, gone at it, another grown where it was
+  assert.strictEqual(Meal.preyAt(-0.01), 1);
+  assert.strictEqual(Meal.preyAt(0), 0);
+  assert.strictEqual(Meal.preyAt(regrowAt), 0);
+  assert.strictEqual(Meal.preyAt(regrowAt + regrow), 1);
+  assert.strictEqual(Meal.TAIL, regrowAt + regrow);
+  assert.ok(hold + back <= Meal.TAIL && crumbs <= Meal.TAIL);
+  // it faces its prey until the bite is done, turns for home through the
+  // narrow and not at a stroke, then faces as it likes
+  assert.strictEqual(Meal.facingAt(-1, -1), -1);
+  assert.strictEqual(Meal.facingAt(hold, -1), -1);
+  assert.strictEqual(Meal.facingAt(hold + Meal.TURN, -1), 1);
+  assert.strictEqual(Meal.facingAt(hold + back - 0.01, 1), -1);
+  assert.strictEqual(Meal.facingAt(hold + back, -1), null);
+  assert.strictEqual(Meal.facingAt(hold + Meal.TURN / 2, 1), Meal.NARROWEST);
+  for (let t = hold; t < hold + Meal.TURN; t += 0.01) {
+    const turn = Meal.facingAt(t + 0.01, 1) - Meal.facingAt(t, 1);
+    assert.ok(Math.abs(turn) <= 2 * Meal.NARROWEST + 1e-9, 'no flip');
+  }
+  assert.strictEqual(Meal.NARROWEST, STAGE.NARROWEST);
+  // a swimmer rises as it goes; a walker crosses on the floor and hops:
+  // up at its prey for the bite, down again soon after, and no jump in it
+  assert.strictEqual(Meal.riseAt(-0.7, false), Meal.reachAt(-0.7));
+  assert.strictEqual(Meal.riseAt(-Meal.HOP, true), 0);
+  assert.strictEqual(Meal.riseAt(-lead, true), 0);
+  assert.strictEqual(Meal.riseAt(0, true), 1);
+  assert.strictEqual(Meal.riseAt(Meal.HOP, true), 0);
+  assert.ok(Meal.HOP < hold && Meal.HOP < lead, 'it lands before it turns');
+  for (let t = -lead; t < Meal.TAIL; t += 0.01) {
+    const rise = Meal.riseAt(t, true);
+    assert.ok(rise >= 0 && rise <= 1);
+    assert.ok(Math.abs(Meal.riseAt(t + 0.01, true) - rise) < 0.05, 'no jump');
+  }
+  // crumbs: from the bite, out and up, smaller as they go, then gone
+  assert.strictEqual(Meal.crumbAt(0, -0.1), null);
+  assert.strictEqual(Meal.crumbAt(0, crumbs), null);
+  for (let i = 0; i < Meal.CRUMBS; i++) {
+    const early = Meal.crumbAt(i, 0.1);
+    const late = Meal.crumbAt(i, crumbs - 0.1);
+    assert.ok(late.y < early.y && late.size < early.size);
+    assert.ok(Math.hypot(late.x, late.y) > Math.hypot(early.x, early.y));
+  }
+
+  // the meal a resident is at: none until it sets off, then the seconds to
+  // the bite, and on through it as the pool's time passes
+  const eating = () => {
+    const session = fresh();
+    const state = session.state;
+    state.best.goby = 1;
+    R.layEggs(state);
+    state.res.top = 3;
+    R.layEggs(state);
+    const [walker, swimmer] = state.res.list;
+    Object.assign(walker, {form: 'bulwark', mealIn: 7});
+    Object.assign(swimmer, {form: 'finling', diet: 'fish', mealIn: 20});
+    Object.assign(state.counts, {
+      barnacle: R.SPARE + 5,
+      snail: R.SPARE + 5,
+      goby: R.SPARE + 5,
+    });
+    state.res.t = 100;
+    return {session, state, walker, swimmer};
+  };
+  {
+    const {state, walker, swimmer} = eating();
+    assert.strictEqual(Meal.mealOf(state, walker), null);
+    assert.deepStrictEqual(Meal.mealsNow(state), []);
+    assert.deepStrictEqual(Meal.mealOf(state, walker, 6), {
+      uid: 'r0',
+      id: 'barnacle',
+      t: -1,
+      nth: 0,
+      isByHand: false,
+    });
+    assert.strictEqual(Meal.mealOf(state, walker, 0, Infinity).t, -7);
+    // a picture painted a little on from the pool's moment shows it as far
+    // on, and a bite the pool's time has not yet passed to is shown bitten
+    assert.strictEqual(Meal.mealOf(state, walker, 7.25).t, 0.25);
+    R.tickResidents(state, 6.5);
+    assert.strictEqual(Meal.mealOf(state, walker).t, -0.5);
+    assert.strictEqual(Meal.mealOf(state, walker, 0.75).t, 0.25);
+    // across the bite it goes on without a step: what was half a second off
+    // is, a second later, half a second past
+    R.tickResidents(state, 1);
+    assert.deepStrictEqual(walker.ate, {
+      id: 'barnacle',
+      at: 107,
+      isByHand: false,
+    });
+    const past = {
+      uid: 'r0',
+      id: 'barnacle',
+      t: 0.5,
+      nth: 0,
+      isByHand: false,
+    };
+    assert.deepStrictEqual(Meal.mealOf(state, walker), past);
+    assert.deepStrictEqual(
+      Meal.mealsNow(state).map(meal => meal.uid),
+      ['r0'],
+    );
+    // a surface told of the meals to come is told of the last of this one
+    // first, and of the next, which is its second, once this is over
+    assert.deepStrictEqual(Meal.mealOf(state, walker, 0, Infinity), past);
+    assert.ok(
+      Math.abs(
+        Meal.mealOf(state, walker, Meal.TAIL - 0.6, Infinity).t -
+          (Meal.TAIL - 0.1),
+      ) < 1e-9,
+    );
+    const next = Meal.mealOf(state, walker, Meal.TAIL - 0.5, Infinity);
+    assert.deepStrictEqual(
+      [next.t, next.nth],
+      [Meal.TAIL - 0.5 - walker.mealIn, 1],
+    );
+    R.tickResidents(state, Meal.TAIL);
+    assert.strictEqual(Meal.mealOf(state, walker), null, 'done');
+    // two at once: each its own
+    walker.mealIn = 1;
+    swimmer.mealIn = 1.5;
+    assert.deepStrictEqual(
+      Meal.mealsNow(state).map(meal => [meal.uid, meal.id, meal.t]),
+      [
+        ['r0', 'snail', -1],
+        ['r1', 'goby', -1.5],
+      ],
+    );
+    // asleep, ready, an egg, full grown: no meal
+    state.counts.goby = 0;
+    state.counts.barnacle = state.counts.snail = R.SPARE;
+    assert.deepStrictEqual(Meal.mealsNow(state), []);
+    assert.deepStrictEqual(Meal.mealPlan(state, 0, 1e4), []);
+    state.counts.goby = 1e4;
+    walker.growth = R.need(walker);
+    swimmer.form = 'deeplight';
+    assert.deepStrictEqual(Meal.mealsNow(state, 0, Infinity), []);
+    assert.strictEqual(Meal.mealOf(state, {uid: 'x', form: 'rivetroe'}), null);
+    assert.strictEqual(Meal.mealOf(state, {uid: 'x', form: 'unknown'}), null);
+  }
+  {
+    // by hand: a bite where it is, at once, and no part of its own beat
+    const {state, walker} = eating();
+    assert.strictEqual(R.feedOne(state, 'r0'), 'barnacle');
+    assert.deepStrictEqual(Meal.mealOf(state, walker), {
+      uid: 'r0',
+      id: 'barnacle',
+      t: 0,
+      nth: -1,
+      isByHand: true,
+    });
+    assert.strictEqual(Meal.mealPlan(state, 0, 100)[0].first, 7);
+    assert.strictEqual(Meal.mealPlan(state, 0, 100)[0].nth, 0, 'no meal');
+  }
+  {
+    // the meals to come, for a picture that plays them by itself: the
+    // first bite from the picture's moment, the beat, and how many keep it
+    const {state, walker, swimmer} = eating();
+    const plan = Meal.mealPlan(state, 0.5, 600);
+    assert.deepStrictEqual(plan, [
+      {
+        uid: 'r0',
+        ids: ['barnacle', 'snail'],
+        first: 6.5,
+        nth: 0,
+        every: R.MEAL_SECONDS[3],
+        meals: 2,
+      },
+      {
+        uid: 'r1',
+        ids: ['goby', 'goby', 'goby'],
+        first: 19.5,
+        nth: 0,
+        every: R.MEAL_SECONDS[2],
+        meals: 3,
+      },
+    ]);
+    // kept lean, half as often
+    swimmer.portion = 'lean';
+    assert.strictEqual(
+      Meal.mealPlan(state, 0, 600)[1].every,
+      R.MEAL_SECONDS[2] * R.LEAN_EVERY,
+    );
+    // the plan is what the pool then does
+    const told = Meal.mealPlan(state, 0, 2000)[0];
+    let at = 0;
+    for (let n = 0; n < told.meals; n++) {
+      const due = told.first + n * told.every;
+      const events = R.tickResidents(state, due - at);
+      at = due;
+      assert.ok(
+        events.some(e => e.type === 'residentAte' && e.uid === 'r0'),
+        `bite ${n}`,
+      );
+    }
+    // a bite just past is the plan's first, before the picture's moment,
+    // so that a picture painted then goes on with it; long past, it is not
+    R.tickResidents(state, 1);
+    const had = walker.gauge.full;
+    assert.strictEqual(had, told.meals);
+    assert.strictEqual(Meal.mealPlan(state, 0.5, 600)[0].first, -1.5);
+    assert.strictEqual(Meal.mealPlan(state, 0.5, 600)[0].nth, had - 1);
+    assert.ok(walker.mealIn > 0);
+    R.tickResidents(state, Meal.TAIL);
+    assert.ok(Meal.mealPlan(state, 0, 600)[0].first > 0);
+    assert.strictEqual(Meal.mealPlan(state, 0, 600)[0].nth, had);
+    // with food for one more bite only, the plan ends there
+    state.counts.barnacle = R.SPARE;
+    state.counts.snail = R.SPARE + 1;
+    state.counts.goby = 0;
+    assert.strictEqual(Meal.mealPlan(state, 0, 1e4)[0].meals, 1);
+  }
+  // the prey: a resident keeps to its regulars of a kind and takes them in
+  // turn. They are the nearest on the whole, over a few moments no
+  // picture's own moment has a part in; not the kind's first, which a
+  // want's bubble rides, while there is another; not one too near to be
+  // gone for; and of the creatures dealt to its place, so that no two
+  // residents go for one
+  {
+    const goby = (seed, x, y = 0) => ({
+      id: 'goby',
+      seed,
+      x,
+      y,
+      isFirst: seed === 1,
+    });
+    const eater = {x: 0, y: 0, scale: 1};
+    const cast = (...creatures) => ({
+      creatures: [...creatures, {id: 'crab', seed: 2, x: 12, y: 0}],
+      residents: {r0: eater, r1: {x: 400, y: 0, scale: 1}},
+    });
+    const seeds = (casts, uid, id, how) =>
+      Meal.regularsOf(casts, uid, id, how).map(one => one.seed);
+    const far = 2 * Meal.MOUTH;
+    const one = cast(goby(1, 60), goby(2, 100), goby(3, 200), goby(4, 90));
+    assert.deepStrictEqual(seeds([one], 'r0', 'goby'), [4, 2]);
+    assert.deepStrictEqual(seeds([one], 'r1', 'goby'), [3, 2]);
+    assert.deepStrictEqual(seeds([one], 'r0', 'crab'), [2], 'its only one');
+    assert.deepStrictEqual(seeds([one], 'r0', 'eel'), []);
+    assert.deepStrictEqual(seeds([one], 'nobody', 'goby'), []);
+    // too near: there is no way to go
+    const near = cast(goby(1, 60), goby(2, far - 1), goby(3, far), goby(4, 90));
+    assert.deepStrictEqual(seeds([near], 'r0', 'goby'), [3, 4]);
+    // over the moments: one near now and far the rest of the time is far
+    const then = cast(goby(1, 60), goby(2, 700), goby(3, 200), goby(4, 90));
+    assert.deepStrictEqual(seeds([one, then, then], 'r0', 'goby'), [4, 3]);
+    // dealt round the places: each resident its own, however near
+    const of3 = {places: 3};
+    assert.deepStrictEqual(
+      [0, 1, 2].map(place => seeds([one], 'r0', 'goby', {...of3, place})),
+      [[4], [2], [3]],
+    );
+    // a walker keeps low: one above it counts further off than one beside
+    const high = cast(goby(1, 60), goby(2, 50, -60), goby(3, 120));
+    assert.deepStrictEqual(seeds([high], 'r0', 'goby'), [2, 3]);
+    assert.deepStrictEqual(
+      seeds([high], 'r0', 'goby', {isWalker: true}),
+      [3, 2],
+    );
+    // in turn, by which of its meals it is, wherever the count began
+    const regulars = Meal.regularsOf([one], 'r0', 'goby');
+    assert.deepStrictEqual(
+      [0, 1, 2, 7, -1].map(nth => Meal.preyOf(regulars, nth).seed),
+      [4, 2, 4, 2, 2],
+    );
+    assert.strictEqual(Meal.preyOf([], 3), null);
+    assert.strictEqual(Meal.REGULARS, STAGE.PREY);
+  }
+  // what a resident leaves be is more than any picture shows of a kind, so
+  // that a meal never thins what is drawn
+  assert.ok(R.SPARE >= Math.max(...Object.values(SHOWN)));
+
+  // the stage's dots say a resident's meals, and are read back the same
+  {
+    const meal = {column: 61, prey: [7, 12], first: 6.5, every: 300, meals: 13};
+    const dots = STAGE.mealDots(meal);
+    assert.strictEqual(dots.length, STAGE.MEAL_DOTS);
+    assert.ok(dots.every(dot => Number.isInteger(dot) && dot <= 2 ** 24 - 1));
+    assert.deepStrictEqual(STAGE.readMeal(dots), meal);
+    // a bite just past, and one prey only
+    const past = {...meal, prey: [7], first: -2.25, meals: 1};
+    assert.deepStrictEqual(STAGE.readMeal(STAGE.mealDots(past)), {
+      ...past,
+      prey: [7, 7],
+    });
+    // one further back than a picture carries is left out, and the beat
+    // goes on from the next bite, which takes the other prey; with no next
+    // there is no meal
+    assert.deepStrictEqual(
+      STAGE.readMeal(STAGE.mealDots({...meal, first: -6})),
+      {...meal, prey: [12, 7], first: 294, meals: 12},
+    );
+    assert.deepStrictEqual(
+      STAGE.readMeal(STAGE.mealDots({...meal, first: -STAGE.MEAL_BEFORE})),
+      {...meal, first: -STAGE.MEAL_BEFORE},
+    );
+    assert.strictEqual(
+      STAGE.readMeal(STAGE.mealDots({...meal, first: -6, meals: 1})),
+      null,
+    );
+    assert.strictEqual(STAGE.readMeal(STAGE.mealDots(null)), null);
+    assert.strictEqual(
+      STAGE.readMeal(STAGE.mealDots({...meal, prey: []})),
+      null,
+    );
+    assert.strictEqual(
+      STAGE.readMeal(STAGE.mealDots({...meal, meals: 0})),
+      null,
+    );
+    // as the shader plays them: the bite it is at or last was, each taking
+    // one of its two prey in turn, the last going on for good
+    const at = t => STAGE.mealAt(meal, t, Meal.MEAL.lead);
+    assert.deepStrictEqual(at(0), {prey: 7, t: -6.5});
+    assert.deepStrictEqual(at(6.5), {prey: 7, t: 0});
+    assert.deepStrictEqual(at(6.5 + 300 - Meal.MEAL.lead - 0.5), {
+      prey: 7,
+      t: 300 - Meal.MEAL.lead - 0.5,
+    });
+    assert.deepStrictEqual(at(6.5 + 299), {prey: 12, t: -1});
+    assert.deepStrictEqual(at(6.5 + 600), {prey: 7, t: 0});
+    assert.strictEqual(at(6.5 + 12 * 300 + 5000).t, 5000);
+    // the shader's own arithmetic, as written
+    for (const line of [
+      'const since = time - wholeAt(meal + 1) / MEAL_FINE + MEAL_BEFORE;',
+      'const nth = clamp(floor((since + MEAL_LEAD) / every), 0, meals - 1);',
+      'return vec4(column, isFirst ? first : second, since - nth * every, 0);',
+      'return share * share * (2 * share - 1);',
+      'return 1 - smoothstep(MEAL_HOLD, MEAL_HOLD + MEAL_BACK, t);',
+      'long = 1 + CHOMP * sin((meal.z / MEAL_HOLD) * CHOMPS * TURN);',
+      'fed = smoothstep(REGROW_AT, REGROW_AT + REGROW, meal.z);',
+      'x = mix(x, prey.x - toward * MOUTH * at.z, reached);',
+      'const turned = (MEAL_TURN + 2 * (MEAL_HOLD - meal.z)) / MEAL_TURN;',
+      'across = toward * widthOf(turned / 5);',
+      'const hopped = max(1 - (meal.z * meal.z) / (HOP * HOP), 0);',
+      'y = mix(y, prey.y, abs(two.x) < BOBS ? hopped : reached);',
+    ]) {
+      const shader = readFileSync(
+        new URL('../src/adapter/claude/stage_shader.ts', import.meta.url),
+        'utf8',
+      );
+      assert.ok(shader.includes(line), 'the shader plays a meal so: ' + line);
+    }
+    assert.ok(STAGE.MEALS_AHEAD_S > 3600, 'longer than a picture stands');
+  }
+
+  // what paints: the stage's picture for what a resident eats and how
+  // often, never for a meal; the pane's, which shows one meal, at each
+  // bite, and again once the last of it is over, to tell of the next
+  {
+    const {session, state, walker} = eating();
+    const cast = castKey(session);
+    const pane = pictureKey(session, true);
+    R.tickResidents(state, 8);
+    assert.ok(walker.ate !== null);
+    assert.strictEqual(castKey(session), cast, 'a meal');
+    const bitten = pictureKey(session, true);
+    assert.notStrictEqual(bitten, pane, 'a bite');
+    R.tickResidents(state, Meal.TAIL - 1.5);
+    assert.strictEqual(pictureKey(session, true), bitten, 'the last of it');
+    R.tickResidents(state, 1);
+    const over = pictureKey(session, true);
+    assert.notStrictEqual(over, bitten, 'over');
+    R.tickResidents(state, 3);
+    assert.strictEqual(pictureKey(session, true), over);
+    assert.strictEqual(castKey(session), cast);
+    // making do with the other food: the stage's prey are another kind
+    const own = {...state.counts};
+    state.counts.barnacle = state.counts.snail = R.SPARE;
+    assert.ok(R.isMakingDo(state, walker));
+    const makingDo = castKey(session);
+    assert.notStrictEqual(makingDo, cast, 'making do');
+    Object.assign(state.counts, own);
+    assert.strictEqual(castKey(session), cast, 'its own food again');
+    R.setDiet(state, 'r0', 'fish');
+    const fish = castKey(session);
+    assert.notStrictEqual(fish, cast, 'another diet');
+    R.setPortion(state, 'r0', 'lean');
+    assert.notStrictEqual(castKey(session), fish, 'another portion');
+  }
+  // the pane's picture plays the meal itself: the resident's own mark is
+  // hidden while a copy goes to its prey and back, the prey is gone at the
+  // bite, and crumbs come; a still picture has none of that
+  {
+    const {session} = eating();
+    const pane = {width: 420, height: 263, time: 50, limit: 100000};
+    const moving = poolPicture(session, pane);
+    const count = (svg, name) => svg.split(`class="${name}"`).length - 1;
+    assert.deepStrictEqual(
+      ['h', 'e', 'j', 'k', 'p', 'c'].map(name => count(moving, name)),
+      [2, 1, 1, 2, 2, 2 * Meal.CRUMBS],
+    );
+    // each starts when its bite falls, 7 and 20 seconds on, and the
+    // resident sets off before it
+    const starts = (svg, name) =>
+      [
+        ...svg.matchAll(
+          new RegExp(`class="${name}" style="[^"]*--d:([-0-9.]+)s`, 'g'),
+        ),
+      ]
+        .map(found => Number(found[1]))
+        .sort((a, b) => a - b);
+    const {lead} = Meal.MEAL;
+    const show = lead + Meal.MEAL.hold + Meal.MEAL.back;
+    const share = s => Math.round((s / show) * 10000) / 100 + '%';
+    const off = [7 - lead, 20 - lead].map(s => Math.round(s * 100) / 100);
+    assert.deepStrictEqual(starts(moving, 'p'), [7, 20]);
+    assert.deepStrictEqual(starts(moving, 'h'), off);
+    // (the swimmer goes straight for its prey, the walker hops for it)
+    assert.deepStrictEqual(starts(moving, 'j'), [off[0]]);
+    assert.deepStrictEqual(starts(moving, 'e'), [off[1]]);
+    // the walker's hop begins and ends on the floor it walks: where it
+    // leaves it and where it lands are as high as it sets off and comes home
+    const hop =
+      /class="j" style="--a:\S+ (\S+)px;--b:(\S+)px (\S+)px;--c:\S+ (\S+)px;--m:\S+ (\S+)px;--n:(\S+)px (\S+)px;/.exec(
+        moving,
+      );
+    assert.ok(hop !== null);
+    const [, fromY, toX, toY, homeY, offY, downX, downY] = hop.map(Number);
+    assert.deepStrictEqual([offY, downY, downX], [fromY, homeY, toX]);
+    assert.ok(toY < fromY - 10, 'up to its prey');
+    for (const key of [
+      '.j{visibility:hidden;animation:mj',
+      share(lead - Meal.HOP) + '{translate:var(--m);',
+      share(lead + Meal.HOP) + '{translate:var(--n);',
+    ]) {
+      assert.ok(MOTION_STYLE.includes(key), key);
+    }
+    assert.deepStrictEqual(starts(moving, 'k'), off);
+    assert.deepStrictEqual(starts(moving, 'c'), [
+      ...Array(Meal.CRUMBS).fill(7),
+      ...Array(Meal.CRUMBS).fill(20),
+    ]);
+    assert.ok(MOTION_STYLE.includes('@keyframes me'));
+    // the bites are meal.js's: as many, as much longer and shorter, and
+    // the turn for home as long
+    const part = value => Math.round(value * 100) / 100;
+    for (let i = 0; i < 2 * Meal.CHOMPS; i++) {
+      const long = 1 + (i % 2 === 0 ? Meal.CHOMP : -Meal.CHOMP);
+      const key =
+        share(lead + (Meal.MEAL.hold * (2 * i + 1)) / (4 * Meal.CHOMPS)) +
+        `{scale:calc(var(--s)*${part(long)}) ${part(1 / long)}}`;
+      assert.ok(MOTION_STYLE.includes(key), key);
+    }
+    assert.ok(
+      MOTION_STYLE.includes(
+        share(lead + Meal.MEAL.hold + Meal.TURN) +
+          ',100%{scale:calc(var(--s)*-1) 1}',
+      ),
+    );
+    // painted again just after a bite, as the pane is, it goes on with the
+    // rest of that meal: every part began before the paint. Once the last
+    // of it is over the picture tells of the next
+    {
+      const {session, state} = eating();
+      R.tickResidents(state, 7);
+      const after = poolPicture(session, {...pane, ahead: 0.25});
+      const begun = name => starts(after, name)[0];
+      assert.strictEqual(begun('p'), -0.25);
+      assert.strictEqual(begun('h'), -(0.25 + lead));
+      assert.strictEqual(begun('j'), -(0.25 + lead));
+      assert.strictEqual(begun('k'), -(0.25 + lead));
+      assert.strictEqual(begun('c'), -0.25);
+      assert.strictEqual(starts(after, 'p')[1], 13 - 0.25, 'the other one');
+      const over = poolPicture(session, {...pane, ahead: Meal.TAIL});
+      assert.strictEqual(
+        starts(over, 'p')[1],
+        R.mealSeconds(state.res.list[0]) - Meal.TAIL,
+      );
+      assert.strictEqual(starts(over, 'c').length, 2 * Meal.CRUMBS);
+    }
+    const still = poolPicture(session, {...pane, isStill: true});
+    assert.deepStrictEqual(
+      ['h', 'e', 'j', 'k', 'p', 'c'].map(name => count(still, name)),
+      [0, 0, 0, 0, 0, 0],
+    );
+    // the still picture, as the classic backdrop paints it ten times a
+    // second, shows the meal as far on as it is: before, at the bite
+    // (the resident elsewhere, crumbs out), and after
+    const at = ahead => poolPicture(session, {...pane, isStill: true, ahead});
+    assert.strictEqual(at(0), at(7 - Meal.MEAL.lead - 0.1), 'not yet off');
+    assert.notStrictEqual(at(7 - 0.5), at(0), 'on its way');
+    assert.notStrictEqual(at(7.2), at(7 - 0.5), 'at the bite');
+    assert.ok(at(7.2).length > at(0).length, 'crumbs');
+    // the prey is gone from the bite, and another is there once the meal
+    // is over; the resident is there throughout
+    const stamps = (svg, id) =>
+      svg.split(new RegExp(`href="#${id}[-"]`)).length - 1;
+    const all = stamps(at(0), 'barnacle');
+    assert.ok(all > 1);
+    assert.strictEqual(stamps(at(7 - 0.1), 'barnacle'), all);
+    assert.strictEqual(stamps(at(7.2), 'barnacle'), all - 1);
+    assert.strictEqual(stamps(at(7 + Meal.TAIL), 'barnacle'), all);
+    assert.strictEqual(stamps(at(7.2), 'r-bulwark'), 1);
+    // the walker hops for it: up at its prey as it bites, and down on its
+    // own floor again soon after, still where its prey was
+    const walkerAt = ahead =>
+      /<use href="#r-bulwark" transform="matrix\(([-0-9. ]+)\)"/
+        .exec(at(ahead))[1]
+        .split(' ')
+        .map(Number);
+    const home = walkerAt(0);
+    assert.ok(walkerAt(7)[5] < home[5] - 20, 'up');
+    assert.strictEqual(walkerAt(7 + Meal.HOP)[5], home[5], 'down again');
+    assert.ok(Math.abs(walkerAt(7 + Meal.HOP)[4] - walkerAt(7)[4]) < 3);
+    assert.ok(Math.abs(walkerAt(7 + Meal.HOP)[4] - home[4]) > 10);
+    assert.strictEqual(walkerAt(7 - Meal.HOP)[5], home[5], 'on the floor');
+    // fed by hand it bites where it is: longer and shorter, with crumbs at
+    // its mouth, and nothing of the pool gone
+    {
+      const {session, state} = eating();
+      const still = ahead =>
+        poolPicture(session, {...pane, isStill: true, ahead});
+      const stamp = svg =>
+        /<use href="#r-bulwark" transform="matrix\(([-0-9. ]+)\)"/
+          .exec(svg)[1]
+          .split(' ')
+          .map(Number);
+      const peak = Meal.MEAL.hold / (4 * Meal.CHOMPS);
+      const calm = stamp(still(peak));
+      const plain = still(peak);
+      R.feedOne(state, 'r0');
+      const fed = still(peak);
+      const bitten = stamp(fed);
+      assert.ok(
+        Math.abs(Math.abs(bitten[0] / calm[0]) - (1 + Meal.CHOMP)) < 0.01,
+        'longer',
+      );
+      assert.ok(Math.abs(bitten[3] * (1 + Meal.CHOMP) - calm[3]) < 0.01);
+      assert.deepStrictEqual(bitten.slice(4), calm.slice(4), 'where it is');
+      assert.ok(fed.length > plain.length, 'crumbs');
+      // the crumbs come from its mouth, at its front, not from its middle
+      const crumbs = [
+        .../<g fill="#ffffff38"[^>]*>((?:<circle [^>]*\/>)+)<\/g>/
+          .exec(fed)[1]
+          .matchAll(/cx="([-0-9.]+)"/g),
+      ].map(found => Number(found[1]));
+      assert.strictEqual(crumbs.length, Meal.CRUMBS);
+      const reach = Meal.MOUTH * Math.abs(calm[3]);
+      const mouth = calm[4] + Math.sign(calm[0]) * reach;
+      const middle = crumbs.reduce((a, b) => a + b, 0) / crumbs.length;
+      assert.ok(Math.abs(middle - mouth) < 0.4 * reach, 'at its mouth');
+      assert.strictEqual(stamps(fed, 'barnacle'), all);
+    }
+    // the stage's own picture shows nothing of a meal: its shader plays
+    // the meals its dots tell, so in the middle of one it is, its dots
+    // apart, the picture of the pool with no meal on
+    {
+      const {session} = eating();
+      const side = STAGE.DOT;
+      const dot =
+        `<path d="M[0-9.]+ [0-9.]+h${side}v${side}h-${side}z"` +
+        '(?: fill="#[0-9a-f]+")?/>';
+      const dotless = svg =>
+        svg.replace(
+          new RegExp(`<g fill="#[0-9a-f]+">(?:${dot})+</g>|${dot}`, 'g'),
+          '',
+        );
+      const staged = ahead =>
+        poolPicture(session, {
+          ...STAGE.PICTURE,
+          isCalm: true,
+          isStill: true,
+          isStaging: true,
+          limit: 120000,
+          time: 50,
+          at: 0,
+          zone: 0,
+          ahead,
+        });
+      assert.notStrictEqual(staged(7.2), staged(0), 'its dots tell the meal');
+      assert.strictEqual(dotless(staged(7.2)), dotless(staged(0)));
+      assert.ok(dotless(staged(0)).length < staged(0).length);
+    }
+  }
+  // a meal is the same meal in every picture: three residents of one food
+  // biting close on one another each go for a creature of their own, the
+  // one the stage's dots name is the one the painted picture has gone, and
+  // a picture painted in the middle of it all names the same ones
+  {
+    const session = fresh();
+    const state = session.state;
+    state.best.goby = 1;
+    state.res.top = 5;
+    R.layEggs(state);
+    const forms = ['finling', 'bladefin', 'pincerpage'];
+    state.res.list.forEach((resident, nth) => {
+      Object.assign(resident, {
+        form: forms[nth],
+        diet: 'fish',
+        mealIn: 7 + nth,
+      });
+    });
+    state.counts.goby = R.SPARE + 9;
+    state.res.t = 100;
+    const size = {...STAGE.PICTURE, isCalm: true, isStill: true, time: 50};
+    const side = STAGE.DOT;
+    const dot = new RegExp(
+      `<path d="M([0-9.]+) ([0-9.]+)h${side}v${side}h-${side}z"` +
+        '(?: fill="#([0-9a-f]{3}|[0-9a-f]{6})")?/>',
+      'g',
+    );
+    // what a stage's picture says of the meals: for each resident, where
+    // the creature its first bite takes is, and its next
+    const told = ahead => {
+      const svg = poolPicture(session, {
+        ...size,
+        isStaging: true,
+        limit: 120000,
+        at: 0,
+        zone: 0,
+        ahead,
+      });
+      const colors = new Map();
+      for (const [, x, y, color = '000'] of svg.matchAll(dot)) {
+        const whole =
+          color.length === 3 ? color.replace(/./g, d => d + d) : color;
+        colors.set(x + ',' + y, parseInt(whole, 16));
+      }
+      const dots = [];
+      for (let i = 0; ; i++) {
+        const {x, y} = STAGE.dotAt(i);
+        const whole = colors.get(x - side / 2 + ',' + (y - side / 2));
+        if (whole === undefined) {
+          break;
+        }
+        dots.push(whole);
+      }
+      const stage = STAGE.readStage(dots);
+      return stage.meals.map(meal => ({
+        first: meal.first,
+        prey: meal.prey.map(column => stage.creatures[column].x),
+      }));
+    };
+    // where the gobies stand in the painted picture of a moment (a still
+    // picture stamps one moving more than once: its fading copies)
+    const gobies = ahead => [
+      ...new Set(
+        [
+          ...poolPicture(session, {...size, limit: 400000, ahead}).matchAll(
+            /<use href="#goby[^"]*" transform="(?:matrix\([-0-9.]+ 0 0 [-0-9.]+ |translate\()([-0-9.]+) /g,
+          ),
+        ].map(found => Number(found[1])),
+      ),
+    ];
+    const gone = ahead => {
+      const left = gobies(ahead);
+      return gobies(0)
+        .filter(x => !left.includes(x))
+        .sort((a, b) => a - b);
+    };
+    const near = (xs, ys) =>
+      xs.length === ys.length && xs.every((x, i) => Math.abs(x - ys[i]) < 0.05);
+    const sorted = xs => [...xs].sort((a, b) => a - b);
+    assert.strictEqual(gobies(0).length, SHOWN.goby);
+    const before = told(0);
+    assert.deepStrictEqual(
+      before.map(meal => meal.first),
+      [7, 8, 9],
+    );
+    const firsts = before.map(meal => meal.prey[0]);
+    const all = before.flatMap(meal => meal.prey);
+    assert.strictEqual(new Set(all).size, 6, 'no two go for one');
+    assert.ok(near(gone(7.2), [firsts[0]]), 'the first one bitten');
+    assert.ok(near(gone(8.2), sorted(firsts.slice(0, 2))), 'two');
+    assert.ok(near(gone(9.2), sorted(firsts)), 'all three');
+    assert.ok(
+      near(gone(7 + Meal.TAIL), sorted(firsts.slice(1))),
+      'grown again',
+    );
+    // the pool's time passes the first bite: a picture painted now tells
+    // it as just past, and names every creature as before
+    R.tickResidents(state, 7.5);
+    assert.strictEqual(state.counts.goby, R.SPARE + 8);
+    const amid = told(0);
+    assert.deepStrictEqual(
+      amid.map(meal => meal.first),
+      [-0.5, 0.5, 1.5],
+    );
+    assert.ok(
+      near(
+        amid.map(meal => meal.prey[0]),
+        firsts,
+      ),
+      'the same ones',
+    );
+    assert.ok(near(amid[1].prey, before[1].prey));
+    // the first one's next bite is its second regular, in turn
+    assert.ok(near([amid[0].prey[1]], [before[0].prey[1]]));
+    // (the first one's is gone already in the picture of this moment)
+    assert.ok(near(gone(0.7), [firsts[1]]), 'the second bitten');
+    // and long after, with the bites counted on: its regulars still, the
+    // other one first now
+    R.tickResidents(state, 20);
+    const later = told(0);
+    assert.ok(near(later[0].prey, [before[0].prey[1], before[0].prey[0]]));
+    assert.ok(near(later[2].prey, [before[2].prey[1], before[2].prey[0]]));
+  }
 }
 
 console.log('session tests passed');

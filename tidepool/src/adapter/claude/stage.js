@@ -175,10 +175,35 @@ export const COVERED = [118, 106, 92];
  * dot beside it to be told from, and is read the surer for it. */
 export const COVERED_MARGIN = 1;
 
-/** How many dots the header takes, each kind, and each creature. */
-export const HEADER_DOTS = 10;
+/** How many dots the header takes (the meals' are its last), each kind,
+ * and each creature. */
+export const HEADER_DOTS = 19;
 export const KIND_DOTS = 5;
 export const CREATURE_DOTS = 7;
+
+/**
+ * The residents' meals, which the shader plays from its own time: where
+ * in the header their dots start, how many residents' are told, how many
+ * dots each takes, and how many creatures a resident's dots name as its
+ * prey (its bites take them in turn).
+ */
+export const MEALS_FROM = 10;
+export const EATERS = 3;
+export const MEAL_DOTS = 3;
+export const PREY = 2;
+
+/** What a prey's place says where there is none. */
+export const NOBODY = 255;
+
+/** A meal's first bite is kept to a sixteenth of a second, and may be
+ * told from this many seconds before the picture's moment: a bite just
+ * past, whose last is still to be seen. */
+export const MEAL_FINE = 16;
+export const MEAL_BEFORE = 4;
+
+/** The longest a stage's picture stands, with room to spare, in seconds:
+ * the meals of that long are told in it. */
+export const MEALS_AHEAD_S = 3700;
 
 /** The whole numbers a dot can say: 24 bits. */
 const WHOLE = 16777215;
@@ -375,6 +400,84 @@ export function hex(bytes) {
 
 /** The value of `KNOWN` as a whole number. */
 const KNOWN_WHOLE = wholeOfBytes(KNOWN);
+
+/**
+ * One resident's meals as the stage keeps them: which creature it is, the
+ * creatures its bites take in turn, the first bite in seconds after the
+ * picture's moment, the seconds from bite to bite, and how many bites keep
+ * that beat.
+ * @typedef {{column: number, prey: !Array<number>, first: number,
+ *     every: number, meals: number}} Meals
+ */
+
+/**
+ * @param {?Meals} meal One resident's meals, or null for none.
+ * @return {!Array<number>} Their dots' whole numbers: how many bites and
+ *     how far apart; the first bite; who eats and whom. A first bite
+ *     further back than the dots carry is left out, and the beat begins at
+ *     the next: every later bite then falls when it is due.
+ */
+export function mealDots(meal) {
+  const none = [0, 0, NOBODY * 256 + NOBODY];
+  if (meal === null || meal.meals < 1 || meal.prey.length === 0) {
+    return none;
+  }
+  const prey = meal.prey.slice(0, PREY);
+  prey[1] = prey[1] ?? prey[0];
+  const isTooLate = meal.first < -MEAL_BEFORE;
+  if (isTooLate && meal.meals < 2) {
+    return none;
+  }
+  const first = meal.first + (isTooLate ? meal.every : 0) + MEAL_BEFORE;
+  const meals = meal.meals - (isTooLate ? 1 : 0);
+  // its bites take the two in turn, so the second bite's is first now
+  const [one, other] = isTooLate ? [prey[1], prey[0]] : prey;
+  return [
+    pair(
+      Math.min(HALF_WHOLE, meals),
+      Math.min(HALF_WHOLE, Math.round(meal.every)),
+    ),
+    Math.min(WHOLE, Math.round(first * MEAL_FINE)),
+    meal.column * 65536 + one * 256 + other,
+  ];
+}
+
+/**
+ * @param {!Array<number>} dots One resident's meal dots.
+ * @return {?Meals} What they say, as the shader reads it; null for none.
+ */
+export function readMeal(dots) {
+  const [meals, every] = split(dots[0]);
+  const column = Math.floor(dots[2] / 65536);
+  const first = Math.floor(dots[2] / 256) - column * 256;
+  const second = dots[2] - Math.floor(dots[2] / 256) * 256;
+  if (meals < 1 || every < 1 || first === NOBODY) {
+    return null;
+  }
+  return {
+    column,
+    prey: [first, second],
+    first: dots[1] / MEAL_FINE - MEAL_BEFORE,
+    every,
+    meals,
+  };
+}
+
+/**
+ * @param {!Meals} meal One resident's meals.
+ * @param {number} t Seconds since the picture's moment.
+ * @param {number} lead How long before a bite the resident sets off.
+ * @return {{prey: number, t: number}} The meal it is at or last was, as the
+ *     shader has it: the creature it takes, and the seconds from its bite.
+ */
+export function mealAt(meal, t, lead) {
+  const since = t - meal.first;
+  const nth = Math.min(
+    meal.meals - 1,
+    Math.max(0, Math.floor((since + lead) / meal.every)),
+  );
+  return {prey: meal.prey[nth % 2], t: since - nth * meal.every};
+}
 
 /**
  * A creature as the stage keeps it: where it stood at low tide, how much
@@ -815,9 +918,11 @@ export function layDen(kinds, creatures) {
  *     player's day began and since the sea's last low water (clock.js's
  *     `dayS` and `sea`), and the painter's clock; and whether the pool is
  *     the reef: its water stands at one height, and its sand is whiter.
+ * @param {!Array<!Meals>=} meals The residents' meals to come, `EATERS` of
+ *     them at most.
  * @return {!Array<number>} Every dot's whole number, first to last.
  */
-export function stageDots(den, creatures, pool) {
+export function stageDots(den, creatures, pool, meals = []) {
   const within = (value, span) => ((value % span) + span) % span;
   const fine = value => Math.round(value * FINE);
   const dots = [
@@ -832,6 +937,9 @@ export function stageDots(den, creatures, pool) {
     pool.isReef ? 1 : 0,
     wholeOf(within(pool.sea, TIDE_S), [0, TIDE_S], WHOLE),
   ];
+  for (let eater = 0; eater < EATERS; eater++) {
+    dots.push(...mealDots(meals[eater] ?? null));
+  }
   for (const cell of den.cells) {
     dots.push(
       fine(cell.footX),
@@ -853,7 +961,7 @@ export function stageDots(den, creatures, pool) {
  * @param {!Array<number>} dots Every dot's whole number.
  * @return {?{den: {left: number, right: number, whiteOffset: number,
  *     cells: !Array<!Cell>}, day: number, sea: number, time: number,
- *     isReef: boolean, creatures: !Array<!Creature>}}
+ *     isReef: boolean, creatures: !Array<!Creature>, meals: !Array<!Meals>}}
  *     What they say; null where the first or last is not `KNOWN`.
  */
 export function readStage(dots) {
@@ -888,6 +996,14 @@ export function readStage(dots) {
     const at = HEADER_DOTS + KIND_DOTS * kinds + CREATURE_DOTS * i;
     creatures.push(readCreature(dots.slice(at, at + CREATURE_DOTS)));
   }
+  const meals = [];
+  for (let eater = 0; eater < EATERS; eater++) {
+    const at = MEALS_FROM + MEAL_DOTS * eater;
+    const meal = readMeal(dots.slice(at, at + MEAL_DOTS));
+    if (meal !== null) {
+      meals.push(meal);
+    }
+  }
   return {
     den: {
       left: dots[3] / FINE,
@@ -900,5 +1016,6 @@ export function readStage(dots) {
     time: valueOf(dots[7], [0, TM_SPAN], WHOLE),
     isReef: dots[8] === 1,
     creatures,
+    meals,
   };
 }

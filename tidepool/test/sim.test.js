@@ -603,28 +603,62 @@ const raised = (form, gauge = {}, ready = true) => {
   assert.strictEqual(auto.res.list[0].form, 'scutlet');
 }
 
-// meals: the most plentiful of its kind here, the cheaper of a tie, taken from the pool for good
+// meals: of the kinds the pool has to spare, the most plentiful of its food, the cheaper of a tie,
+// taken from the pool for good, one creature a meal
 {
+  const most = R.SPARE;
+  assert.ok(
+    R.BITES.every(bites => bites <= 1),
+    'a meal seen is one creature',
+  );
   const [s, r] = raised('scutlet', {}, false);
-  s.counts.barnacle = 3;
-  s.counts.snail = 3;
-  s.counts.crab = 2;
-  s.counts.goby = 9;
+  s.counts.barnacle = most + 3;
+  s.counts.snail = most + 3;
+  s.counts.crab = most + 2;
+  s.counts.lobster = most;
+  s.counts.goby = most + 9;
   assert.strictEqual(R.foodFor(s, 'shell'), 'barnacle');
   assert.strictEqual(R.foodFor(s, 'fish'), 'goby');
-  r.mealIn = 1;
+  assert.strictEqual(R.mealFor(s, r), 'barnacle');
+  s.res.t = 500;
+  r.mealIn = 0.25;
   const events = R.tickResidents(s, 1);
   assert.deepStrictEqual(events, [
     {type: 'residentAte', uid: 'r0', id: 'barnacle', n: 1},
   ]);
-  assert.strictEqual(s.counts.barnacle, 2);
+  assert.strictEqual(s.counts.barnacle, most + 2);
   assert.strictEqual(r.growth, 1);
   assert.strictEqual(r.gauge.shell, 1);
   assert.strictEqual(r.gauge.full, 1);
-  assert.strictEqual(r.mealIn, R.MEAL_SECONDS[1]);
+  // the meal is kept on it: what, and the moment it fell due, which the next is counted from
+  assert.deepStrictEqual(r.ate, {id: 'barnacle', at: 500.25, isByHand: false});
+  assert.strictEqual(r.mealIn, R.MEAL_SECONDS[1] - 0.75);
   // the next is now the snail, of which there are most
   R.tickResidents(s, R.MEAL_SECONDS[1]);
-  assert.strictEqual(s.counts.snail, 2);
+  assert.strictEqual(s.counts.snail, most + 2);
+  assert.strictEqual(r.ate.id, 'snail');
+  assert.strictEqual(r.ate.at, 500.25 + R.MEAL_SECONDS[1]);
+  // the meals to come are told beforehand, as they then fall, and the pool is left as it is
+  const kept = JSON.stringify(s);
+  const ahead = R.mealsAhead(s, R.MEAL_SECONDS[1] * 3);
+  assert.strictEqual(JSON.stringify(s), kept);
+  assert.deepStrictEqual(
+    ahead.map(meal => meal.uid + meal.id),
+    ['r0barnacle', 'r0snail', 'r0crab'],
+  );
+  assert.deepStrictEqual(
+    ahead.map(meal => meal.in),
+    [0, 1, 2].map(n => r.mealIn + n * R.MEAL_SECONDS[1]),
+  );
+  for (const meal of ahead) {
+    const told = R.tickResidents(
+      s,
+      meal.in - (ahead[ahead.indexOf(meal) - 1]?.in ?? 0),
+    );
+    assert.deepStrictEqual(told, [
+      {type: 'residentAte', uid: 'r0', id: meal.id, n: 1},
+    ]);
+  }
   // kept lean, it eats half as often
   R.setPortion(s, 'r0', 'lean');
   const before = r.growth;
@@ -632,17 +666,45 @@ const raised = (form, gauge = {}, ready = true) => {
   assert.strictEqual(r.growth - before, 2);
   assert.strictEqual(r.gauge.lean, 2);
   assert.strictEqual(R.mealSeconds(r), R.MEAL_SECONDS[1] * R.LEAN_EVERY);
-  // with nothing of its kind here it sleeps, and its clock stands still
-  s.counts.barnacle = s.counts.snail = s.counts.crab = 0;
+  // a kind is left be once the pool has no more of it than a picture may show: no meal takes any
+  // kind to fewer
+  const shells = ['barnacle', 'snail', 'crab', 'lobster'];
+  R.tickResidents(s, R.MEAL_SECONDS[1] * R.LEAN_EVERY * 20);
+  assert.deepStrictEqual(
+    shells.map(id => s.counts[id]),
+    shells.map(() => most),
+  );
+  assert.strictEqual(R.foodFor(s, 'shell'), null);
+  assert.ok(s.counts.goby >= most, 'nor the other food');
+  s.counts.goby = most + 9;
+  // with none of its own food to spare it makes do with the other, which counts for what it is set to
+  assert.ok(R.isMakingDo(s, r));
+  assert.ok(!R.isAsleep(s, r));
+  assert.strictEqual(R.mealFor(s, r), 'goby');
+  const shellMeals = r.gauge.shell;
+  r.mealIn = 1;
+  const made = R.tickResidents(s, 1);
+  assert.deepStrictEqual(made, [
+    {type: 'residentAte', uid: 'r0', id: 'goby', n: 1},
+  ]);
+  assert.strictEqual(r.gauge.shell, shellMeals + 1);
+  assert.strictEqual(r.gauge.fish, 0);
+  // with nothing here to spare it sleeps, and its clock stands still
+  s.counts.goby = most;
   assert.ok(R.isAsleep(s, r));
+  assert.ok(!R.isMakingDo(s, r));
+  assert.deepStrictEqual(R.mealsAhead(s, 1e5), []);
   const waiting = r.mealIn;
   R.tickResidents(s, 1000);
   assert.strictEqual(r.mealIn, waiting);
-  // set to fish instead, it wakes and eats
+  // set to fish, with fish to spare again, it wakes and eats its own
   assert.ok(R.setDiet(s, 'r0', 'fish'));
   assert.ok(!R.setDiet(s, 'r0', 'coral'));
+  assert.ok(R.isAsleep(s, r));
+  s.counts.goby = 1e4;
   assert.ok(!R.isAsleep(s, r));
-  R.tickResidents(s, 10000);
+  assert.ok(!R.isMakingDo(s, r));
+  R.tickResidents(s, R.GROWTH[1] * R.MEAL_SECONDS[1] * R.LEAN_EVERY * 2);
   assert.ok(R.isReady(r));
   assert.strictEqual(r.growth, R.need(r), 'no more than it needs');
   // ready, it eats no more
@@ -650,39 +712,189 @@ const raised = (form, gauge = {}, ready = true) => {
   R.tickResidents(s, 10000);
   assert.strictEqual(s.counts.goby, gobies);
   assert.ok(!R.isAsleep(s, r));
+  assert.deepStrictEqual(R.mealsAhead(s, 1e5), []);
   // an egg and the last stage never eat
   const [last] = raised('deeplight', {}, false);
-  last.counts.goby = 5;
+  last.counts.goby = most + 5;
   R.tickResidents(last, 10000);
-  assert.strictEqual(last.counts.goby, 5);
+  assert.strictEqual(last.counts.goby, most + 5);
   const egg = withEgg();
-  egg.counts.barnacle = 5;
+  egg.counts.barnacle = most + 5;
   R.tickResidents(egg, 10000);
-  assert.strictEqual(egg.counts.barnacle, 5);
+  assert.strictEqual(egg.counts.barnacle, most + 5);
   assert.ok(!R.isAsleep(egg, egg.res.list[0]));
 }
 
-// feeding one by hand: a creature of its kind, a care, and a rest before the next
+// two at their meals are told in the order the meals fall, each from the pool as the other left it
 {
+  const [s, r] = raised('scutlet', {}, false);
+  s.res.top = 3;
+  R.layEggs(s);
+  const other = s.res.list[1];
+  other.form = 'finling';
+  other.diet = 'fish';
+  s.counts.barnacle = R.SPARE + 2;
+  s.counts.goby = R.SPARE + 50;
+  r.mealIn = 30;
+  other.mealIn = 10;
+  const ahead = R.mealsAhead(s, 10 + R.MEAL_SECONDS[2]);
+  assert.deepStrictEqual(
+    ahead.map(meal => [meal.uid, meal.id, meal.in]),
+    [
+      ['r1', 'goby', 10],
+      ['r0', 'barnacle', 30],
+      ['r1', 'goby', 10 + R.MEAL_SECONDS[2]],
+    ],
+  );
+}
+
+// feeding one by hand: a creature the pool has to spare, a care, and a rest before the next
+{
+  const most = R.SPARE;
   const [s, r] = raised('pincerpage', {}, false);
-  assert.strictEqual(R.feedOne(s, 'r0'), null, 'nothing here it eats');
-  s.counts.crab = 2;
+  s.counts.crab = most;
+  assert.strictEqual(R.feedOne(s, 'r0'), null, 'nothing here to spare');
+  s.counts.crab = most + 2;
+  s.res.t = 77;
   assert.strictEqual(R.feedOne(s, 'r0'), 'crab');
-  assert.strictEqual(s.counts.crab, 1);
+  assert.strictEqual(s.counts.crab, most + 1);
   assert.deepStrictEqual([r.growth, r.gauge.shell, r.gauge.care], [1, 1, 1]);
+  assert.deepStrictEqual(r.ate, {id: 'crab', at: 77, isByHand: true});
   assert.strictEqual(R.feedOne(s, 'r0'), null);
   // (its own meals meanwhile eat from the pool as well)
-  s.counts.crab = 10;
+  s.counts.crab = most + 10;
   R.tickResidents(s, R.FEED_REST);
   assert.strictEqual(R.feedOne(s, 'r0'), 'crab');
   assert.strictEqual(R.feedOne(withEgg(), 'r0'), null, 'not an egg');
-  // a spoilt count of a part of one goes to nothing, not below
-  const [f] = raised('pincerpage', {}, false);
-  f.counts.crab = 0.5;
-  assert.strictEqual(R.feedOne(f, 'r0'), 'crab');
-  assert.strictEqual(f.counts.crab, 0);
   assert.ok(R.pet(s, 'r0'));
   assert.strictEqual(r.gauge.care, 3);
+  // its last meal is kept through a save, and one spoilt is forgotten
+  const back = R.restoreResidents(JSON.parse(JSON.stringify(s.res))).list[0];
+  assert.deepStrictEqual(back.ate, r.ate);
+  for (const spoilt of ['crab', {id: 3, at: 1}, {id: 'crab', at: 'x'}, 7]) {
+    const raw = {v: R.RES_VERSION, list: [{...r, ate: spoilt}]};
+    assert.strictEqual(R.restoreResidents(raw).list[0].ate, null);
+  }
+}
+
+// residents kept by the numbers before the pace of weeks are as far along as they were
+{
+  const old = {
+    v: 1,
+    t: 9000,
+    top: 4,
+    list: [
+      {uid: 'r0', form: 'rivetroe', growth: 150},
+      {uid: 'r1', form: 'pincerpage', growth: 8, mealIn: 40, gauge: {care: 6}},
+      {
+        uid: 'r2',
+        form: 'sabre',
+        growth: 30,
+        diet: 'fish',
+        gauge: {springs: 1, tends: 4, fish: 30},
+        route: ['rivetroe', 'scutlet', 'finling', 'bladefin', 'sabre'],
+      },
+    ],
+  };
+  const res = R.restoreResidents(old);
+  assert.strictEqual(res.v, R.RES_VERSION);
+  const [egg, grower, ready] = res.list;
+  assert.strictEqual(egg.growth, R.HATCH_SECONDS / 2, 'half warm, as it was');
+  assert.strictEqual(grower.form, 'pincerpage');
+  assert.strictEqual(grower.growth, Math.ceil((8 / 12) * R.GROWTH[2]));
+  assert.strictEqual(grower.gauge.care, R.CARE_MARK, 'at its mark, as it was');
+  assert.ok(!R.isReady(grower));
+  assert.ok(R.isReady(ready), 'one that was ready is ready');
+  assert.strictEqual(ready.growth, R.GROWTH[4]);
+  assert.strictEqual(ready.gauge.springs, R.SPRING_MARK);
+  assert.strictEqual(
+    ready.gauge.tends,
+    4,
+    'a gauge its form is not decided by',
+  );
+  assert.strictEqual(ready.gauge.fish, 30);
+  assert.deepStrictEqual(ready.route, old.list[2].route);
+  const s = st();
+  s.res = res;
+  assert.strictEqual(R.heading(s, ready).to, 'tidecleaver');
+  assert.strictEqual(R.heading(s, grower).to, 'bulwark');
+  // read again, as today's, nothing moves
+  const again = R.restoreResidents(JSON.parse(JSON.stringify(res)));
+  assert.deepStrictEqual(again, res);
+  // a full-grown one, which has no fork and nothing left to grow, is read back as it was, each of the
+  // six last forms; so is one of a form this version does not know
+  const last = R.FORMS.filter(form => form.stage === R.STAGES.length - 1);
+  assert.strictEqual(last.length, 6);
+  for (const {id, from} of last) {
+    const grown = {
+      uid: 'r0',
+      form: id,
+      growth: 20,
+      gauge: {tends: 4, shell: 30},
+      route: ['rivetroe', from[0], id],
+    };
+    const kept = R.restoreResidents({v: 1, top: 5, list: [grown]}).list[0];
+    assert.strictEqual(kept.form, id);
+    assert.strictEqual(kept.growth, 20);
+    assert.deepStrictEqual([kept.gauge.tends, kept.gauge.shell], [4, 30]);
+    assert.deepStrictEqual(kept.route, grown.route);
+    assert.ok(R.isFinal(kept) && !R.isReady(kept));
+  }
+  const unknown = {uid: 'r1', form: 'krakenlet', growth: 3, gauge: {care: 2}};
+  assert.deepStrictEqual(
+    R.restoreResidents({v: 1, list: [unknown]}).list[0],
+    unknown,
+  );
+  // a fork by what it ate most of: the meals it had weigh as they did
+  const fork = R.restoreResidents({
+    v: 1,
+    list: [
+      {uid: 'r0', form: 'scutlet', growth: 5, gauge: {shell: 4, fish: 1}},
+      {uid: 'r1', form: 'finling', growth: 6, gauge: {full: 2, lean: 4}},
+    ],
+  }).list;
+  assert.strictEqual(fork[0].growth, (5 / 6) * R.GROWTH[1]);
+  assert.deepStrictEqual(
+    [fork[0].gauge.shell, fork[0].gauge.fish],
+    [(4 / 6) * R.GROWTH[1], Math.ceil(R.GROWTH[1] / 6)],
+  );
+  assert.deepStrictEqual(
+    [fork[1].gauge.full, fork[1].gauge.lean],
+    [Math.ceil((2 / 12) * R.GROWTH[2]), Math.ceil((4 / 12) * R.GROWTH[2])],
+  );
+  s.res = {...res, list: fork};
+  assert.strictEqual(R.heading(s, fork[0]).to, 'pincerpage');
+  assert.strictEqual(R.heading(s, fork[1]).to, 'lanceprawn');
+}
+
+// time away is eaten unseen: the last meal a picture could show the end of is forgotten, and one who
+// ate nothing meanwhile keeps its own
+{
+  const s = st();
+  s.best.goby = 1;
+  R.layEggs(s);
+  s.res.top = 3;
+  R.layEggs(s);
+  const [eater, sleeper] = s.res.list;
+  Object.assign(eater, {form: 'scutlet', mealIn: 5});
+  Object.assign(sleeper, {form: 'finling', diet: 'fish', mealIn: 5});
+  s.counts.barnacle = R.SPARE + 50;
+  s.counts.goby = R.SPARE + 1;
+  R.tickResidents(s, 6);
+  assert.ok(eater.ate !== null && sleeper.ate !== null);
+  const kept = {...sleeper.ate};
+  // with nothing to spare of either food both sleep the time away
+  s.counts.goby = R.SPARE;
+  s.counts.barnacle = R.SPARE;
+  R.residentsAway(s, 4000, 4000);
+  assert.deepStrictEqual(sleeper.ate, kept, 'asleep: as it was');
+  s.counts.barnacle = R.SPARE + 50;
+  R.residentsAway(s, 4000, 4000);
+  assert.strictEqual(eater.ate, null, 'eaten unseen');
+  // the meals to come are learnt on a copy, and leave the last meal be
+  eater.ate = {id: 'barnacle', at: 3, isByHand: false};
+  assert.ok(R.mealsAhead(s, 2000).length > 0);
+  assert.deepStrictEqual(eater.ate, {id: 'barnacle', at: 3, isByHand: false});
 }
 
 // every fork and every outcome: one measure each, a mark reached goes up, a tie goes by what is set
@@ -739,7 +951,7 @@ const raised = (form, gauge = {}, ready = true) => {
 
 // a molt clears the gauge and remembers the road; a wrong form, an unready one or a stranger is refused
 {
-  const [s, r] = raised('pincerpage', {care: 9, bubbles: 3});
+  const [s, r] = raised('pincerpage', {care: R.CARE_MARK + 3, bubbles: 3});
   assert.strictEqual(R.molt(s, 'r0', 'scutlet'), null);
   assert.strictEqual(R.molt(s, 'r9', 'pincerpage'), null);
   assert.ok(R.molt(s, 'r0', 'pincerpage'));
@@ -822,15 +1034,16 @@ const raised = (form, gauge = {}, ready = true) => {
 // time away: meals and warmth in part of it, up to ready; the clocks run all of it; nothing else counts
 {
   const [s, r] = raised('pincerpage', {}, false);
-  s.counts.barnacle = 100;
+  s.counts.barnacle = 1e4;
   s.res.stirLeft = 30;
   r.mealIn = 1;
   const seconds = (R.MEAL_SECONDS[2] * 4) / R.AWAY_RATE;
   const {ate} = R.residentsAway(s, seconds * 3, seconds);
   assert.strictEqual(ate, 4);
-  assert.strictEqual(s.counts.barnacle, 96);
+  assert.strictEqual(s.counts.barnacle, 1e4 - 4);
   assert.strictEqual(s.res.t, seconds * 3);
   assert.strictEqual(s.res.stirLeft, 0);
+  assert.strictEqual(r.ate, null, 'a meal nobody saw is not one to show');
   assert.deepStrictEqual(
     [r.gauge.care, r.gauge.bubbles, r.gauge.tends, r.gauge.springs],
     [0, 0, 0, 0],
@@ -885,15 +1098,16 @@ const raised = (form, gauge = {}, ready = true) => {
   };
   try {
     const s = withEgg();
-    s.counts.barnacle = 50;
-    s.counts.goby = 50;
+    s.counts.barnacle = 1e5;
+    s.counts.goby = 1e5;
     R.setAutoMolt(s, true);
     for (let i = 0; i < 4000; i++) {
-      R.tickResidents(s, 1);
+      R.tickResidents(s, R.MEAL_SECONDS[1]);
       R.pet(s, 'r0');
       R.feedOne(s, 'r0');
       R.markBubble(s);
     }
+    R.mealsAhead(s, 3600);
     R.residentsAway(s, 3600, 3600);
     R.restoreResidents(JSON.parse(JSON.stringify(s.res)));
     assert.ok(R.stageOf(s.res.list[0].form) >= 3);

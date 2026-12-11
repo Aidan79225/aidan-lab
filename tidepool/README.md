@@ -126,9 +126,12 @@ times at once, and the button says so.
 Residents are creatures raised one by one.
 
 - **Arrival:** once a goby has been bought, a Rivetroe is laid in the sand.
-  It warms by itself in five minutes; petting it brings that twenty seconds
+  It warms by itself in two hours; petting it brings that two minutes
   nearer, once a minute at most. When it is warm, press Hatch.
-- **Growth:** a resident grows through six stages and changes form at each.
+- **Growth:** a resident grows through six stages and changes form at each,
+  over about three and a half weeks of working days: some two days, four or
+  five, a week and ten days for the four stages it eats through (twice as
+  long kept lean, a few days less fed by hand).
   How it is raised decides what it becomes:
   - what it eats, chosen on its card: shelled creatures or fish;
   - whether it is kept full or lean (lean eats every other meal);
@@ -140,11 +143,17 @@ Residents are creatures raised one by one.
 - **Molting:** its card always says what it will become if raised the same
   way. When it is ready, Molt changes its form; the Molt by itself switch
   does it unasked, and hatches eggs too.
-- **Eating:** residents eat creatures from the pool now and then, taking the
-  most numerous kind of their food, so the pool makes a little less. They
-  sleep when there is nothing to eat. Feeding by hand can be done every two
-  minutes. Eggs and last-stage residents do not eat. Spring tides leave them
-  and their progress be.
+- **Eating:** a resident eats one creature of the pool every four or five
+  minutes, and is seen to: it goes for one, bites, leaves a puff of bubbles
+  and goes home, in the backdrop, the pane and on the web page. A swimmer
+  darts to its prey; a walker crosses the sand and hops for it. Each keeps
+  to a few creatures of its own and takes them in turn. It takes
+  the most numerous kind of its food, and only a kind the pool holds more
+  than thirty of, so no kind is eaten bare and the pool looks as full
+  after. With none of its own food to spare it makes do with the other;
+  with nothing to spare it sleeps, and is none the worse. Feeding by hand
+  can be done every five minutes. Eggs and last-stage residents do not eat.
+  Spring tides leave them and their progress be.
 - **Return to the sea:** a resident in its last form can be let go. The book
   remembers every form raised, and a new egg comes.
 - **The nest:** up to three live in the pool at once. A second place opens
@@ -160,7 +169,7 @@ hours (more with the upgrade), at the same rate whatever the tide did
 meanwhile. Under a minute away pays nothing. No visitor comes while you are
 away, and night does not count; the high waters that began meanwhile are
 counted towards the deeds for keeping the pool through 2, 14 and 60 of them.
-Residents eat and warm at half rate meanwhile, and none molts. Coming back,
+Residents eat and warm at a quarter of their rate meanwhile, and none molts. Coming back,
 you are told how long it was and what the pool gathered meanwhile.
 
 ## Inside Claude
@@ -429,8 +438,12 @@ visited for ten minutes three times a day on day 100. A new pool's first
 spring tide comes after two to two and two thirds hours open, sooner begun
 at high water than at low; and a nine-to-five day gathers
 between about two thirds and one and a half times what an even tide would
-bring it, evened out over a fortnight. Resident numbers are placeholders
-until they are paced.
+bring it, evened out over a fortnight. A resident, played the same way,
+takes 23 to 24 days from egg to last form, eats about every four minutes
+while the pool is open, sleeps under two hours of it all, and moves the
+orca by a day or two either way; the pool only glanced at on the hour
+finds its resident asleep for some hours of its first days
+(`docs/residents-eating-design.md`, `docs/pacing.md`).
 
 ### Style
 

@@ -1,5 +1,6 @@
 import {expect, mock, test} from 'claude-code/testing';
 
+import * as R from '../src/domain/residents.js';
 import * as sim from '../src/domain/sim.js';
 
 const PANE = {
@@ -400,17 +401,17 @@ test('residents in the pane: an egg comes, hatches by a press, and two sessions 
   interrupt = () => {
     saved.by = 'another';
     saved.st.res.list[0].petAt = saved.st.res.t;
-    saved.st.res.list[0].growth += 20;
+    saved.st.res.list[0].growth += R.PET_WARMTH;
     saved.st.last += 1;
     version++;
   };
   const warmth: number = saved.st.res.list[0].growth;
   await ui.press({key: 'nest-pet'});
-  expect(saved.st.res.list[0].growth).toBeLessThan(warmth + 40);
+  expect(saved.st.res.list[0].growth).toBeLessThan(warmth + 2 * R.PET_WARMTH);
   expect(saved.by).not.toBe('another');
   // warm enough: the button to hatch it is there, and the small seat says so
   await theirs(st => {
-    st.res.list[0].growth = 300;
+    st.res.list[0].growth = R.HATCH_SECONDS;
   });
   expect(await shows(ui, 'nest-molt')).toEqual(['nest-molt', true]);
   await ui.unmount();
@@ -442,7 +443,7 @@ test('residents in the pane: an egg comes, hatches by a press, and two sessions 
   expect(saved.st.res.auto).toBe(false);
   // ready to molt: another session molts it first, and this press does nothing more
   await theirs(st => {
-    st.res.list[0].growth = 6;
+    st.res.list[0].growth = R.GROWTH[1];
     st.res.list[0].gauge.fish = 6;
   });
   expect(await shows(ui, 'nest-molt')).toEqual(['nest-molt', true]);

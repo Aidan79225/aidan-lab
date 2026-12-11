@@ -215,6 +215,13 @@ const STAGE_FEWEST_MS = 5000;
 const STAGE_AHEAD_MS = 1000;
 
 /**
+ * The furthest on from the pool's own moment a picture is taken to be, in
+ * seconds: past it the pool's time has stopped passing, and its residents'
+ * meals are shown as they were left.
+ */
+const MOST_AHEAD_S = 10;
+
+/**
  * The GPU runs the day and the tide on by itself from the moment its
  * picture was painted for. Where the player's clock has come this many
  * seconds apart from that (the machine's clock set, back or on; summer time
@@ -1255,6 +1262,7 @@ export class Game {
     const source: string = poolPicture(this.session, {
       ...PANE_PICTURE,
       time: now / 1000,
+      ahead: this.aheadAt(now),
     });
 
     return {key, source, alt: this.t('title'), since: now};
@@ -1276,9 +1284,21 @@ export class Game {
     const source: string = poolPicture(this.session, {
       ...BACKDROP_PICTURE,
       time: pictureTime(at),
+      ahead: this.aheadAt(at),
     });
     this.backdrop = {at, source};
     return source;
+  }
+
+  /**
+   * How many seconds on from the pool's own moment `at` is: the pool's
+   * time passes once a second, and a picture painted between two passes, or
+   * for a moment to come, shows a resident's meal as far along as it is
+   * then (meal.js).
+   */
+  private aheadAt(at: number): number {
+    const ahead = (at - (this.state.wall ?? at)) / 1000;
+    return Math.min(Math.max(ahead, 0), MOST_AHEAD_S);
   }
 
   /**
@@ -1321,8 +1341,11 @@ export class Game {
       // would be followed by another
       this.untold.push(...this.pass(now));
     }
-    const cast = castKey(this.session);
-    const wants: string = wantsIn(this.session, kept?.wants ?? '');
+    // the pool's rates are worked out once for both: the stage is asked
+    // ten times a second
+    const rates = sim.rates(this.state);
+    const cast = castKey(this.session, rates);
+    const wants: string = wantsIn(this.session, kept?.wants ?? '', rates);
     const clock = this.poolClock(now);
     let isAdrift = false;
     if (kept !== null) {
@@ -1404,6 +1427,7 @@ export class Game {
         ...STAGE_PICTURE,
         time: pictureTime(now + ahead),
         at: now + ahead,
+        ahead: this.aheadAt(now + ahead),
         zone: this.zoneAt(now),
         wants: wants === '' ? null : wants,
         staged,

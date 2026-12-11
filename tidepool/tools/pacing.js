@@ -29,10 +29,24 @@
  * paid for. FROM=file begins from a pool as it was kept (a save's JSON, or
  * one with the pool under `save.st`), read back by today's rules and taken
  * up at the run's first moment, with no time away. Where the nutrients came
- * from is one run's split,
- * up to the moment nothing was left to buy; the most any one stage between
- * two spring tides got from taps, bubbles caught, bubbles the current
- * brought in (auto) and visitors is taken over all runs.
+ * from is one run's split, up to the moment nothing was left to buy; the
+ * most any one stage between two spring tides got from taps, bubbles
+ * caught, bubbles the current brought in (auto) and visitors is taken over
+ * all runs.
+ *
+ * The residents are played too: while looked at the player hatches and
+ * molts whatever is ready, sets each to eat RDIET (shell, fish, or mix:
+ * every other one fish; shell unless said) and RPORTION (full or lean), pets
+ * with RPET=1 and feeds by hand with RFEED=1 whenever it may, and lets the
+ * eldest full-grown one go once more than RKEEP (2) are kept, so that an
+ * egg comes. RES=0 leaves every egg unhatched, as the tool did before it
+ * played them. The lines that begin `M` tell of them. A purchase that
+ * buys back a creature a resident ate is a restocking: it is counted apart,
+ * and is no part of what a glance found to do, so that the waits still
+ * measure the pool's own pace. A wait for a meal is counted from sitting
+ * down as well as from the meal before, and a wait the sitting's end cut
+ * short is counted as far as it went, so a morning slept through is a
+ * wait and not nothing.
  */
 
 import {Worker, isMainThread, parentPort, workerData} from 'worker_threads';
@@ -44,6 +58,7 @@ import {restoreState, standAt} from '../src/application/save.js';
 import {MOST_FOLLOWED, Session} from '../src/application/session.js';
 import {shoreAdvice} from '../src/presenter/next_step.js';
 import * as sim from '../src/domain/sim.js';
+import * as R from '../src/domain/residents.js';
 import {tidePhase} from '../src/domain/clock.js';
 
 const DAY = 86400;
@@ -208,6 +223,13 @@ const BIG_WITHIN = Number(process.env.BIG_WITHIN || 900);
  * advice.
  */
 const FOLLOWS = process.env.FOLLOW !== '0';
+/** How the residents are played (see the head of this file). */
+const RES = process.env.RES !== '0';
+const RDIET = process.env.RDIET || 'shell';
+const RPORTION = process.env.RPORTION || 'full';
+const RPET = process.env.RPET === '1';
+const RFEED = process.env.RFEED === '1';
+const RKEEP = Number(process.env.RKEEP ?? 2);
 /** A pool as it was kept, to begin from in place of a new one. */
 const FROM = process.env.FROM || '';
 const SEED0 = Number(process.env.SEED0 || 0);
@@ -371,9 +393,9 @@ function shop(session, mode) {
     last.careGain = Math.max(last.careGain, purchase.more / all);
     return count > 0 ? 'care' : '';
   }
-  return session.buy(purchase.id, process.env.KIND1 ? 1 : mode).count > 0
-    ? 'kind'
-    : '';
+  const {count} = session.buy(purchase.id, process.env.KIND1 ? 1 : mode);
+  last.bought = {id: purchase.id, count};
+  return count > 0 ? 'kind' : '';
 }
 
 /**
@@ -537,6 +559,114 @@ function play(name, seed, days, start) {
     stretch: [0, 0, 0, 0, 0],
     rebuilt: [],
     flatOut: 0,
+    // the residents: every hatching and molt, with the gauges it was
+    // settled by; by day, what they ate and how they spent the open time;
+    // the seconds open between one meal and the next; and what was bought
+    // back after them
+    res: {molts: [], days: [], gaps: [], released: 0},
+    restocks: 0,
+    restockPresses: 0,
+  };
+  // creatures the residents ate that have not been bought back, by kind
+  const owed = {};
+  // seconds open since a meal fell, or since the player sat down with one
+  // of eating age in the pool; null with none of eating age
+  let sinceMeal = null;
+  // a wait for a meal, ended by one or by the sitting's end
+  const waited = () => {
+    if (sinceMeal !== null && sinceMeal > 0) {
+      const d = resDay();
+      log.res.gaps.push(sinceMeal);
+      d.longestGap = Math.max(d.longestGap, sinceMeal);
+    }
+  };
+  const resDay = () => {
+    const day = Math.floor((clock.wall - born) / DAY);
+    log.res.days[day] = log.res.days[day] || {
+      meals: 0,
+      seen: 0,
+      eaten: {},
+      awayAte: 0,
+      eating: 0,
+      makingDo: 0,
+      asleep: 0,
+      ready: 0,
+      anyEating: 0,
+      least: Infinity,
+      longestGap: 0,
+      pets: 0,
+      feeds: 0,
+    };
+    return log.res.days[day];
+  };
+  // what the residents did with a second gone by, and with a look
+  const residentsSecond = (events, isLooking) => {
+    const d = resDay();
+    const isOfAge = session.residents().some(r => R.eats(r) && !R.isReady(r));
+    if (!isOfAge) {
+      sinceMeal = null;
+    } else {
+      sinceMeal = sinceMeal === null ? 1 : sinceMeal + 1;
+    }
+    for (const event of events) {
+      if (event.type !== 'residentAte') {
+        continue;
+      }
+      d.meals++;
+      d.seen += isLooking ? 1 : 0;
+      d.eaten[event.id] = (d.eaten[event.id] || 0) + event.n;
+      owed[event.id] = (owed[event.id] || 0) + event.n;
+      waited();
+      sinceMeal = 0;
+    }
+    let eaters = 0;
+    for (const r of session.residents()) {
+      if (!R.eats(r)) {
+        continue;
+      }
+      if (R.isReady(r)) {
+        d.ready++;
+      } else if (R.isAsleep(state, r)) {
+        d.asleep++;
+      } else {
+        eaters++;
+        d.eating++;
+        d.makingDo += R.isMakingDo(state, r) ? 1 : 0;
+        d.least = Math.min(d.least, state.counts[R.mealFor(state, r)]);
+      }
+    }
+    d.anyEating += eaters > 0 ? 1 : 0;
+    if (!isLooking || !RES) {
+      return;
+    }
+    for (const r of [...session.residents()]) {
+      if (R.canMolt(r)) {
+        const gauge = {...r.gauge};
+        const molted = session.moltResident(r.uid, r.form);
+        if (molted) {
+          log.res.molts.push({uid: r.uid, to: molted.to, gauge, ...stamp()});
+          const nth = Number(r.uid.slice(1)) || 0;
+          const diet = RDIET === 'mix' ? (nth % 2 ? 'fish' : 'shell') : RDIET;
+          session.setResidentDiet(r.uid, diet);
+          session.setResidentPortion(r.uid, RPORTION);
+        }
+      }
+      if (RPET && R.canPet(state, r)) {
+        d.pets += session.petResident(r.uid) ? 1 : 0;
+      }
+      if (RFEED && R.canFeed(state, r)) {
+        const fed = session.feedResident(r.uid);
+        if (fed) {
+          d.feeds++;
+          owed[fed] = (owed[fed] || 0) + 1;
+        }
+      }
+    }
+    const grown = session.residents().filter(R.isFinal);
+    if (grown.length > RKEEP) {
+      session.releaseResident(grown[0].uid, grown[0].form);
+      log.res.released++;
+    }
   };
   // seconds looked at since the player last had something to do
   let idle = 0;
@@ -684,6 +814,7 @@ function play(name, seed, days, start) {
       log.early.push(state.allTime);
     }
     tally(events);
+    residentsSecond(events, isLooking);
     if (!isLooking) {
       return;
     }
@@ -725,12 +856,21 @@ function play(name, seed, days, start) {
       // one press does all the line advises, a thing at a time, as
       // `Session.follow` does; or one thing, as a button of the shop does
       let steps = 0;
+      let stepsOwn = 0;
       for (; steps < (FOLLOWS ? MOST_FOLLOWED : 1); steps++) {
         const what = shop(session, FOLLOWS ? 1 : (player.mode ?? 1));
         if (!what) {
           break;
         }
         log.bought[what]++;
+        const {id, count} = last.bought ?? {};
+        if (what === 'kind' && owed[id] > 0) {
+          // bought back after a resident: no part of the pool's own pace
+          owed[id] = Math.max(0, owed[id] - count);
+          log.restocks++;
+          continue;
+        }
+        stepsOwn++;
         if (what === 'care') {
           didCare = true;
         } else {
@@ -741,7 +881,11 @@ function play(name, seed, days, start) {
         break;
       }
       log.presses++;
-      did = true;
+      if (stepsOwn === 0) {
+        log.restockPresses++;
+      } else {
+        did = true;
+      }
     }
     const hadPresses = Math.floor(buysOwed);
     buysOwed -= pressed;
@@ -841,7 +985,8 @@ function play(name, seed, days, start) {
         const r = sim.rates(state);
         const within = (price, seconds, rate) =>
           price - state.n <= seconds * rate;
-        const list = purchases(state, r);
+        // a kind to be bought back after a resident is not something new
+        const list = purchases(state, r).filter(p => !(owed[p.id] > 0));
         const full =
           sim.total(state) >= sim.cap(state) && state.level < sim.MAX_LEVEL;
         const roomAt = (s, rate) =>
@@ -903,7 +1048,16 @@ function play(name, seed, days, start) {
 
   const away = seconds => {
     const before = state.allTime;
-    session.welcomeBack(seconds);
+    const had = {...state.counts};
+    const back = session.welcomeBack(seconds);
+    resDay().awayAte += (back && back.ate) || 0;
+    for (const id of Object.keys(had)) {
+      if (state.counts[id] < had[id]) {
+        owed[id] = (owed[id] || 0) + had[id] - state.counts[id];
+      }
+    }
+    waited();
+    sinceMeal = null;
     log.earned.away += state.allTime - before;
     // what a time away paid is no part of the pace the player gathers at
     paceFrom = state.allTime;
@@ -1417,12 +1571,60 @@ function spread(values, digits = 1) {
 }
 
 /**
+ * What the residents did in the runs: when each hatched and molted and by
+ * what counts, how long the waits for a meal were (from sitting down or
+ * from the meal before, to the next meal or the sitting's end), how the
+ * hours of eating age were spent, what was bought back after them, and
+ * some days one by one.
+ */
+function residentsTold(runs) {
+  const hours = seconds => fixed(seconds / 3600);
+  for (const run of runs) {
+    const {molts, days, gaps, released} = run.res;
+    console.log(
+      `  M residents (eat ${RDIET}, ${RPORTION}${RPET ? ', petted' : ''}${RFEED ? ', fed by hand' : ''}), hatchings and molts: ` +
+        (molts
+          .map(
+            m =>
+              `${m.uid} ${m.to} day ${fixed(m.day)} (care ${m.gauge.care}, tends ${m.gauge.tends}, bubbles ${m.gauge.bubbles}, springs ${m.gauge.springs})`,
+          )
+          .join('; ') || 'none') +
+        `; let go: ${released}`,
+    );
+    const sorted = [...gaps].sort((a, b) => a - b);
+    const at = share => sorted[Math.floor((sorted.length - 1) * share)] ?? 0;
+    const kept = days.filter(Boolean);
+    const sum = pick => kept.reduce((total, d) => total + pick(d), 0);
+    const age = sum(d => d.eating + d.asleep);
+    console.log(
+      `  M seconds open from sitting down or a meal to the next meal: median ${at(0.5)}, nine in ten within ${at(0.9)}, longest ${at(1)}; meals with the pool open ${sum(d => d.meals)}, of them while looked at ${sum(d => d.seen)}; eaten while away ${sum(d => d.awayAte)}`,
+    );
+    console.log(
+      `  M of ${hours(age)} resident-hours of eating age open: asleep ${hours(sum(d => d.asleep))} h, making do ${hours(sum(d => d.makingDo))} h; waiting to molt ${hours(sum(d => d.ready))} h; open time with someone eating ${fixed((100 * sum(d => d.anyEating)) / Math.max(1, run.openFor), 0)}%; bought back after them ${run.restocks} creatures, presses that did nothing else ${run.restockPresses} of ${run.presses}`,
+    );
+    days.forEach((d, day) => {
+      if (!d || !(day < 4 || day % 7 === 0 || process.env.RDAYS)) {
+        return;
+      }
+      console.log(
+        `  M day ${day}: ${d.meals} meals open (${Object.entries(d.eaten)
+          .map(([id, n]) => `${id} ${n}`)
+          .join(
+            ', ',
+          )}), ${d.awayAte} away; eating ${hours(d.eating)} h, making do ${hours(d.makingDo)} h, asleep ${hours(d.asleep)} h, ready ${hours(d.ready)} h; longest wait for a meal ${fixed(d.longestGap / 60)} min; least of the food taken ${d.least === Infinity ? 'none' : d.least}`,
+      );
+    });
+  }
+}
+
+/**
  * What the real clock did to the runs: where in the tide each began, how
  * much good water its sittings had, its bubbles, its jellyfish, the tides'
  * deeds, how far a day's gathering stood from an even tide's, and what the
  * first three hours open were like.
  */
 function realTime(runs, shareOf) {
+  residentsTold(runs);
   const each = (pick, digits = 1) =>
     runs.map(run => fixed(pick(run), digits)).join(' ');
   const hourOf = run => (((run.born + ZONE * 60) % DAY) + DAY) % DAY;

@@ -461,9 +461,111 @@ Why these and not the growth:
   small thing to do about day 7 or 8 would mend that without touching the
   two months; moving the otter and the seal does not (see the first week,
   above).
-- **Residents** were not paced here and are not played by the tool. They
-  count tendings, spring tides and creatures eaten, and tendings and spring
-  tides come as often as they did (about eighteen tendings a day).
+- **Residents** are paced now: see the residents, below.
+
+## The residents
+
+Paced after the pool, for the same `mod` player; the page on how they are
+seen eating (`docs/residents-eating-design.md`) has the numbers and why.
+The tool plays them when it looks: it hatches and molts what is ready, sets
+what each eats (`RDIET=shell|fish|mix`, `RPORTION`), pets and feeds if
+told (`RPET=1`, `RFEED=1`), and lets a full-grown one go once `RKEEP`
+(2) are kept. `RES=0` leaves the eggs unhatched, which is the pool as it
+was paced. Its `M` lines say each hatching and molt with its day and the
+counts a form is decided by, the waits for a meal (from sitting down or
+from the meal before, to the next meal or the sitting's end, so a morning
+slept through is a wait), the hours asleep and making do, and what was
+bought back after the residents.
+
+**A life**, `mod`, 76 days, one seed, from 5 January and from 9 April:
+
+|                                            | day          |
+| ------------------------------------------ | ------------ |
+| the first egg hatched                      | 0.1          |
+| second stage's form                        | 2.0 to 2.1   |
+| third                                      | 6.3 to 7.0   |
+| fourth                                     | 13.1 to 13.3 |
+| last form                                  | 23.1 to 24.0 |
+| the second place opens and its egg hatches | 7.0 to 7.1   |
+| the second resident's last form            | 30.1         |
+| the third hatches                          | 23.2 to 24.1 |
+| the third's last form                      | 46.1 to 47.1 |
+
+So a stage takes about 2, 4 to 5, 7 and 10 days, a life 23 to 24, and the
+six ends of the line about four lives. `modIdle`, which only glances, is
+a day or two behind at each (last forms on days 25.1 to 25.3, 32.0 to 32.2
+and 49.0 to 49.1): the molts wait for a glance, 6.4 to 6.8 hours in all.
+
+Two ways of raising one, each run once (`mod`, 76 days, from 20 July, all
+fish). **Kept lean** a life takes twice as long: stages of 4, 9, 13 and 20
+days, the last form on day 46.2 and the second resident's on day 59.0,
+with a meal every 466 seconds at the median. **Petted and fed by hand at
+every glance** it is quicker, the last form on day 18.0. Neither sleeps
+more nor takes a kind below thirty-one.
+
+**Meals.** With the pool open a meal comes every 240 seconds at the median
+and nine in ten within 300; about 10,100 in the 76 days, 3,800 of them
+while the pane was looked at, and some 5,000 creatures more eaten while the
+game was closed, at a quarter of the rate. Someone is eating for 99% of
+the open time. The longest wait for a meal, counted from sitting down as
+well as from the meal before, was 44 minutes, on day 0, before any kind
+had passed thirty; on an ordinary day it is four or five minutes. (When
+all three places hold full-grown residents and one is let go, the pool
+waits two hours for the new egg; that is no wait for a meal, and is not
+counted as one.)
+
+**Sleep.** Of about 780 resident-hours of eating age with the pool open,
+1.5 to 1.8 were spent asleep (an hour of it on day 0). A fish eater makes
+do with the other food for 30 to 50 hours, most of them on the young
+shores; one set to shells never needs to.
+
+**The player who only glances sleeps more, and early.** `modIdle` (five
+seconds on the hour) has 17.9 to 18.8 hours asleep, nearly all of them on
+days 1 to 19: over half the open day on day 1 (4 to 5 hours of 8, and a
+first meal up to five hours after sitting down), three hours or so on day
+2, then an hour or two on one day in three until day 13 to 19, and none
+after. Overnight the residents eat every kind down to thirty at the
+quarter rate; by day a young pool has only a few of each kind over
+thirty, they are eaten within the hour, and nothing is to spare until
+the next hourly press buys them back. It is hours and not days, and it
+passes as the pool grows; the `mod` player, who presses every ten
+minutes, does not have it. It was left so: a lower `SPARE` for a young
+pool would thin what is drawn, and holding the night's meals back a few
+above `SPARE` would feed only the first hour of the morning.
+
+**What it costs the pool.** A resident eats only a kind the pool holds
+more than thirty of, so no kind is eaten bare and none below what a
+picture shows. The orca comes a day or two either way of where it came:
+from four start dates, on day 59.3 to 62.0 with residents against 60.0 to
+60.3 without (all shells the earliest, all fish the latest, which eats
+the kinds the orca's road needs), and pearls on days 30 and 60 are within
+five of what they were. `modIdle` meets the orca on day 67.2 to 69.1
+where it met it on 68.2 to 69.0: there the residents' gift about pays for
+their meals.
+
+**What it does to the looking.** What is eaten is cheap to buy back, so
+the follow press buys it back: about 14,900 creatures in 76 days, and
+4,500 to 5,300 presses that did nothing else, of 7,000 to 7,900 (there
+were 2,495). The tool counts those apart, so that "glances that found
+something to buy" still means a kind, a level or a ride: 51 to 57% in the
+first week where it was 47 to 53%. The owner should judge whether a press
+at nearly every glance is wanted; leaving the buying back to the press's
+second line would be the place to change it.
+
+**The marks.** Counted per stage, as before, at the molt that leaves it:
+the last stage but one saw 157 to 161 tendings, about 2,700 bubbles caught
+(the tool's player catches every one that ripens while it is open, which
+nobody does) and 2 to 4 spring tides; the tool's player never pets. Hence
+150 tendings, 300 bubbles, 3 spring tides and 40 cares. A player who pets
+and feeds at every glance counts 103 to 163 cares in the two days of the
+second stage and 320 to 359 in the third, so 40 is reached by anyone who
+feeds by hand a few times a day and missed only by one who never does;
+if the mark is meant to take some care to reach, it wants to be nearer 150. That is the owner's to say, and it stands at 40.
+
+**The owner's pool**, played on for 30 days with all set to fish: the egg
+hatches in the first two hours, and the hatchling never sleeps (the pool
+passes thirty of a kind while the egg warms); it makes do for 28.8 hours
+of 420.
 
 ## What real time did to the pace
 
@@ -507,11 +609,13 @@ rules are unchanged since, so these stand.
   two dates, and only `casual` past day 75.
 - The old pools played on are five made by 0.6.0's own `mod` player and
   the owner's, one date each, with no time away at the handover. A real
-  0.6.0 save with residents was not played on (the residents are read back
-  as they are whatever the rules' mark; a test holds that).
-- Residents are not played at all; their numbers are still placeholders.
-  On a young reef a resident that eats fish sleeps until the clownfish is
-  within reach, days after the reef opens: the next step no longer names a
-  food that far off (`asleepStep`), and what a resident eats there is for
-  the pacing of residents to settle.
+  0.6.0 save with residents was not played on (residents kept by the old
+  numbers are read as far along as they were; a test holds that).
+- Residents were played by `mod` from four dates (January, April, July
+  and October 2026) and by `modIdle` from three, one seed each, and on
+  the owner's pool for 30 days; kept lean, and petted and fed by hand,
+  once each. No other player was run with them. The mark for bubbles is
+  a guess from a tool that catches every bubble. Once all three places
+  hold full-grown residents nothing eats until one is let go; the tool
+  lets go past two.
 - `hourly5w` was not run again.

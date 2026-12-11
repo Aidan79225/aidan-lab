@@ -12,6 +12,7 @@ import {
 import * as R from '../domain/residents.js';
 import * as S from '../domain/sim.js';
 import * as A from './art.js';
+import * as Meal from './meal.js';
 import * as RA from './resident_art.js';
 
 const rnd = A.rnd;
@@ -509,10 +510,319 @@ function residentSpot(W, H, st, resident, tm) {
   return {x: path.x, y: isSwimmer ? path.y : path.y - 10 * scale};
 }
 
+/** A context that takes every call and paints nothing: for a look at where
+ * everyone would be, with no picture made. */
+const NOTHING = new Proxy(function () {}, {
+  get: (target, key) => (key === Symbol.toPrimitive ? () => 0 : NOTHING),
+  set: () => true,
+  apply: () => NOTHING,
+});
+
+/**
+ * @param {!Object<string, *>} view As `paintPool` has it.
+ * @param {number} tm A moment, in seconds.
+ * @param {!Object} r The pool's rates.
+ * @param {!Object<string, *>=} as What of the view is taken otherwise.
+ * @return {{creatures: !Array<!Object>, residents: !Object<string, !Object>}}
+ *     Where every creature and resident is put at that moment, were the
+ *     pool painted then with no meal on: each creature's kind, the seed it
+ *     is told from the others of its kind by, its place, its size and
+ *     whether it is its kind's first; each resident's place and size, by
+ *     its uid.
+ */
+function castAt(view, tm, r, as = {}) {
+  const scout = {creatures: [], residents: {}};
+  const quiet = {
+    ...view,
+    scout,
+    put: undefined,
+    putResident: undefined,
+    putWants: () => {},
+    putGlow: undefined,
+    mark: undefined,
+    stills: undefined,
+    front: undefined,
+    waterline: undefined,
+    without: [...SCENERY, SPECKS],
+    session: {visitor: null, drifts: []},
+    things: [],
+    seen: {...view.st.counts},
+    born: {},
+    hearts: [],
+    sparks: [],
+    ripples: [],
+    floats: [],
+    molts: [],
+    nextHeart: Infinity,
+    ...as,
+  };
+  paintPool(NOTHING, quiet, tm, r);
+  return scout;
+}
+
+/**
+ * The moments a resident's regulars are found at, on the painter's clock,
+ * and the tide then: the same for every picture, so that each names the
+ * same creatures (meal.js's `regularsOf`).
+ */
+const REGULARS_AT = [0, 9, 18, 27];
+const REGULARS_TIDE = 0;
+
+/** What was scouted of late, by what it was scouted for: a meal is painted
+ * many times over. */
+const REGULARS_KEPT = new Map();
+const BITES_KEPT = new Map();
+const KEPT_MOST = 24;
+
+/**
+ * @param {!Map<string, *>} kept What was found of late.
+ * @param {string} key What for.
+ * @param {function(): *} find Finds it, where it is not kept.
+ * @return {*} What was found for the key.
+ */
+function keptOr(kept, key, find) {
+  if (!kept.has(key)) {
+    kept.set(key, find());
+    if (kept.size > KEPT_MOST) {
+      kept.delete(kept.keys().next().value);
+    }
+  }
+  return kept.get(key);
+}
+
+/**
+ * @param {!Object<string, *>} view As `paintPool` has it.
+ * @param {string} id A kind.
+ * @return {string} All that says where the picture's creatures of the kind
+ *     and its residents are put, the moment apart: a meal eats only what
+ *     the pool has to spare, so the kind is shown as many before as after.
+ */
+function castOf(view, id) {
+  const list = (view.st.res && view.st.res.list) || [];
+  return [
+    id,
+    Math.min(view.st.counts[id], SHOWN[id] ?? Infinity),
+    view.W,
+    view.H,
+    view.density ?? 1,
+    S.habOf(view.st),
+    view.scene.level,
+    R.slots(view.st),
+    ...list.map(one => one.uid + one.form),
+  ].join('|');
+}
+
+/**
+ * @param {!Object<string, *>} view As `paintPool` has it.
+ * @param {!Object} r The pool's rates.
+ * @param {!Object<string, *>} resident One of the pool's residents.
+ * @param {string} id The kind it eats.
+ * @return {!Array<{id: string, seed: number}>} Its regulars of the kind
+ *     (meal.js's `regularsOf`), the same whenever the picture is painted
+ *     and however its tide stands.
+ */
+function regularsFor(view, r, resident, id) {
+  return keptOr(REGULARS_KEPT, resident.uid + '|' + castOf(view, id), () => {
+    const list = ((view.st.res && view.st.res.list) || []).filter(R.isKnown);
+    const casts = REGULARS_AT.map(tm =>
+      castAt(view, tm, r, {tideLevel: REGULARS_TIDE}),
+    );
+    return Meal.regularsOf(casts, resident.uid, id, {
+      place: Math.max(0, list.indexOf(resident)),
+      places: Math.max(R.slots(view.st), list.length),
+      isWalker: !R.FORM_BY_ID[resident.form].swim,
+    });
+  });
+}
+
+/**
+ * @param {!Object<string, *>} view As `paintPool` has it.
+ * @param {number} tm The painter's moment of the bite.
+ * @param {!Object} r The pool's rates.
+ * @param {{uid: string, id: string, nth: number}} meal Who eats, what kind,
+ *     and which of its meals it is.
+ * @param {number} bite The bite's moment on the residents' clock, which
+ *     tells one meal from the next.
+ * @return {?{prey: {id: string, seed: number, x: number, y: number},
+ *     eater: {x: number, y: number, scale: number}}} The creature the
+ *     resident goes for, where it is at the bite, and where the resident's
+ *     own place is then; null where none of the kind is shown.
+ */
+function preyFor(view, tm, r, meal, bite) {
+  const list = (view.st.res && view.st.res.list) || [];
+  const resident = list.find(one => one.uid === meal.uid);
+  const regulars = regularsFor(view, r, resident, meal.id);
+  const prey = Meal.preyOf(regulars, meal.nth);
+  if (prey === null) {
+    return null;
+  }
+  const key = [
+    meal.uid,
+    prey.seed,
+    Math.round(bite * 10),
+    castOf(view, meal.id),
+  ].join('|');
+  return keptOr(BITES_KEPT, key, () => {
+    const cast = castAt(view, tm, r);
+    const eater = cast.residents[meal.uid];
+    const at = cast.creatures.find(
+      one => one.id === prey.id && one.seed === prey.seed,
+    );
+    return eater && at ? {prey: {...prey, x: at.x, y: at.y}, eater} : null;
+  });
+}
+
+/**
+ * The meals a picture shows, each with the creature it goes for.
+ * `view.mealsAs` says how the surface shows a meal: unless said, the
+ * painter poses it as it is at the picture's moment; 'said', the surface
+ * moves things by itself, and is told of each meal on or to come in what
+ * its resident and its prey are put with; 'none', it shows none (the
+ * stage's own picture, whose shader plays them from `stageMeals`).
+ * `view.ahead` is how many seconds on from the pool's own moment the
+ * picture is.
+ * @param {!Object<string, *>} view
+ * @param {number} tm The picture's moment.
+ * @param {!Object} r The pool's rates.
+ * @return {!Array<!Object>} Each meal as meal.js's `mealOf` has it, with
+ *     `prey` (null where none is shown, or it is fed by hand), `toward`,
+ *     the side its prey lies on of it at the bite, and `eater`, where its
+ *     own place is at the bite.
+ */
+function mealsShown(view, tm, r) {
+  if (view.mealsAs === 'none' || view.scout) {
+    return [];
+  }
+  const ahead = view.ahead || 0;
+  const within = view.mealsAs === 'said' ? Infinity : Meal.MEAL.lead;
+  return Meal.mealsNow(view.st, ahead, within).map(meal => {
+    const unseen = {...meal, prey: null, toward: 1, eater: null};
+    if (meal.isByHand) {
+      return unseen;
+    }
+    const bite = R.clock(view.st) + ahead - meal.t;
+    const found = preyFor(view, tm - meal.t, r, meal, bite);
+    if (found === null) {
+      return unseen;
+    }
+    return {
+      ...meal,
+      prey: {...found.prey, now: null},
+      toward: found.prey.x < found.eater.x ? -1 : 1,
+      eater: found.eater,
+    };
+  });
+}
+
+/**
+ * The meals to come, for the stage, whose shader plays them by itself: for
+ * each resident that eats, its bites as a beat (meal.js's `mealPlan`),
+ * and the creatures its first bites take, each told as `put` is handed
+ * it: its kind and its seed. They are the ones every other picture has it
+ * go for at those bites, and, while it keeps to one kind, at every bite
+ * after: its regulars, in turn.
+ * @param {!Object<string, *>} view As `paintPool` has it; `ahead` is how
+ *     far on from the pool's own moment the picture's is.
+ * @param {!Object} r The pool's rates.
+ * @param {number} span How long the picture may stand, in seconds.
+ * @param {number} most How many prey a resident is told at most: its bites
+ *     take them in turn.
+ * @return {!Array<{form: string, seed: number, first: number, every: number,
+ *     meals: number, prey: !Array<{id: string, seed: number}>}>} Each
+ *     eater by its form and the seed `putResident` is handed for it.
+ */
+function stageMeals(view, r, span, most) {
+  const ahead = view.ahead || 0;
+  const list = (view.st.res && view.st.res.list) || [];
+  const told = [];
+  for (const plan of Meal.mealPlan(view.st, ahead, span)) {
+    const resident = list.find(one => one.uid === plan.uid);
+    // a bite just past that was its last of one food (it makes do with
+    // the other from here, or has its own again) is left out: the
+    // creatures told are taken in turn for as long as the picture stands,
+    // and are to be of what it eats from here
+    const foodOf = id => R.DIETS.find(diet => R.FOOD[diet].includes(id));
+    const isOver =
+      plan.first < 0 &&
+      plan.meals > 1 &&
+      foodOf(plan.ids[0]) !== foodOf(plan.ids[1]);
+    const from = isOver ? 1 : 0;
+    const meals = plan.meals - from;
+    const prey = [];
+    for (let bite = from; bite < from + Math.min(most, meals); bite++) {
+      const regulars = regularsFor(view, r, resident, plan.ids[bite]);
+      const one = Meal.preyOf(regulars, plan.nth + bite);
+      if (one !== null) {
+        prey.push(one);
+      }
+    }
+    if (prey.length > 0) {
+      told.push({
+        form: resident.form,
+        seed: placeOf(view.st, resident).a,
+        first: plan.first + from * plan.every,
+        every: plan.every,
+        meals,
+        prey,
+      });
+    }
+  }
+  return told;
+}
+
+/**
+ * Paints the crumbs of the meals just bitten: a puff of small bubbles out
+ * and up from each bitten creature's place, or from the resident itself
+ * where it was fed by hand, from its mouth (`mouths`, by its uid). On a
+ * surface that moves things by itself each is put where it starts, and its
+ * way is said through `mark`.
+ */
+function paintCrumbs(c, view, meals, u, mouths) {
+  const mark = view.mark || (() => {});
+  const isSaid = view.mealsAs === 'said';
+  for (const meal of meals) {
+    const mouth = mouths[meal.uid];
+    // on a surface that plays the meal itself the crumbs wait where the
+    // prey will be at the bite; elsewhere they are where it is now
+    const from = meal.isByHand
+      ? mouth && {x: mouth.x, y: mouth.y + Meal.CRUMB.above * u}
+      : meal.prey && (isSaid ? meal.prey : meal.prey.now);
+    if (!from || meal.t >= Meal.MEAL.crumbs || (meal.t < 0 && !isSaid)) {
+      continue;
+    }
+    for (let i = 0; i < Meal.CRUMBS; i++) {
+      const crumb = Meal.crumbAt(i, isSaid ? 0 : meal.t);
+      if (isSaid) {
+        const end = Meal.crumbAt(i, Meal.MEAL.crumbs * 0.999);
+        mark({
+          crumb: {
+            x: (end.x - crumb.x) * u,
+            y: (end.y - crumb.y) * u,
+            period: Meal.MEAL.crumbs,
+            since: meal.t,
+          },
+        });
+      }
+      c.beginPath();
+      c.arc(from.x + crumb.x * u, from.y + crumb.y * u, crumb.size * u, 0, TAU);
+      c.fillStyle = 'rgba(255,255,255,0.22)';
+      c.fill();
+      c.lineWidth = 1.1 * u;
+      c.strokeStyle = 'rgba(255,255,255,0.8)';
+      c.stroke();
+      if (isSaid) {
+        mark(null);
+      }
+    }
+  }
+}
+
 /**
  * Paints the residents: an egg glowing as it warms and cracking near its
  * hatching, the rest about the pool, asleep with nothing to eat and aglow
- * when ready to molt; and the shells of those that just molted. Where each
+ * when ready to molt; one at a meal going for its prey, biting and coming
+ * home, with the crumbs of the bite (`meals`, as `mealsShown` has them);
+ * and the shells of those that just molted. Where each
  * is goes in `view.resSpots`, for a hand to find it.
  * @param {!CanvasRenderingContext2D} c
  * @param {!Object<string, *>} view As `paintPool` has it, with `molts` the
@@ -523,9 +833,11 @@ function residentSpot(W, H, st, resident, tm) {
  * @param {{u: number, sy: number, fy: number, sand: function(number): number,
  *     turn: function(number): number}} at The scene's measures.
  */
-function paintResidents(c, view, tm, at) {
+function paintResidents(c, view, tm, at, meals) {
   const st = view.st;
   const {u} = at;
+  // where each one's mouth is: the crumbs of what a hand gives it fall there
+  const mouths = {};
   const put = view.putResident || RA.putResident;
   view.resSpots = {};
   for (const shell of view.molts || []) {
@@ -560,8 +872,60 @@ function paintResidents(c, view, tm, at) {
     const isSwimmer = R.FORM_BY_ID[resident.form].swim;
     const scale = u * (RA.RESIDENT_SCALE[resident.form] || 1);
     const path = residentPath(view, tm, at, resident, place, isAsleep);
-    let {x} = path;
-    const {y, dir, motion} = path;
+    let {x, y, dir, motion} = path;
+    if (view.scout) {
+      view.scout.residents[resident.uid] = {x, y, scale};
+      continue;
+    }
+    // at a meal: on its way to its prey, at it, or on its way home
+    const meal = meals.find(one => one.uid === resident.uid);
+    let stretch = 1;
+    if (meal && !isEgg && view.mealsAs === 'said') {
+      if (meal.prey !== null && motion) {
+        // the surface plays it: from where its own way has it as it sets
+        // off, to its prey as the bite falls, and home to where it then is
+        const pathAt = after =>
+          residentPath(view, tm - meal.t + after, at, resident, place, false);
+        const from = pathAt(-Meal.MEAL.lead);
+        const home = pathAt(Meal.MEAL.hold + Meal.MEAL.back);
+        const to = meal.prey.x - meal.toward * Meal.MOUTH * scale;
+        // a walker's hop: where it leaves the floor, and where it lands
+        const off = from.x + (to - from.x) * Meal.reachAt(-Meal.HOP);
+        motion = {
+          ...motion,
+          meal: {
+            t: meal.t,
+            toward: meal.toward,
+            from: {x: from.x - x, y: from.y - y},
+            to: {x: to - x, y: meal.prey.y - y},
+            home: {x: home.x - x, y: home.y - y},
+            hop: isSwimmer
+              ? null
+              : {
+                  off: {x: off - x, y: from.y - y},
+                  down: {x: to - x, y: home.y - y},
+                },
+          },
+        };
+      }
+    } else if (meal && !isEgg) {
+      const isAtPrey = meal.prey !== null && meal.prey.now !== null;
+      // it bites what a hand gives it where it is, or its prey; with no
+      // prey shown it eats unseen
+      stretch = meal.isByHand || isAtPrey ? Meal.chompAt(meal.t) : 1;
+      if (isAtPrey && !meal.isByHand) {
+        const reach = Meal.reachAt(meal.t);
+        const to = meal.prey.now;
+        x += (to.x - meal.toward * Meal.MOUTH * scale - x) * reach;
+        y += (to.y - y) * Meal.riseAt(meal.t, !isSwimmer);
+        const facing = Meal.facingAt(meal.t, meal.toward);
+        if (facing !== null) {
+          dir = facing;
+          // it goes its own way again once it is home
+          motion = null;
+        }
+      }
+    }
     const warmth = isEgg ? Math.min(1, resident.growth / R.need(resident)) : 0;
     if (isEgg && warmth >= 0.9) {
       // nearly out: it rocks
@@ -588,7 +952,20 @@ function paintResidents(c, view, tm, at) {
       c.globalCompositeOperation = 'source-over';
     }
     const mood = isAsleep ? 0 : 1;
-    put(c, resident.form, x, y, scale, dir, tm, a, mood, !isSwimmer, 1, motion);
+    put(
+      c,
+      resident.form,
+      x,
+      y,
+      scale,
+      dir,
+      tm,
+      a,
+      mood,
+      !isSwimmer,
+      stretch,
+      motion,
+    );
     if (isEgg && warmth >= 0.5 && !view.stills) {
       c.save();
       c.translate(x, y);
@@ -607,7 +984,12 @@ function paintResidents(c, view, tm, at) {
       }
     }
     view.resSpots[resident.uid] = {x, y: middle, q: 16 * scale, foot: y};
+    mouths[resident.uid] = {
+      x: x + (dir < 0 ? -1 : 1) * Meal.MOUTH * scale,
+      y: middle,
+    };
   }
+  paintCrumbs(c, view, meals, u, mouths);
 }
 
 // `view` holds the pool (st, session), the canvas size and scene layers, and the passing effects. `reveal` and
@@ -644,7 +1026,51 @@ function paintPool(c, view, tm, r) {
     density = 1,
   } = view;
   let {reveal, nextHeart} = view;
-  const put = view.put || A.put; // how one creature gets onto the picture: painted, unless the surface has a cheaper way
+  const putOne = view.put || A.put; // how one creature gets onto the picture: painted, unless the surface has a cheaper way
+  // a look at where everyone is paints nobody, and only hears of them
+  const scout = view.scout || null;
+  // the meals on, each with the creature it goes for; and each kind's first, by its seed
+  const meals = mealsShown(view, tm, r);
+  const firsts = {};
+  const put = (c, id, x, y, scale, dir, tm, seed, mood, shadow, long, said) => {
+    if (scout) {
+      const isFirst = firsts[id] === seed;
+      scout.creatures.push({id, seed, x, y, scale, isFirst});
+      return;
+    }
+    const meal = meals.find(
+      one => one.prey !== null && one.prey.id === id && one.prey.seed === seed,
+    );
+    if (!meal) {
+      putOne(c, id, x, y, scale, dir, tm, seed, mood, shadow, long, said);
+      return;
+    }
+    // the creature a resident goes for: gone at the bite, and another of
+    // its kind out where it was a little later
+    meal.prey.now = {x, y};
+    if (view.mealsAs === 'said') {
+      const told = {...said, eaten: {t: meal.t}};
+      putOne(c, id, x, y, scale, dir, tm, seed, mood, shadow, long, told);
+      return;
+    }
+    const size = Meal.preyAt(meal.t);
+    if (size > 0.01) {
+      putOne(
+        c,
+        id,
+        x,
+        y,
+        scale * size,
+        dir,
+        tm,
+        seed,
+        mood,
+        shadow,
+        long,
+        said,
+      );
+    }
+  };
   const mark = view.mark || (() => {});
   const shows = part => !(view.without && view.without.includes(part));
   const surfaceY = () => surfaceYOf(H, tideLevel);
@@ -897,8 +1323,13 @@ function paintPool(c, view, tm, r) {
     const n = Math.min(st.counts[id], Math.ceil(SHOWN[id] * density));
     // the golden ratio spreads them evenly however many there are
     for (let i = 0; i < n; i++) {
+      const seed =
+        (i * 0.618034 + rnd(id.length * 13.7 + id.charCodeAt(1))) % 1;
+      if (i === 0) {
+        firsts[id] = seed;
+      }
       fn(
-        (i * 0.618034 + rnd(id.length * 13.7 + id.charCodeAt(1))) % 1,
+        seed,
         rnd(i * 3.1 + id.charCodeAt(0)),
         popScale(id, i, tm) * (0.88 + 0.24 * rnd(i * 9.7 + id.length)),
         i,
@@ -1401,7 +1832,7 @@ function paintPool(c, view, tm, r) {
   });
 
   // the residents, in front of the creatures and behind whoever is passing
-  paintResidents(c, view, tm, {u, sy, fy, sand, turn});
+  paintResidents(c, view, tm, {u, sy, fy, sand, turn}, meals);
 
   if (session.visitor) {
     // a visitor, with a little light of its own so it is noticed
@@ -1898,4 +2329,6 @@ export {
   EFFECT_SECONDS,
   SHELL_LINGER,
   residentSpot,
+  castAt,
+  stageMeals,
 };
