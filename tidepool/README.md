@@ -266,10 +266,10 @@ takes in a bubble left to fade.
   the picture under it alone, which for the stage's own would be the pool
   with nobody in it and the den at its foot; so the picture the stage starts
   on (and starts again on when it is switched to, or come back to: the
-  stage takes itself to have been away once it has gone unasked for over
-  half a second, five of the ten asks a second missed, since a session
-  gone back to sooner than the three seconds it used to wait showed the
-  den) lies
+  stage takes itself to have been away once it has gone unasked for two
+  and a half of the gaps the app has been keeping between its asks, and
+  half a second at the least: the desktop app was measured to ask about
+  twice a second, so that is about a second and a third) lies
   under a cover: drawn last in it, over all of it, is the pool as a plain
   still picture shows it, its creatures in it and lit for the hour, in a
   plain group. The shader shows a covered picture as it is (the cover says

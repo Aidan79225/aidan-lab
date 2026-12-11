@@ -302,6 +302,22 @@ const STAGE_AWAY_MS = 500;
 const STAGE_SETTLING_MS = 3000;
 
 /**
+ * How many of its usual gaps between two asks a stage may go unasked
+ * before it counts as away. The hook moves its frame ten times a second,
+ * but the app asks for the backdrop as it sees fit: measured in the desktop
+ * app (0.6.3, the store's `watch`), twice a second, the gaps 510 to 570
+ * ms, just past `STAGE_AWAY_MS`. Held to that number alone, nearly every
+ * ask was a stage come back to: two to six new pictures every ten seconds,
+ * most under a cover, and a shader that never got to play. So the time a
+ * stage may go unasked is this many of the gaps the app has been keeping,
+ * and `STAGE_AWAY_MS` at the least.
+ */
+const STAGE_AWAY_GAPS = 2.5;
+
+/** How much of the usual gap between asks the newest one makes up. */
+const STAGE_GAP_WEIGHT = 0.2;
+
+/**
  * How long the picture the stage starts on lies under a cover, in seconds.
  * Until a shader first draws, the app shows the picture under it as it is,
  * which for the stage's own is the pool with nobody in it and the den at
@@ -492,6 +508,11 @@ export class Game {
    * a new picture: until then the app may be slow to ask again.
    */
   private isStageSteady = false;
+  /**
+   * The gap the app has been keeping between two asks for the stage, in
+   * milliseconds; null before it has kept any.
+   */
+  private stageUsualGap: number | null = null;
   /** What the shader that plays the stage declares its creatures cover
    * (one of `COVERS`, which says which file it is), once one plays. */
   private stagePlays: number | null = null;
@@ -1349,14 +1370,23 @@ export class Game {
    */
   stagePicture(now: number): string {
     const sinceAsked = now - this.stageAskedAt;
-    const isBack = sinceAsked > this.stageAwayMs();
-    if (sinceAsked <= STAGE_AWAY_MS) {
+    const awayMs = this.stageAwayMs();
+    const isBack = sinceAsked > awayMs;
+    if (sinceAsked >= 0 && sinceAsked <= this.stageSteadyMs()) {
       this.isStageSteady = true;
+    }
+    if (sinceAsked > 0 && !isBack) {
+      // a gap the app kept while the stage showed
+      this.stageUsualGap =
+        this.stageUsualGap === null
+          ? sinceAsked
+          : this.stageUsualGap * (1 - STAGE_GAP_WEIGHT) +
+            sinceAsked * STAGE_GAP_WEIGHT;
     }
     this.stageAskedAt = now;
     const kept = this.stage;
     const before = kept?.source;
-    const source = this.stagePictureOf(now, sinceAsked, isBack);
+    const source = this.stagePictureOf(now, sinceAsked, isBack, awayMs);
     if (source !== before) {
       // a new picture, or the same without its cover: the app has work to
       // do before it asks again
@@ -1370,7 +1400,18 @@ export class Game {
    *     in milliseconds.
    */
   private stageAwayMs(): number {
-    return this.isStageSteady ? STAGE_AWAY_MS : STAGE_SETTLING_MS;
+    return this.isStageSteady ? this.stageSteadyMs() : STAGE_SETTLING_MS;
+  }
+
+  /**
+   * @return How long a stage whose asks come steadily may go unasked
+   *     before it counts as away, in milliseconds.
+   */
+  private stageSteadyMs(): number {
+    return Math.min(
+      STAGE_SETTLING_MS,
+      Math.max(STAGE_AWAY_MS, STAGE_AWAY_GAPS * (this.stageUsualGap ?? 0)),
+    );
   }
 
   /** The picture `stagePicture` hands, worked out. */
@@ -1378,6 +1419,7 @@ export class Game {
     now: number,
     sinceAsked: number,
     isBack: boolean,
+    awayMs: number,
   ): string {
     const kept = this.stage;
     if (kept === null || isBack) {
@@ -1402,7 +1444,7 @@ export class Game {
       // longer than a stage may go unasked is time its shader did not
       // play, and counts for no more than that (`stageScene` forgets the
       // picture there, and this count with it)
-      kept.played += Math.min(Math.max(sinceAsked, 0), STAGE_AWAY_MS);
+      kept.played += Math.min(Math.max(sinceAsked, 0), awayMs);
       // a clock set back counts from where it now is
       kept.since = Math.min(kept.since, now);
       if (now - kept.since >= STAGE_COVER_S * 1000) {

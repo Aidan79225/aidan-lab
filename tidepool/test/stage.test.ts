@@ -1073,11 +1073,17 @@ test('a stage unasked for over half a second has been away and starts under a fu
     game.tick(at);
     expect(game.stageScene(at)).toEqual({...first, source: own});
   }
-  // a millisecond over half a second: five asks have been missed, as when
-  // a session is switched from and straight back to. It starts
-  // over under a cover, which says the moment it comes off and lasts its
-  // whole time from here
+  // the app has been asking every 450 ms: a stage is away after two and a
+  // half of the gaps it keeps, so a millisecond over half a second is no
+  // longer one come back to, nor is a whole second
   at += AWAY_MS + 1;
+  expect(game.stageScene(at)).toEqual({...first, source: own});
+  at += 1000;
+  expect(game.stageScene(at)).toEqual({...first, source: own});
+  // more than two and a half of its gaps: asks have been missed, as when
+  // a session is switched from and back to. It starts over under a cover,
+  // which says the moment it comes off and lasts its whole time from here
+  at += 2000;
   const back = game.stageScene(at);
   expect(back.source.includes(COVER)).toBe(true);
   expect(uncovered(back.source)).not.toBe(own);
@@ -1511,4 +1517,28 @@ test('an app slow to take up a new picture is not taken for a stage come back to
   const back = game.stageScene(at + 600).source;
   expect(back).not.toBe(last);
   expect(uncovered(back)).not.toBe(back);
+});
+
+test('the app asks twice a second, as it was measured to: the stage keeps its one picture and its shader plays', async () => {
+  // measured in the desktop app (0.6.3): 21 asks in ten seconds, the gaps
+  // 510 to 570 ms, each just over the half second
+  const game = await gameAt(NOW);
+  const sources: string[] = [];
+  let at = NOW;
+  for (let i = 0; i < 1200; i++) {
+    game.tick(at);
+    const {source} = game.stageScene(at);
+    if (source !== sources[sources.length - 1]) {
+      sources.push(source);
+    }
+    at += 510 + ((i * 37) % 61);
+  }
+  // ten minutes: the picture under its cover and the same without it, and
+  // none painted for a clock adrift, each gap counted whole as played
+  expect(sources.length).toBe(2);
+  expect(uncovered(sources[0] as string)).toBe(sources[1] as string);
+  // a session switched from for a second and a half is one come back to
+  const back = game.stageScene(at + 1500).source;
+  expect(back.includes(COVER)).toBe(true);
+  expect(sources.includes(back)).toBe(false);
 });

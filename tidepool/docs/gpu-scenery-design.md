@@ -533,7 +533,22 @@ times a second where a shader should play (seen in the desktop app under
 close together again since the last new picture (`STAGE_SETTLING_MS`,
 three seconds, until then). A test plays an app that takes eight tenths of
 a second over each new picture and expects two pictures, not hundreds.
-Not seen in the app: that this was the whole cause.
+It was not the cause. 0.6.3 kept an account of the asks in the store
+(`watch`: src/infrastructure/claude/store_watch.ts), and in the desktop
+app it read: 21 asks in every ten seconds, the gaps 510 to 570 ms, where
+the hook moves its frame ten times a second and every number above took
+the asks to come as often. Just over the half second, nearly every ask
+was a stage come back to: two to six new pictures every ten seconds, most
+under a cover, and no shader ever played. 0.6.4 counts a stage away after
+two and a half of the gaps the app has been keeping (`STAGE_AWAY_GAPS`),
+half a second at the least and three seconds at the most; at two asks a
+second that is about 1.3 s, so a session switched from and back to within
+that long is not told from one that showed all the while. The time a
+shader is taken to have played is each gap up to that same limit, not up
+to half a second, or a stage asked twice a second would drift by a
+twentieth of every gap. A test asks at the measured gaps for ten minutes
+and expects one picture. The account stays in the store for the next
+time. Not yet seen in the app: that the stage now plays.
 
 So a picture that starts a shader is the same picture from the start:
 
