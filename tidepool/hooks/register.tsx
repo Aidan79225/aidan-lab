@@ -25,6 +25,7 @@ import {
   readBackdrop,
   writeBackdrop,
 } from '../src/infrastructure/claude/store_backdrop.js';
+import {countBackdrop} from '../src/infrastructure/claude/store_watch.js';
 import {
   storeBackups,
   storeSave,
@@ -347,7 +348,15 @@ export const register: Register = on => {
       // the picture: the shader is told of it.
       // The shader file is the one that declares the least the creatures
       // cover (tools/stage_shaders.js): the app draws the sharper for it.
-      const {source, cover, isBlooming} = game.stageScene(Date.now());
+      const asked = Date.now();
+      const {source, cover, isBlooming} = game.stageScene(asked);
+      countBackdrop(
+        $,
+        asked,
+        e.surface + ' stage ' + cover,
+        source,
+        source.includes('id="pool-cover"'),
+      );
       const values = {bloom: isBlooming ? 1 : 0};
       const svg = <Svg source={source} alt={alt} />;
       if (cover <= 0.5) {
@@ -379,6 +388,9 @@ export const register: Register = on => {
     // Classic, and on a phone: ten still pictures a second, each with fading copies of what moves
     // where it was a moment before. An image, not a frame of its own: the
     // app draws an image for less.
-    return <Svg source={game.backdropPicture(Date.now())} alt={alt} />;
+    const classicAt = Date.now();
+    const classic = game.backdropPicture(classicAt);
+    countBackdrop($, classicAt, e.surface + ' ' + backdrop, classic, false);
+    return <Svg source={classic} alt={alt} />;
   });
 };
