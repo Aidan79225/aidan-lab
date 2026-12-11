@@ -288,6 +288,20 @@ function pictureTime(ms: number): number {
 const STAGE_AWAY_MS = 500;
 
 /**
+ * How long a stage may go unasked, in milliseconds, before it counts as
+ * away while the app is still taking up a picture just handed to it. A new
+ * picture is some seventy thousand characters to parse and a shader to
+ * start, and the app may well not ask again for over half a second: held
+ * to `STAGE_AWAY_MS` there, every picture would be taken for a stage come
+ * back to and answered with another, each as slow to take up as the last,
+ * without end: a still picture some times a second where a shader should
+ * play (seen in the desktop app under 0.6.0). So the short time holds only
+ * once the asks have come close together again since the last new picture;
+ * until then it is this, the time 0.5.3 had and the app was seen to keep.
+ */
+const STAGE_SETTLING_MS = 3000;
+
+/**
  * How long the picture the stage starts on lies under a cover, in seconds.
  * Until a shader first draws, the app shows the picture under it as it is,
  * which for the stage's own is the pool with nobody in it and the den at
@@ -473,6 +487,11 @@ export class Game {
   private stageDriftAt = -Infinity;
   /** When the stage was last asked for its picture. */
   private stageAskedAt = -Infinity;
+  /**
+   * Whether the asks have come close together since the stage last handed
+   * a new picture: until then the app may be slow to ask again.
+   */
+  private isStageSteady = false;
   /** What the shader that plays the stage declares its creatures cover
    * (one of `COVERS`, which says which file it is), once one plays. */
   private stagePlays: number | null = null;
@@ -1330,8 +1349,36 @@ export class Game {
    */
   stagePicture(now: number): string {
     const sinceAsked = now - this.stageAskedAt;
-    const isBack = sinceAsked > STAGE_AWAY_MS;
+    const isBack = sinceAsked > this.stageAwayMs();
+    if (sinceAsked <= STAGE_AWAY_MS) {
+      this.isStageSteady = true;
+    }
     this.stageAskedAt = now;
+    const kept = this.stage;
+    const before = kept?.source;
+    const source = this.stagePictureOf(now, sinceAsked, isBack);
+    if (source !== before) {
+      // a new picture, or the same without its cover: the app has work to
+      // do before it asks again
+      this.isStageSteady = false;
+    }
+    return source;
+  }
+
+  /**
+   * @return How long the stage may go unasked before it counts as away,
+   *     in milliseconds.
+   */
+  private stageAwayMs(): number {
+    return this.isStageSteady ? STAGE_AWAY_MS : STAGE_SETTLING_MS;
+  }
+
+  /** The picture `stagePicture` hands, worked out. */
+  private stagePictureOf(
+    now: number,
+    sinceAsked: number,
+    isBack: boolean,
+  ): string {
     const kept = this.stage;
     if (kept === null || isBack) {
       // a start: the pool's time passes up to this moment first, as at a
@@ -1478,7 +1525,7 @@ export class Game {
     isBlooming: boolean;
   } {
     const isBlooming = this.session.state.bloom >= 1;
-    if (now - this.stageAskedAt > STAGE_AWAY_MS) {
+    if (now - this.stageAskedAt > this.stageAwayMs()) {
       // the app has started its GPU over: the stage starts from the pool
       // as it is now, under a cover whose time starts now
       this.leaveStage();

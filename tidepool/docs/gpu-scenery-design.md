@@ -524,6 +524,17 @@ shows, sessions gone through quickly, two sessions flipped between every
 0.6 s (a full cover at every visit), and a stage shown a second, hidden
 0.7 s and shown again (a full cover from the come-back).
 
+0.6.2 mends what that cost in the app: a new picture is slow for the app to
+take up (some seventy thousand characters to parse, a shader to start), the
+next ask came over half a second later, the stage took itself for come
+back to and handed another picture, and so without end: stills several
+times a second where a shader should play (seen in the desktop app under
+0.6.0 and 0.6.1). The half second now holds only once the asks have come
+close together again since the last new picture (`STAGE_SETTLING_MS`,
+three seconds, until then). A test plays an app that takes eight tenths of
+a second over each new picture and expects two pictures, not hundreds.
+Not seen in the app: that this was the whole cause.
+
 So a picture that starts a shader is the same picture from the start:
 
 - It is the stage's own picture, letter for letter (`uncovered` gives it

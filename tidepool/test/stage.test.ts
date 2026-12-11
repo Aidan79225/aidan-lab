@@ -1484,3 +1484,31 @@ test('one asleep, ready or full grown has no meal in the picture, and one kept l
   ].pop()!;
   expect([...mealsOf(ready).keys()]).toEqual([beat]);
 });
+
+test('an app slow to take up a new picture is not taken for a stage come back to', async () => {
+  // the app parses a new picture and starts a shader on it before it asks
+  // again: here that takes eight tenths of a second, over the half second
+  // a steady stage may go unasked
+  const game = await gameAt(NOW);
+  const sources: string[] = [];
+  let at = NOW;
+  let last = '';
+  for (let i = 0; i < 300; i++) {
+    const {source} = game.stageScene(at);
+    if (source !== last) {
+      sources.push(source);
+      last = source;
+      at += 800;
+    } else {
+      at += 100;
+    }
+  }
+  // its first picture under a cover, and the same without it: no more
+  expect(sources.length).toBe(2);
+  expect(uncovered(sources[0] as string)).toBe(sources[1] as string);
+  // and once the asks have come close together again, half a second
+  // unasked is a stage come back to, as before
+  const back = game.stageScene(at + 600).source;
+  expect(back).not.toBe(last);
+  expect(uncovered(back)).not.toBe(back);
+});
