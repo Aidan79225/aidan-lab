@@ -538,7 +538,7 @@ What the other docs do not say, or say less plainly:
   which works the gap out again by itself. `stagePicture` alone does not
   forget which shader file plays.
 - **A start lets the pool's time pass first** (`passBeforeStart` in
-  `stagePictureOf` (with `advanceKeptStage`, `isStageAdrift`, `noteLookWaiting`, `isKeptUntilSettled` and `paintStage`)), as a pass of the clock would. After a long while with
+  `stagePictureOf` (with `advanceKeptStage`, `isStageAdrift`, `noteLookWaiting`, `isKeptUntilSettled`, `paintCoveredStage` and `paintStageOnShow`)), as a pass of the clock would. After a long while with
   no pass (the machine asleep) the pool is not where the wall clock would
   have it, and a picture painted before the pass that finds that out would
   be followed at once by another. What the pass has to tell goes to
@@ -552,6 +552,14 @@ What the other docs do not say, or say less plainly:
   `settleMsFor` picks one of them for a change.
 - **A clock set back** counts from where it now is: `kept.since`,
   `stageDriftAt` and `stageWaiting.since` are each pulled back to `now`.
+- **How long the pool has been awake** (`awakeMs`): null while the cover is
+  on, nought at the ask that takes it off, and from there the sum of the gaps
+  between asks (as `played`), kept from picture to picture until the next
+  start. A sum and not a moment of the wall clock, so that a clock set back
+  does not have a pool long awake wake again at its next picture. A
+  picture painted on show (`paintStageOnShow`) is told how long its pool has
+  been awake at its moment; one that starts the stage (`paintCoveredStage`)
+  always wakes. `docs/decisions/stage.md`, section 16, says what for.
 - **Which file plays.** `playingShaderCover` is the cover the playing shader
   declares (one of `COVERS`, which says which file it is). The first
   picture's need picks it; it plays on until a picture needs more

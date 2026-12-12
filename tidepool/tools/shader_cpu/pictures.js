@@ -175,6 +175,7 @@ function main() {
     without: '',
     bloom: '0',
     cover: '0',
+    woken: '',
     limit: String(BACKDROP_OPTIONS.limit),
     pools: Object.keys(POOLS).join(','),
     forms: EATING.forms.join(','),
@@ -200,9 +201,13 @@ function main() {
   const later = seconds => ({...moment, wall: moment.wall + seconds * 1000});
   const isBlooming = given.bloom === '1' || given.bloom === 'true';
   const isCovered = given.cover === '1' || given.cover === 'true';
+  const onShow =
+    given.woken === ''
+      ? STAGE_PICTURE_OPTIONS
+      : {...STAGE_PICTURE_OPTIONS, wokenFor: Number(given.woken)};
   const stage = isCovered
     ? {...STAGE_PICTURE_OPTIONS, covered: STAGE_COVER_OPTIONS}
-    : STAGE_PICTURE_OPTIONS;
+    : onShow;
   const plain = {
     ...BACKDROP_OPTIONS,
     limit: Number(given.limit),

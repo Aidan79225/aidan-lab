@@ -1128,6 +1128,7 @@ check(
       TIDE_S: STAGE.TIDE_S,
       REEF_LEVEL: STAGE.REEF_LEVEL,
       TM_SPAN: STAGE.TM_SPAN,
+      WAKE_S: STAGE.WAKE_S,
       BAND_TOP: STAGE.BAND.top,
       BAND_FOOT: STAGE.BAND.foot.tide,
       BAND_FOOT_REEF: STAGE.BAND.foot.reef,
@@ -1263,13 +1264,14 @@ check(
       'const seaT = valueOf(wholeAt(9), 0, TIDE_S, WHOLE) + time;',
       'const phi = mod(seaT, TIDE_S) / TIDE_S;',
       'const tide = 0.5 - 0.5 * cos(TURN * phi);',
-      'const level = wholeAt(8) > 0.5 ? REEF_LEVEL : tide;',
+      'const isReef = lowOf(wholeAt(8)) > 0.5;',
+      'const level = isReef ? REEF_LEVEL : tide;',
       'min(ramp(RAIN_FROM, RAIN_FULL, phi), 1 - ramp(RAIN_EASING, RAIN_UNTIL, phi));',
       'min(ramp(BOW_COMES, BOW_FULL, phi), 1 - ramp(BOW_GOES, BOW_GONE, phi));',
       'const rain = rainOf(phi) * (1 - night);',
       'const bow = bowOf(phi) * (1 - night);',
       'VEIL_ALPHA * rain,',
-      'return vec4(painted, tm, rain, bow);',
+      'return vec4(moved, tm, rain, bow);',
       'return vec4(level, dusk, night, dayP);',
       'const passing = told.at(vec2(MOST_CREATURES, 2));',
       'const rain = passing.z;',
@@ -1490,6 +1492,93 @@ check(
         );
         if (process.env.STAGE_PRECISION) {
           console.log('stage precision', worst);
+        }
+      },
+    );
+
+    check(
+      "the pool wakes as its cover comes off: the clock its creatures and its scenery move by starts where the cover stood, at no speed, never runs back, never faster than a third over, and is the true clock from the wake's end on, to the last figure; and the shader reckons it so",
+      () => {
+        const {WAKE_S, movedAt} = STAGE;
+        assert.strictEqual(movedAt(0, 0), 0, 'where the cover stood');
+        const step = 1 / 256;
+        const speedAt = t => (movedAt(t + step, 0) - movedAt(t, 0)) / step;
+        assert.ok(speedAt(0) < 0.01, 'from a stand: ' + speedAt(0));
+        let most = 0;
+        for (let t = 0; t < 2 * WAKE_S; t += step) {
+          assert.ok(speedAt(t) >= 0, 'it never runs back: ' + t);
+          assert.ok(movedAt(t, 0) <= t, 'nor ahead: ' + t);
+          most = Math.max(most, speedAt(t));
+        }
+        assert.ok(Math.abs(most - 4 / 3) < 0.01, 'at its fastest: ' + most);
+        assert.ok(Math.abs(speedAt(WAKE_S - step) - 1) < 0.01);
+        for (const t of [WAKE_S, WAKE_S + step, 60, 3700]) {
+          assert.strictEqual(movedAt(t, 0), t, 'the true clock at ' + t);
+        }
+        for (const t of [0, step, 1, 60]) {
+          assert.strictEqual(movedAt(t), t, 'awake from the first: ' + t);
+        }
+        for (const part of [
+          'const asleep = 1 - min(wokenFor / WAKE_S, 1);',
+          'return wokenFor * asleep * asleep;',
+          'const wokenBefore = valueOf(highOf(wholeAt(8)), 0, WAKE_S, HALF_WHOLE);',
+          'const moved = time - lagAt(wokenBefore + time);',
+          'const tm = valueOf(wholeAt(7), 0, TM_SPAN, WHOLE) + moved;',
+          'told.at(vec2(MOST_CREATURES, 2)).x;',
+          'told.at(vec2(MOST_CREATURES, 2)).y;',
+          'const aNow = one.y + one.z * moved;',
+          'const bNow = two.y + two.z * moved;',
+          'swellAt(x, two.y, two.x, moved)',
+          'const prey = footOf(meal.y, moved);',
+          'footOf(meal.y, movedNow()) +',
+        ]) {
+          assert.ok(shader.includes(part), 'the shader wakes so: ' + part);
+        }
+      },
+    );
+
+    check(
+      'a picture painted while the pool wakes takes the wake up where it is: from its first moment on its clock is the one the picture before it keeps',
+      () => {
+        const {WAKE_S, movedAt} = STAGE;
+        for (const wokenFor of [0.5, 2.8, 3.8, WAKE_S, 9]) {
+          for (const t of [0, 0.25, 1, 3, 20]) {
+            const goesOn = wokenFor + movedAt(t, wokenFor);
+            const before = movedAt(wokenFor + t, 0);
+            assert.ok(
+              Math.abs(goesOn - before) < 1e-12,
+              `${wokenFor} and ${t}: ${goesOn - before}`,
+            );
+          }
+        }
+      },
+    );
+
+    check(
+      "a picture's dots say how long the pool has been awake: not at all under a cover and with it gone, as long as it is told where it is told, and awake where not; and the reef beside it",
+      () => {
+        const stepS = STAGE.WAKE_S / 4095;
+        for (const hab of ['tide', 'reef']) {
+          const state = sim.newState(0);
+          state.hab = hab;
+          const session = new Session(state, () => 0.5);
+          const said = options =>
+            STAGE.readStage(
+              dotsOf(poolPicture(session, {...staging, time: 9, ...options})),
+            );
+          const covered = poolPicture(session, {
+            ...staging,
+            time: 9,
+            covered: {lead: 0, limit: 131072},
+          });
+          const uncoveredStage = STAGE.readStage(dotsOf(uncovered(covered)));
+          assert.strictEqual(uncoveredStage.wokenFor, 0);
+          assert.strictEqual(said({}).wokenFor, STAGE.WAKE_S);
+          assert.strictEqual(said({wokenFor: 70}).wokenFor, STAGE.WAKE_S);
+          assert.ok(Math.abs(said({wokenFor: 2.5}).wokenFor - 2.5) < stepS);
+          for (const wokenFor of [0, 2.5, STAGE.WAKE_S]) {
+            assert.strictEqual(said({wokenFor}).isReef, hab === 'reef');
+          }
         }
       },
     );
@@ -2020,7 +2109,7 @@ check(
           'instances: CAUSTICS * CAUSTIC_PARTS,',
           'instances: SCHOOL + LINE_PARTS + RINGS,',
           'if (row > 3.5 || column > SCHOOL * 4 - 0.5) {',
-          'const corner = fishAt(fish, column - fish * 4, tm + time, top);',
+          'const corner = fishAt(fish, column - fish * 4, tm, top);',
           'return vec4(1 - frontAt(vec2(corner.xy)), 0, 0, 0);',
           'const fish = fishAt(one, vertex, tm, surfaceAt(now.x));',
           ') * told.at(vec2(one * 4 + vertex, 3)).x,',
@@ -3459,7 +3548,7 @@ check(
             state.bloom = bloom;
             const session = new Session(state, () => 0.5);
             const isReef = sim.habOf(state) === 'reef';
-            const options = {...staging, time: 1234.5};
+            const options = {...staging, time: 1234.5, wokenFor: 0};
             const own = poolPicture(session, options);
             const covered = poolPicture(session, {
               ...options,
@@ -3621,6 +3710,7 @@ check(
               const options = {
                 ...staging,
                 time: 1234.5,
+                wokenFor: 0,
                 at: given.wall,
                 zone: given.zone,
               };
@@ -3673,7 +3763,7 @@ check(
               })),
             };
             const session = new Session(state, () => 0.5);
-            const options = {...staging, time: 1234.5};
+            const options = {...staging, time: 1234.5, wokenFor: 0};
             const own = poolPicture(session, options);
             const covered = poolPicture(session, {
               ...options,

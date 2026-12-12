@@ -640,6 +640,7 @@ function paintPicture(session, options, detail) {
           sea: secondsSinceLowWater(at),
           time,
           isReef,
+          wokenFor: options.covered ? 0 : options.wokenFor,
         },
         mealsOf(view, lift.puts),
       ),

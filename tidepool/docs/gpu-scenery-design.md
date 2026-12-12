@@ -26,7 +26,9 @@ passes with a small cover and the full-window `picture` pass must stay light.
 - The header's dusk and night dots go, and the two glint phases with them.
   The painter moves its scenery by the picture's `time` option (`tm`), which
   is not the pool's clock: a second header dot carries `tm` over 24 bits,
-  wrapped to TM_SPAN = 4096 s, and the shader's is `tm + time`. So that the
+  wrapped to TM_SPAN = 4096 s, and the shader's is `tm + time` (while the
+  pool wakes after a cover, `tm` and the seconds it has moved:
+  `docs/decisions/stage.md`, section 16). So that the
   painter's own pictures (the warm-up's, and the test's) agree with the
   shader, game.ts hands every backdrop picture its time already wrapped to
   TM_SPAN: the creatures' motions are functions of `tm` too, so nothing else
@@ -640,7 +642,8 @@ on it. For a picture under a cover that is the moment the cover is taken
 off: its dots say the pool's clock and the painter's `STAGE_COVER_S` on
 from `now`, and the cover shows that very moment (`lead` 0; the painter's
 option still takes any lead). The pool stands still under the cover as it
-will be when the cover goes, and goes on from there with no skip. A
+will be when the cover goes, and goes on from there with no skip (gently,
+since `WAKE_S`: `docs/decisions/stage.md`, section 16). A
 picture with no cover, painted later under a shader that is drawing, says
 a second on from `now` (`STAGE_AHEAD_MS`) as before. That second is an
 allowance kept from 0.5.0, not a measured time: the swap was seen to be

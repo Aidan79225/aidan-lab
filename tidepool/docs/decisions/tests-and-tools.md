@@ -643,6 +643,8 @@ everyone in it.
 | `--cover`   |             | `1` paints the stage's picture as the stage starts on it, under a cover, and   |
 |             |             | writes `<pool>_plain_cover.svg`, the plain picture of the moment the cover     |
 |             |             | shows                                                                          |
+| `--woken`   | awake       | Seconds the pool has been awake at the picture's moment, for a picture         |
+|             |             | with no cover (stage.md, section 16)                                           |
 | `--pools`   | all         | `new,reef` writes only those                                                   |
 | `--forms`   |             | The residents of `eat` and `eatreef`, e.g. `scutlet,pincerpage,bulwark`        |
 | `--diets`   |             | What each is set to eat, e.g. `fish,shell,shell`                               |

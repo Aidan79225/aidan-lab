@@ -424,6 +424,124 @@ test('what is done between two passes of time tells what that time brought at th
   expect(again.some(text => text.startsWith('The tide is in'))).toBe(false);
 });
 
+async function swimmingAt(now: number): Promise<Game> {
+  const game = await gameAt(now);
+  Object.assign(poolOf(game).counts, {goby: 9, crab: 4});
+  return game;
+}
+
+function changedPictureFrom(
+  game: Game,
+  from: number,
+  before: string,
+  askGapMs = 100,
+): {picture: string; at: number} {
+  for (let at = from; at < from + MINUTE; at += askGapMs) {
+    const picture = game.stageScene(at).source;
+    if (picture !== before) {
+      return {picture, at};
+    }
+  }
+  throw new Error('no new picture came');
+}
+
+test('the pool wakes after a cover and only then: at a first start, one come back to and one for a larger file, and not where its picture changes while it is watched', async () => {
+  const game = await swimmingAt(NOW);
+  const first = game.stageScene(NOW).source;
+  expect(first.includes(COVER)).toBe(true);
+  expect(stageOf(uncovered(first)).wokenFor).toBe(0);
+  askedFrom(game, NOW + 100, NOW + 20000);
+  const bare = game.stageScene(NOW + 20000).source;
+  expect(bare).toBe(uncovered(first));
+
+  poolOf(game).counts.crab = 5;
+  const changed = changedPictureFrom(game, NOW + 20100, bare);
+  expect(changed.picture.includes(COVER)).toBe(false);
+  expect(stageOf(changed.picture).wokenFor).toBe(STAGE.WAKE_S);
+
+  const back = changed.at + MINUTE;
+  const again = game.stageScene(back).source;
+  expect(again.includes(COVER)).toBe(true);
+  expect(stageOf(uncovered(again)).wokenFor).toBe(0);
+
+  askedFrom(game, back + 100, back + 20000);
+  for (const kind of Object.keys(poolOf(game).counts)) {
+    if (kind in SHOWN) {
+      poolOf(game).counts[kind] = SHOWN[kind as keyof typeof SHOWN];
+    }
+  }
+  const fuller = changedPictureFrom(
+    game,
+    back + 20100,
+    game.stageScene(back + 20000).source,
+  );
+  expect(fuller.picture.includes(COVER)).toBe(true);
+  expect(stageOf(uncovered(fuller.picture)).wokenFor).toBe(0);
+});
+
+async function expectWakeTakenUp(askGapMs: number): Promise<void> {
+  const game = await swimmingAt(NOW);
+  const first = stageOf(uncovered(game.stageScene(NOW).source));
+  let woke = NOW;
+  let bare = '';
+  do {
+    woke += askGapMs;
+    bare = game.stageScene(woke).source;
+  } while (bare.includes(COVER));
+  poolOf(game).counts.crab = 5;
+  const changed = changedPictureFrom(game, woke + askGapMs, bare, askGapMs);
+  const next = stageOf(changed.picture);
+  const into = (changed.at + STAGE_AHEAD_MS - woke) / 1000;
+  const uncoveredLateS = (woke - NOW - STAGE_COVER_MS) / 1000;
+  expect(into).toBeLessThan(STAGE.WAKE_S);
+  expect(Math.abs(next.wokenFor - into)).toBeLessThan(0.01);
+  const footsOf = (stage: any, moved: number) =>
+    stage.creatures.map((creature: any) => STAGE.motionAt(creature, moved));
+  const farthestOff = (moved: number) => {
+    const there = footsOf(next, moved);
+    return Math.max(
+      ...footsOf(first, uncoveredLateS + STAGE.movedAt(into, 0)).map(
+        (foot: any) =>
+          Math.min(
+            ...there.map((other: any) =>
+              Math.hypot(other.x - foot.x, other.y - foot.y),
+            ),
+          ),
+      ),
+    );
+  };
+  const asItSays = farthestOff(STAGE.movedAt(0, next.wokenFor));
+  const asIfAwake = farthestOff(STAGE.movedAt(0, STAGE.WAKE_S));
+  expect(asItSays).toBeLessThan(1);
+  expect(asIfAwake).toBeGreaterThan(5);
+}
+
+test('a picture changed while the pool still wakes stands its creatures where the one before it would have them, at the gap the app was measured to ask at as at a short one', async () => {
+  await expectWakeTakenUp(100);
+  await expectWakeTakenUp(500);
+  await expectWakeTakenUp(MEASURED_ASK_GAP_LEAST_MS);
+  await expectWakeTakenUp(MEASURED_ASK_GAP_MOST_MS);
+});
+
+test('a pool long awake stays awake in the new picture a clock set back brings, by seconds as by an hour', async () => {
+  for (const setBackMs of [4000, 10000, 60 * MINUTE]) {
+    const game = await swimmingAt(NOW);
+    askedFrom(game, NOW, NOW + 20000);
+    poolOf(game).counts.crab = 5;
+    const shown = changedPictureFrom(
+      game,
+      NOW + 20100,
+      game.stageScene(NOW + 20000).source,
+    );
+    const back = shown.at + 5000 - setBackMs;
+    askedFrom(game, shown.at + 100, shown.at + 5000);
+    poolOf(game).counts.crab = 6;
+    const next = changedPictureFrom(game, back, shown.picture);
+    expect(next.picture.includes(COVER)).toBe(false);
+    expect(stageOf(next.picture).wokenFor).toBe(STAGE.WAKE_S);
+  }
+});
+
 test('a stage come back to after time away starts under a cover again, and then holds', async () => {
   const game = await gameAt(NOW);
   const scenes = (from: number, to: number) => {
@@ -807,7 +925,11 @@ test('the stage starts on its own picture under a cover, which is taken off afte
   };
   expect(first.source.includes('fill="#25c871"')).toBe(true);
   expect(uncovered(first.source)).toBe(
-    poolPicture((game as any).session, {...staging, ...uncover}),
+    poolPicture((game as any).session, {
+      ...staging,
+      ...uncover,
+      wokenFor: 0,
+    }),
   );
   expect(first.source).toBe(
     poolPicture((game as any).session, {

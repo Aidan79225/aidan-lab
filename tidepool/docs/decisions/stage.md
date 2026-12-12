@@ -56,8 +56,9 @@ What the older pages already say in full is not said again here:
   `across`, how wide it is drawn, -1 (facing back) to 1 (facing on);
   `long`, how much longer than tall it is drawn (a stretch, 1 for none);
   and `lean` about its foot, in radians. `level` is how high the water
-  stands, 0 at low tide to 1 at high, and `t` seconds since the picture's
-  moment.
+  stands, 0 at low tide to 1 at high, and `t` seconds the pool has moved
+  since the picture's moment: `movedAt` of the seconds gone by, which are
+  the same but while the pool wakes (section 16).
 - **A lane** is one of red, green and blue. **Premultiplied** means a
   colour already multiplied by its strength; every pass paints so.
 - **The signal dot** alone is measured in points of the window: `SIGNAL_IN`
@@ -97,6 +98,7 @@ Numbers that have one name in `stage.js` and another in the shader:
 | `DAY`                                                                       | `DAY = 86400`                                                                                                          |
 | `COVERED` (a colour)                                                        | `COVERED_R`, `COVERED_G`, `COVERED_B`                                                                                  |
 | `waveAt` (the two swells one floats on)                                     | `swellAt`                                                                                                              |
+| `movedAt`                                                                   | `moved` in `told` (`movedNow`), by `lagAt`                                                                             |
 | `motionAt`                                                                  | the vertex part of `creatures`, and `footOf`                                                                           |
 
 Three names mean different things in the two files, and a reader should not
@@ -254,7 +256,7 @@ The header, `HEADER_DOTS` 19. The shader reads these by bare number
 | 5        | how far the atlas on white is from the one on black, sixteenths                 |
 | 6        | the day, 0 to `DAY`, over 24 bits                                               |
 | 7        | the painter's clock, 0 to `TM_SPAN` (4096), over 24 bits                        |
-| 8        | 1 for the reef                                                                  |
+| 8        | high 12 bits: how long awake, 0 to `WAKE_S` (section 16); low: 1 for the reef   |
 | 9        | the sea, 0 to `TIDE_S`, over 24 bits                                            |
 | 10 to 18 | the meals: `EATERS` (3) residents, `MEAL_DOTS` (3) each, from `MEALS_FROM` (10) |
 
@@ -455,7 +457,7 @@ but the last is one creature; the last (x = `MOST_CREATURES`) is the header.
 | --- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | x, y, size, kind                          | how many creatures; 1 if the dots read right; why not; the white atlas's offset                                                                               |
 | 1   | first motion: how far, angle, rate; flags | the den's left edge, its right; how strong the rain's veil is now; 1 for the reef                                                                             |
-| 2   | second motion: how far, angle, rate; rise | the day the picture was painted for, in seconds; the painter's clock then; how hard it rains now; how bright the rainbow                                      |
+| 2   | second motion: how far, angle, rate; rise | the seconds the pool has moved since the picture's moment (section 16); the painter's clock now, so moved; how hard it rains now; how bright the rainbow      |
 | 3   | see below                                 | now: how high the water stands; dusk; night; where in its day (each 0 to 1)                                                                                   |
 | 4   | nothing                                   | the shafts of light now: how far down their top is; 1 over their height; how far the foot leans from the top; how far down the surface stands, its wave apart |
 
@@ -953,3 +955,99 @@ to draw such a picture afresh all the time and not to uncover it
   `paintPicture` and `paintCover` read.
 - The shader's comment on a meal's numbers named them in another order
   than they are declared in (section 9 above has them by meaning).
+
+## 16. The pool wakes (not yet released when this was written, 2026-12-12)
+
+A session switched to shows its pool standing still under the cover for
+`STAGE_COVER_S`, since the app takes 1.5 to 2 s to draw a shader at all and
+nothing shortens that. Then the cover came off and every creature was at
+full speed at the first frame, which read as a hitch. Now the pool moves off
+gently from where it stood, so that the stillness reads as a pool about to
+wake.
+
+**The clock.** Of the seconds `w` since the pool woke, the pool has moved
+`w - w * (1 - u)^2`, with `u = min(w / WAKE_S, 1)` (`movedAt` in stage.js,
+`lagAt` and `moved` in the shader). Its speed is `4u - 3u^2`: nought at
+first, the true speed at a third of the wake, four thirds of it at most (at
+two thirds), and the true speed at the end. It never runs back, and at the
+end it is the true clock to the last figure: nothing lags afterwards, and
+drift, the next picture and the hour are what they were. It is at most
+`4/27 * WAKE_S` behind, 0.67 s, a third of the way in.
+
+**`WAKE_S` 4.5**, chosen from frames of 3, 4.5 and 6 s in the emulator,
+since nobody has yet seen it in the app. At 3 the pool is at full speed after
+one second and a third over it after two, and still starts with something of
+a tug; at 6 it is a whole second at under two thirds of its speed, which
+after 2.2 s of standing still reads as slow motion; at 4.5 it is at half
+speed after 0.63 s and at full speed after 1.5. Before, the fastest swimmer
+of a middling pool went 9.9 units in its first tenth of a second; now 0.4,
+then 1.3, 2.1, 2.9, 3.6.
+
+**What follows the waking clock: all that moves by the painter's clock.** The
+creatures, their sway, bob, hops, turns and lean, the otters, and the scenery
+as well: the wave, the bubbles, the weed, the school, the gulls, the light's
+lines, the rain's streaks. A wake of the creatures alone was built and looked
+at: the surface, the bubbles, the weed and the gulls were then at full speed
+in the first frame over a pool that stood, which is the same hitch, only
+smaller. One that floats rides the wave, so the two must keep one clock in
+any case.
+
+**What keeps the true clock:** the day, the tide, the light and how hard it
+rains, which are the player's and too slow to be seen in 0.67 s; a bloom's
+gold, which the app eases itself; and the moments of a resident's meals. A
+bite falls when its dots say, as in every other picture of that pool, and how
+far the resident has reached, the bite, the crumbs' spread and the prey
+growing back all run by it. Only the places it goes between (its own and its
+prey's, `footOf`) are where the waking clock has them now, so nothing tears:
+it goes to where its prey is drawn. The side it comes from is still the one
+its prey lies on at the bite by the true clock, as it is in the painter's
+pictures, so that the cover and the shader never have it on two sides. In a
+wake the two may have passed each other by then; it goes a little past its
+prey and turns, as it may at any meal. A meal whose bite falls in the first
+moments after a cover is under way as the cover comes off, and that resident
+alone moves at once at its meal's speed.
+
+**How the shader is told.** Dot 8 says how long the pool has been awake as
+the picture's moment comes, 0 to `WAKE_S` over its high 12 bits (about a
+thousandth of a second a step), beside the reef in its low ones. A picture
+painted with a cover says nought, and so does the same picture uncovered,
+being the same letters; every other says what it is given (`wokenFor`), and
+is awake where it is given nothing. A dot and not a `values` entry, because
+the app eases a value and keeps it to 10 bits, and a value is not tied to a
+source: it could come a frame before or after the picture it speaks of. A
+bare yes or no would do for the start, but not for what follows.
+
+**A picture changed while the pool wakes.** No picture follows a start sooner
+than `STAGE_FEWEST_MS` (5 s), and its moment is a second on. The cover comes
+off at the first ask past `STAGE_COVER_S`, so how far into the wake that is
+hangs on how often the app asks: 3.5 s at an ask every 500 ms (the cover off
+at 2.5 s, the change at 5), 3.3 to 3.8 s as the asks fall at about two a
+second, sooner where they are slower. Called awake there, the pool would jump
+by 0.17 s of its motion (0.09 to 0.23), some seventeen units for the fastest.
+So game.ts counts how long the pool has been awake (`awakeMs`, from the ask
+that handed the bare picture, as that is when the shader starts over) and
+tells the new picture how far into the wake its moment is. Its creatures are
+painted where the true clock has them and start `lagAt` behind that, which is
+as far as the picture before had them behind, and both go on as one: a test
+holds the sum to a billionth of a second, another the creatures' places at
+asks 100 to 570 ms apart. What is left is older than the wake and the same at
+any first change after a cover: the cover shows the pool at `STAGE_COVER_S`
+and the shader starts from there at the ask that takes it off, 0 to half a
+second later, so the first picture runs that much behind the clock until the
+next one, which does not. In the emulator, 3.8 s into a wake, the last frame
+of the one and the first of the other differ in 0.5 of a hundred pixels, and
+in 6.5 where the second is called awake. The second `STAGE_AHEAD_MS` allows
+for is what it was before, at any change.
+
+**Where nothing changes.** Under the cover the dots are not read and no clock
+shows. At the first frame without it nothing has moved (`movedAt(0, 0)` is
+0), so every creature stands where the cover had it. Where a shader does
+not play (Reduce Motion, a phone) only the picture shows, and dot 8 is its
+only new letter. `painted` in the header's row 2 was read by no pass; the
+seconds moved stand there now, and `tmNow` reads the painter's clock ready
+moved. The three files are at 8482 steps and 15255 bits (15257 for the half
+cover's), 0.56, 0.91 and 0.73 weak, all as before.
+
+**Not seen in the app:** how the wake looks there, over the shader's true
+frame rate, and whether the shader starts over at the ask that hands the bare
+picture or some frames later, which would lengthen the pause and nothing else.

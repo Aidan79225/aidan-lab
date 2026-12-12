@@ -29,7 +29,8 @@ Options (all of them; `docs/decisions/tests-and-tools.md`, "`pictures.js`", says
 0 low .. 0.5 high (0), `--at 2026-12-11T18:30:00+08:00 --zone 480` a real
 moment, `--ahead 0,1.5`, `--without moving` (scenery left out of the plain
 pictures), `--bloom 1`, `--cover 1` (the stage's picture under its cover, plus
-`<pool>_plain_cover.svg`), `--limit` characters for a plain picture (100000),
+`<pool>_plain_cover.svg`; it wakes: `WAKE_S`), `--woken 3.8` (a picture with no
+cover, its pool awake that many seconds; fully awake unless told), `--limit` characters for a plain picture (100000),
 `--pools new,owner,nest,tide,reef,eat,eatreef`, `--forms`, `--diets`,
 `--bites`, `--played` (residents' meals).
 

@@ -157,10 +157,13 @@ type StageLook = {cast: string; wants: string};
 type KeptStage = StageLook & {
   source: string;
   since: number;
+  awakeMs: number | null;
   cover: number;
   clock: number;
   played: number;
 };
+
+type PaintedStage = {source: string; cover: number; awakeMs: number | null};
 
 type StageAsk = {sinceAsked: number; isBack: boolean; awayMs: number};
 
@@ -1045,10 +1048,12 @@ export class Game {
     }
     const isStart =
       kept === null || ask.isBack || this.playingShaderCover === null;
-    let painted = this.paintStage(now, wants, isStart, LEAST_COVER);
+    let painted = isStart
+      ? this.paintCoveredStage(now, wants, LEAST_COVER)
+      : this.paintStageOnShow(now, wants, kept.awakeMs ?? 0);
     if (isStart || this.needsLargerShader(painted.cover)) {
       if (!isStart) {
-        painted = this.paintStage(now, wants, true, painted.cover);
+        painted = this.paintCoveredStage(now, wants, painted.cover);
       }
       this.playingShaderCover = painted.cover;
     }
@@ -1057,6 +1062,7 @@ export class Game {
       wants,
       source: painted.source,
       since: now,
+      awakeMs: painted.awakeMs,
       cover: painted.cover,
       clock,
       played: 0,
@@ -1066,10 +1072,14 @@ export class Game {
   }
 
   private advanceKeptStage(kept: KeptStage, now: number, ask: StageAsk): void {
-    kept.played += msPlayedOfGap(ask.sinceAsked, ask.awayMs);
+    const played = msPlayedOfGap(ask.sinceAsked, ask.awayMs);
+    kept.played += played;
     kept.since = Math.min(kept.since, now);
-    if (isCoverOver(kept, now)) {
+    if (kept.awakeMs !== null) {
+      kept.awakeMs += played;
+    } else if (isCoverOver(kept, now)) {
       kept.source = uncovered(kept.source);
+      kept.awakeMs = 0;
     }
     this.stageDriftAt = Math.min(this.stageDriftAt, now);
   }
@@ -1122,14 +1132,36 @@ export class Game {
     );
   }
 
+  private paintCoveredStage(
+    now: number,
+    wants: string,
+    coverSoFar: number,
+  ): PaintedStage {
+    const ahead = STAGE_COVER_S * 1000;
+    const options = {covered: STAGE_COVER};
+    const painted = this.paintStage(now, wants, ahead, coverSoFar, options);
+    return {...painted, awakeMs: null};
+  }
+
+  private paintStageOnShow(
+    now: number,
+    wants: string,
+    awakeMs: number,
+  ): PaintedStage {
+    const ahead = STAGE_AHEAD_MS;
+    const options = {wokenFor: (awakeMs + ahead) / 1000};
+    const painted = this.paintStage(now, wants, ahead, LEAST_COVER, options);
+    return {...painted, awakeMs};
+  }
+
   private paintStage(
     now: number,
     wants: string,
-    isCovered: boolean,
+    ahead: number,
     coverSoFar: number,
+    options: {covered: typeof STAGE_COVER} | {wokenFor: number},
   ): {source: string; cover: number} {
     const staged = {cover: coverSoFar};
-    const ahead = isCovered ? STAGE_COVER_S * 1000 : STAGE_AHEAD_MS;
     const source: string = poolPicture(this.session, {
       ...STAGE_PICTURE,
       time: pictureTime(now + ahead),
@@ -1138,7 +1170,7 @@ export class Game {
       zone: this.zoneAt(now),
       wants: wants === '' ? null : wants,
       staged,
-      covered: isCovered ? STAGE_COVER : undefined,
+      ...options,
     });
     return {source, cover: staged.cover};
   }

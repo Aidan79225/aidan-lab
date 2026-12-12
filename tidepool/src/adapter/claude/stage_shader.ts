@@ -146,6 +146,8 @@ const REEF_LEVEL = 0.5;
 
 const TM_SPAN = 4096;
 
+const WAKE_S = 4.5;
+
 const NIGHT_FROM = 0.4895833333333333;
 const NIGHT_FULL = 0.5520833333333334;
 const NIGHT_UNTIL = 0.9375;
@@ -925,6 +927,11 @@ const rainOf = (phi: number): number =>
 const bowOf = (phi: number): number =>
   min(ramp(BOW_COMES, BOW_FULL, phi), 1 - ramp(BOW_GOES, BOW_GONE, phi));
 
+const lagAt = (wokenFor: number): number => {
+  const asleep = 1 - min(wokenFor / WAKE_S, 1);
+  return wokenFor * asleep * asleep;
+};
+
 const throughOf = (onBlack: vec4, onWhite: vec4): number => {
   const shown = vec3(onWhite.rgb - onBlack.rgb);
   return clamp((shown.r + shown.g + shown.b) / 3, 0, 1);
@@ -985,11 +992,14 @@ const told: Buffer = buffer(
     const seaT = valueOf(wholeAt(9), 0, TIDE_S, WHOLE) + time;
     const phi = mod(seaT, TIDE_S) / TIDE_S;
     const tide = 0.5 - 0.5 * cos(TURN * phi);
-    const level = wholeAt(8) > 0.5 ? REEF_LEVEL : tide;
+    const isReef = lowOf(wholeAt(8)) > 0.5;
+    const level = isReef ? REEF_LEVEL : tide;
     const rain = rainOf(phi) * (1 - night);
     const bow = bowOf(phi) * (1 - night);
     const top = HEIGHT * (SURFACE_LOW - SURFACE_TIDE * level);
-    const tm = valueOf(wholeAt(7), 0, TM_SPAN, WHOLE);
+    const wokenBefore = valueOf(highOf(wholeAt(8)), 0, WAKE_S, HALF_WHOLE);
+    const moved = time - lagAt(wokenBefore + time);
+    const tm = valueOf(wholeAt(7), 0, TM_SPAN, WHOLE) + moved;
     if (column > MOST_CREATURES - 0.5) {
       if (row < 0.5) {
         const creatures = wholeAt(1);
@@ -1019,11 +1029,11 @@ const told: Buffer = buffer(
           wholeAt(3) / FINE,
           wholeAt(4) / FINE,
           VEIL_ALPHA * rain,
-          wholeAt(8),
+          isReef ? 1 : 0,
         );
       }
       if (row < 2.5) {
-        return vec4(painted, tm, rain, bow);
+        return vec4(moved, tm, rain, bow);
       }
       if (row < 3.5) {
         return vec4(level, dusk, night, dayP);
@@ -1040,7 +1050,7 @@ const told: Buffer = buffer(
         return vec4(0);
       }
       const fish = floor(column / 4);
-      const corner = fishAt(fish, column - fish * 4, tm + time, top);
+      const corner = fishAt(fish, column - fish * 4, tm, top);
       return vec4(1 - frontAt(vec2(corner.xy)), 0, 0, 0);
     }
     const from = HEADER_DOTS + kindCount() * KIND_DOTS + column * CREATURE_DOTS;
@@ -1092,7 +1102,9 @@ const told: Buffer = buffer(
   },
 );
 
-const tmNow = (): number => told.at(vec2(MOST_CREATURES, 2)).y + time;
+const movedNow = (): number => told.at(vec2(MOST_CREATURES, 2)).x;
+
+const tmNow = (): number => told.at(vec2(MOST_CREATURES, 2)).y;
 
 const footOf = (index: number, t: number): vec2 => {
   const at = told.at(vec2(index, 0));
@@ -2083,8 +2095,9 @@ const creatures = shapes(
     const flags = one.w;
     const cell = kinds.at(vec2(at.w, 0));
     const reach = kinds.at(vec2(at.w, 1));
-    const aNow = one.y + one.z * time;
-    const bNow = two.y + two.z * time;
+    const moved = movedNow();
+    const aNow = one.y + one.z * moved;
+    const bNow = two.y + two.z * moved;
     const level = told.at(vec2(MOST_CREATURES, 3)).x;
     let x = at.x;
     let y = at.y - two.w * level;
@@ -2105,7 +2118,7 @@ const creatures = shapes(
         two.x *
           (abs(sin(two.y)) * abs(cos(one.y)) - abs(sin(bNow)) * abs(cos(aNow)));
     } else if (has(flags, FLOATS)) {
-      y = y + swellAt(x, two.y, two.x, time) - swellAt(at.x, two.y, two.x, 0);
+      y = y + swellAt(x, two.y, two.x, moved) - swellAt(at.x, two.y, two.x, 0);
     } else {
       y = y + two.x * (sin(bNow) - sin(two.y));
       if (has(flags, STRETCHES)) {
@@ -2120,7 +2133,7 @@ const creatures = shapes(
           const then = time - meal.z;
           const toward =
             footOf(meal.y, then).x < footOf(index, then).x ? -1 : 1;
-          const prey = footOf(meal.y, time);
+          const prey = footOf(meal.y, moved);
           const reached = reachAt(meal.z);
           if (meal.z < MEAL_HOLD + MEAL_BACK) {
             const turned = (MEAL_TURN + 2 * (MEAL_HOLD - meal.z)) / MEAL_TURN;
@@ -2306,7 +2319,7 @@ const overlay = shapes(
         sqrt(out) *
         (CRUMB_NEAR + (1 - CRUMB_NEAR) * fract(which * CRUMB_APART));
       middle = vec2(
-        footOf(meal.y, time) +
+        footOf(meal.y, movedNow()) +
           vec2(
             cos(way) * far,
             sin(way) * far * CRUMB_FLAT - CRUMB_UP * out - CRUMB_ABOVE,

@@ -280,6 +280,13 @@ takes in a bubble left to fade.
   all the same, its clock at nought: so the dots of a covered picture say
   the hour and the tide as they are when the cover comes off, and the cover
   shows that very moment, and the creatures go on from where they stood.
+  They do so gently, and the water with them: the pool starts from a stand,
+  is at its own pace after a second and a half, makes up in the next three
+  seconds what it fell behind, and is then where it would have been. So the
+  pause after switching to a session reads as a pool waking. The hour, the
+  tide and a resident's meals keep their own time through it, and a picture
+  changed while the pool is being watched does not start it over: it goes on
+  at the pace it had.
   (The app takes between a second and a half and two seconds to draw a
   shader first once a backdrop shows again; the cover lasts just past
   that.) The picture

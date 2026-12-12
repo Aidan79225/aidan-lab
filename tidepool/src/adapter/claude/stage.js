@@ -50,6 +50,8 @@ export const REEF_LEVEL = 0.5;
 
 export const TM_SPAN = 4096;
 
+export const WAKE_S = 4.5;
+
 export const BAND = {top: 84, foot: {tide: 156, reef: 130}, past: 2.5};
 
 export function tideLevelAt(seaSeconds, isReef) {
@@ -357,6 +359,12 @@ export function waveAt(x, first, second, t) {
   );
 }
 
+export function movedAt(t, wokenBefore = WAKE_S) {
+  const wokenFor = wokenBefore + t;
+  const asleep = 1 - Math.min(wokenFor / WAKE_S, 1);
+  return t - wokenFor * asleep * asleep;
+}
+
 export function motionAt(creature, t, level = 0) {
   const {flags} = creature;
   const aNow = creature.aAngle + creature.aRate * t;
@@ -553,7 +561,7 @@ const DEN_RIGHT_DOT = 4;
 const WHITE_OFFSET_DOT = 5;
 const DAY_DOT = 6;
 const PAINTER_CLOCK_DOT = 7;
-const REEF_DOT = 8;
+const WAKE_AND_REEF_DOT = 8;
 const SEA_DOT = 9;
 
 export function stageDots(den, creatures, pool, meals = []) {
@@ -571,7 +579,10 @@ export function stageDots(den, creatures, pool, meals = []) {
     [0, TM_SPAN],
     DOT_MOST,
   );
-  dots[REEF_DOT] = pool.isReef ? 1 : 0;
+  dots[WAKE_AND_REEF_DOT] = pair(
+    wholeOf(pool.wokenFor ?? WAKE_S, [0, WAKE_S], HALF_DOT_MOST),
+    pool.isReef ? 1 : 0,
+  );
   dots[SEA_DOT] = wholeOf(wrap(pool.sea, TIDE_S), [0, TIDE_S], DOT_MOST);
   for (let eater = 0; eater < EATERS; eater++) {
     dots.push(...mealDots(meals[eater] ?? null));
@@ -601,6 +612,7 @@ export function readStage(dots) {
   if (dots[dotCountOf(kinds, count) - 1] !== KNOWN_WHOLE) {
     return null;
   }
+  const [woken, reef] = split(dots[WAKE_AND_REEF_DOT]);
   const cells = [];
   for (let k = 0; k < kinds; k++) {
     const at = HEADER_DOTS + KIND_DOTS * k;
@@ -642,7 +654,8 @@ export function readStage(dots) {
     day: valueOf(dots[DAY_DOT], [0, DAY], DOT_MOST),
     sea: valueOf(dots[SEA_DOT], [0, TIDE_S], DOT_MOST),
     time: valueOf(dots[PAINTER_CLOCK_DOT], [0, TM_SPAN], DOT_MOST),
-    isReef: dots[REEF_DOT] === 1,
+    isReef: reef === 1,
+    wokenFor: valueOf(woken, [0, WAKE_S], HALF_DOT_MOST),
     creatures,
     meals,
   };
