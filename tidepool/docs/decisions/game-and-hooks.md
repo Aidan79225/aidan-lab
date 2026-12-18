@@ -353,10 +353,12 @@ it "looks".
 - `PANE_PICTURE` = 640 by 400 units, at most 120,000 characters
   (`SAFE_SVG_SOURCE_LENGTH`, which `STAGE_PICTURE` takes too): "as many
   characters as an SVG element is safely given". The app's own most is
-  131,072 (`SVG_SOURCE_LIMIT`, the `limit` of `STAGE_COVER`).
+  131,072 (`SVG_SOURCE_LIMIT`, the `limit` of `STAGE_COVER`). Each is
+  counted as the app counts a still, its self-closed tags spelled out
+  (`stillLengthOf`, `docs/decisions/stage.md`).
 - `PORTRAIT_SIZE` = 40 pixels: the side of a creature's portrait beside its
   name. A resident's face on its page is twice that. A portrait is drawn in
-  88 units (`ICON88_SIDE` in `pool_picture.js`).
+  88 units (`ICON88` in `pool_picture.js`).
 - `EFFECTS_KEPT` = 24: a run of taps leaves only its last few marks.
 - A mark's `born` is in seconds, on the clock `doneAt` keeps; `heart` is a
   heart's size. How long a mark lasts in the pane is `EFFECT_SLOWNESS`

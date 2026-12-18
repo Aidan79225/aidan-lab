@@ -64,6 +64,12 @@ function eye(c, x, y, r, tm, seed, mood, lid) {
 const ICON = 0.3;
 const USUAL_EXTRA_SHARES = 2;
 
+export const BEYOND_WALLS = 0.6;
+
+export function fillPictureAndBeyond(c, W, y, height) {
+  c.fillRect(-W * BEYOND_WALLS, y, W * (1 + 2 * BEYOND_WALLS), height);
+}
+
 function pick(r, list) {
   const shares = list.length + USUAL_EXTRA_SHARES;
   const k = r === ICON ? 0 : Math.floor(rnd(r * 53.3) * shares);
@@ -2467,7 +2473,7 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
 
   const [sky, s] = layer(W, H, dpr);
   s.fillStyle = grad(s, 0, 0, 0, H * 0.36, '#6fc0ee', '#e2f5f4');
-  s.fillRect(0, 0, W, H * 0.4);
+  fillPictureAndBeyond(s, W, 0, H * 0.4);
   let g = s.createRadialGradient(
     W * 0.72,
     H * 0.1,
@@ -2884,7 +2890,7 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
     const mirror = t => (side ? W - t : t);
     const base = Math.max(14, W * 0.032);
     f.beginPath();
-    f.moveTo(mirror(-2), H * 0.11);
+    f.moveTo(mirror(-W * BEYOND_WALLS), H * 0.11);
     const n = 12;
     for (let i = 0; i <= n; i++) {
       const y = H * 0.11 + (H * 0.89 * i) / n;
@@ -2894,7 +2900,7 @@ function buildScene(W, H, dpr, level, hab, layer, plain = false) {
         y,
       );
     }
-    f.lineTo(mirror(-2), H + 2);
+    f.lineTo(mirror(-W * BEYOND_WALLS), H + 2);
     f.closePath();
     paint(
       f,

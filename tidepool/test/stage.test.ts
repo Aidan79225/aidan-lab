@@ -4,6 +4,7 @@ import {Game, type SaveStore} from '../src/adapter/claude/game.js';
 import {
   castKey,
   poolPicture,
+  stillLengthOf,
   uncovered,
   wantsIn,
 } from '../src/adapter/claude/pool_picture.js';
@@ -969,7 +970,7 @@ test('the stage starts on its own picture under a cover, which is taken off afte
         `fill="${STAGE.hex(STAGE.COVERED)}"/></g></svg>`,
     ),
   ).toBe(true);
-  expect(first.source.length).toBeLessThanOrEqual(SVG_SOURCE_LIMIT);
+  expect(stillLengthOf(first.source)).toBeLessThanOrEqual(SVG_SOURCE_LIMIT);
   expect(first.cover).toBe(0.5);
   expectCoverTakenOff(game, first, NOW, NOW + 12000, true);
   const own = uncovered(first.source);
@@ -1156,8 +1157,8 @@ test('a stage whose creatures come to cover more starts another shader, under a 
   }
   expect(scene.cover).toBeGreaterThan(0.5);
   expect(scene.source.includes(COVER)).toBe(true);
-  expect(scene.source.length).toBeLessThanOrEqual(SVG_SOURCE_LIMIT);
-  expect(uncovered(scene.source).length).toBeLessThanOrEqual(
+  expect(stillLengthOf(scene.source)).toBeLessThanOrEqual(SVG_SOURCE_LIMIT);
+  expect(stillLengthOf(uncovered(scene.source))).toBeLessThanOrEqual(
     SAFE_SVG_SOURCE_LENGTH,
   );
   const restart = stageOf(uncovered(scene.source));
@@ -1210,10 +1211,10 @@ test('a full pool with residents, by night, starts under a cover that fits with 
     game.tick(NOW);
     const scene = game.stageScene(NOW);
     const {source} = scene;
-    expect(source.length).toBeLessThanOrEqual(SVG_SOURCE_LIMIT);
+    expect(stillLengthOf(source)).toBeLessThanOrEqual(SVG_SOURCE_LIMIT);
     const own = uncovered(source);
-    expect(own.length).toBeGreaterThan(110000);
-    expect(own.length).toBeLessThanOrEqual(SAFE_SVG_SOURCE_LENGTH);
+    expect(stillLengthOf(own)).toBeGreaterThan(110000);
+    expect(stillLengthOf(own)).toBeLessThanOrEqual(SAFE_SVG_SOURCE_LENGTH);
     const cover = source.slice(source.indexOf(COVER));
     expect(cover.includes('fill="#08103e')).toBe(true);
     const stamps = cover.match(/<use href="#(?!pool-)/g)?.length ?? 0;

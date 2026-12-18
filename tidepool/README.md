@@ -223,6 +223,10 @@ takes in a bubble left to fade.
 - The picture is painted afresh only when the pool looks different. In
   between it moves by itself: the painter says how each creature, cloud and
   bubble is moving, and the picture carries that on in CSS.
+- On the desktop, the backdrop fills the window by its height, so the sky,
+  the sun and the water's surface show even when other panes take the
+  sides; the sky, the rock walls and the clouds and gulls reach past the
+  picture's own sides for windows up to 3.2 times as wide as tall.
 - On the desktop, the backdrop behind the conversation is the stage. The app
   starts a shader over, after a pause of about a second, at every new picture
   under it, and reads a picture that moves by itself afresh as it moves, so a
@@ -296,8 +300,10 @@ takes in a bubble left to fade.
   The cover reuses what the picture already holds (each kind's drawing, the
   still water, the rock walls, the sand under the den) and takes what room
   the stage's own picture leaves of the 131,072 characters an Svg may run
-  to: always the sand, the water up to the wave, every creature and the
-  hour's light; then as much of the sky, the weed, the surface, the shafts
+  to, counted as the app counts a still, each self-closed tag spelled out:
+  always the sand, the water up to the wave and the hour's light, and every
+  creature but in the fullest tide pool, which shows most of them; then as
+  much of the sky, the weed, the surface, the shafts
   of light, the far school, the specks and the bubbles as fits. A picture
   painted later, for a changed pool, has no cover: the shader's last frame
   stays up until it draws the new one. The shader lights each creature as the

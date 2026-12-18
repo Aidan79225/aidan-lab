@@ -822,3 +822,48 @@ step the tide took and `TIDE_EASE`, which eased it.
   `--played 8.5` with `--time` moved on as far makes the picture that
   would be painted anew in the middle of those meals, to set beside the
   one still running.
+
+## 12. How the app counts a still picture's length (probe, 2026-12-18)
+
+The question: the owner saw the backdrop go wholly blank on a Mac after the
+app had run a while (the app's GPU process had exited, and the app stopped
+the backdrop shader for good). Was the picture under the shader dropped
+for its length when it was shown alone? `look.md` says a still is written
+out again (`<rect/>` as `<rect></rect>`, CSS `#f00` as `rgb(255, 0, 0)`)
+and left out past 131,072 characters, while the stage holds its own
+picture and cover to 131,072 counted as written.
+
+The probe (app CLI 2.1.347, macOS): a throwaway mod showed six still
+pictures, each the owner's own stage picture as plain `Svg` with no
+shader, a coloured band along its top, chosen by a slash command. Two
+were the pictures themselves (the stage's bare picture, and the picture
+with its cover, as the app got it that hour); four were padded past it,
+with untinted circles (only the tags grow when written out) or circles
+with a `fill` colour (the colours grow too). Lengths in characters, as
+written / with tags written out / with tags and every colour written out:
+
+| Case                      | As written | Tags    | Tags and colours | Seen  |
+| ------------------------- | ---------- | ------- | ---------------- | ----- |
+| A, the bare picture       | 85,179     | 94,792  | 107,547          | shown |
+| Q1, coloured circles      | 98,339     | 110,192 | 125,188          | shown |
+| C, the picture with cover | 109,617    | 121,413 | 136,005          | shown |
+| Q2, coloured circles      | 107,269    | 120,642 | 137,157          | shown |
+| P1, untinted circles      | 109,499    | 125,192 | 137,947          | shown |
+| P2, untinted circles      | 119,099    | 137,192 | 149,947          | blank |
+
+What it shows: the limit falls on the tags written out (between 125,192
+and 137,192, so 131,072 there), and a colour in an attribute is not
+written out (Q2 and C are past 131,072 with their colours spelled out and
+were drawn). The owner's picture with its cover is about 10,000
+characters inside it, so its length was not why the owner's backdrop went
+blank that hour. Written out, the stage's pictures are about 1.11 times
+as long as written: a picture the stage holds to 131,072 as written (the
+fullest tide pool in rain, section 9, 131,060) comes to about 145,000
+and would be left out as a still.
+
+Since 0.6.7 the stage counts its pictures so (`stillLengthOf`,
+`docs/decisions/stage.md`).
+
+Not covered: the probe showed the pictures as a backdrop's own still, not
+as the picture left under a shader that has stopped; that the two are
+counted alike is assumed, not seen.

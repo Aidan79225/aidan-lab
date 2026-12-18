@@ -85,6 +85,16 @@ export function uncovered(source) {
   return source.slice(0, from) + '</svg>';
 }
 
+const SELF_CLOSED_TAG = /<([A-Za-z][\w:-]*)[^<>]*?\/>/g;
+
+export function stillLengthOf(source) {
+  let length = source.length;
+  for (const tag of source.matchAll(SELF_CLOSED_TAG)) {
+    length += tag[1].length + 2;
+  }
+  return length;
+}
+
 const NOTHING_PASSING = {
   inHand: null,
   tap: {x: 0, y: 0, t: -9},
@@ -101,7 +111,7 @@ const WORRIED_BELOW = 0.6;
 
 const ATLAS_POSE_S = 3;
 
-const ICON88_SIDE = 88;
+const ICON88 = {width: 88, height: 88};
 
 const POOL_FRAME = 'preserveAspectRatio="xMidYMax slice"';
 
@@ -228,14 +238,20 @@ function documentOf(context) {
   return {body, defs: context.defs()};
 }
 
-function write(frame, width, height, context, style) {
-  const {body, defs} = documentOf(context);
-  return compose(frame, width, height, style, defs, body);
+function viewBoxOf({width, height, canvas}) {
+  return canvas === undefined
+    ? `0 0 ${width} ${height}`
+    : `${canvas.left} 0 ${canvas.width} ${height}`;
 }
 
-function compose(frame, width, height, style, defs, body) {
+function write(frame, viewBox, context, style) {
+  const {body, defs} = documentOf(context);
+  return compose(frame, viewBox, style, defs, body);
+}
+
+function compose(frame, viewBox, style, defs, body) {
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}"` +
     ` ${frame} ${ROOT_ATTRIBUTES}>` +
     `${style}<defs>${defs}</defs>${body}</svg>`
   );
@@ -356,6 +372,7 @@ function paintCover(
 ) {
   const {parts, share} = level;
   const {width, height, covered, isCalm = false} = options;
+  const {left: skyLeft, width: skyWidth} = options.canvas ?? {left: 0, width};
   const state = session.state;
   const isReef = sim.habOf(state) === 'reef';
   const time = options.time + covered.lead;
@@ -442,7 +459,7 @@ function paintCover(
       if (name === 'sky' && shown.includes('sky')) {
         context.save();
         context.beginPath();
-        context.rect(0, 0, width, foot);
+        context.rect(skyLeft, 0, skyWidth, foot);
         context.clip();
       } else if (name === 'under') {
         if (shown.includes('sky')) {
@@ -647,19 +664,19 @@ function paintPicture(session, options, detail) {
     );
   }
   const frame = POOL_FRAME;
+  const viewBox = viewBoxOf(options);
   const {body, defs} = documentOf(context);
   const style = isStill ? '' : MOTION_STYLE;
   const stage = {context, scene, den};
   return {
-    source: compose(frame, width, height, style, defs, body),
+    source: compose(frame, viewBox, style, defs, body),
     coveredBy:
       den === null || !options.covered
         ? null
         : level =>
             compose(
               frame,
-              width,
-              height,
+              viewBox,
               style,
               defs,
               body + paintCover(session, options, detail, stage, level),
@@ -683,7 +700,7 @@ export function poolPicture(session, options) {
     const painted = paintPicture(session, options, detail);
     if (painted !== null) {
       picture = painted;
-      if (painted.source.length <= options.limit) {
+      if (stillLengthOf(painted.source) <= options.limit) {
         break;
       }
     }
@@ -697,7 +714,7 @@ export function poolPicture(session, options) {
   let covered = '';
   for (const level of COVER_LEVELS) {
     covered = picture.coveredBy(level);
-    if (covered.length <= options.covered.limit) {
+    if (stillLengthOf(covered) <= options.covered.limit) {
       break;
     }
   }
@@ -732,7 +749,7 @@ export function effectSeconds(kind) {
 }
 
 export function effectsPicture(effects, options) {
-  const {width, height, time} = options;
+  const {time} = options;
   const context = new SvgContext();
   const aged = kind =>
     effects
@@ -760,21 +777,21 @@ export function effectsPicture(effects, options) {
       ),
   });
   const frame = POOL_FRAME;
-  return write(frame, width, height, context, MOTION_STYLE);
+  return write(frame, viewBoxOf(options), context, MOTION_STYLE);
 }
 
 export function creatureIcon(id, size) {
   const context = new SvgContext();
   icon88(context, id);
   const frame = `width="${size}" height="${size}"`;
-  return write(frame, ICON88_SIDE, ICON88_SIDE, context, '');
+  return write(frame, viewBoxOf(ICON88), context, '');
 }
 
 export function residentIcon(form, size, isAsleep = false) {
   const context = new SvgContext();
   residentIcon88(context, form, isAsleep ? 0 : 1);
   const frame = `width="${size}" height="${size}"`;
-  return write(frame, ICON88_SIDE, ICON88_SIDE, context, '');
+  return write(frame, viewBoxOf(ICON88), context, '');
 }
 
 function lookOf(

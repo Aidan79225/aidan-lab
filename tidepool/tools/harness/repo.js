@@ -123,7 +123,14 @@ export function treeTheCommitWouldRecord(stagings, commitsAllTracked) {
 
 export const CRLF_FILES = join(TIDEPOOL, 'tools', 'harness', 'crlf_files.json');
 
+export function isCheckedOutWithCrlf() {
+  return git(['config', '--get', 'core.autocrlf']).out.trim() === 'true';
+}
+
 export function crlfFiles() {
+  if (!isCheckedOutWithCrlf()) {
+    return new Set();
+  }
   return new Set(JSON.parse(readFileSync(CRLF_FILES, 'utf8')));
 }
 

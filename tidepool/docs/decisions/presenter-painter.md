@@ -537,6 +537,11 @@ scene says what it is painted on. `hab` is `'reef'`, or anything else for the
 tide pool. It answers the three layers, `u` (the size of one unit of
 drawing) and `fy` (where the floor is).
 
+- The sky's gradient and the two rock walls reach `BEYOND_WALLS` (0.6) of
+  the picture's width past each side, through `fillPictureAndBeyond` for a
+  rectangle and `mirror(-W * BEYOND_WALLS)` for the walls' outer corners.
+  A canvas clips it, so the web page draws the same; the desktop backdrop's
+  wide view box shows it (stage.md, section 3).
 - `plain` leaves out the fine still texture: the specks on the sand and the
   rocks, the cracks in the rocks, the shadows and glints of the pebbles, and
   the worm holes. It is for a picture seen small or blurred, where they are

@@ -19,6 +19,13 @@ export const ALWAYS_SHOWN = {
   right: PICTURE.width / 2 + (PICTURE.height / 2) * NARROWEST_WINDOW,
 };
 
+export const WIDEST_FULL_HEIGHT_WINDOW = 3.2;
+
+export const CANVAS = {
+  left: PICTURE.width / 2 - (PICTURE.height / 2) * WIDEST_FULL_HEIGHT_WINDOW,
+  width: PICTURE.height * WIDEST_FULL_HEIGHT_WINDOW,
+};
+
 export const DEN_LEFT = ALWAYS_SHOWN.left + GAP;
 export const DEN_RIGHT = ALWAYS_SHOWN.right - GAP;
 

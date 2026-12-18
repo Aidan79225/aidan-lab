@@ -1,4 +1,4 @@
-import {PICTURE} from './stage.js';
+import {CANVAS, PICTURE} from './stage.js';
 
 export const SVG_SOURCE_LIMIT = 131072;
 
@@ -20,6 +20,7 @@ export const PANE_PICTURE = {
 
 export const BACKDROP_PICTURE = {
   ...PICTURE,
+  canvas: CANVAS,
   isCalm: true,
   isStill: true,
   limit: BACKDROP_SOURCE_LIMIT,

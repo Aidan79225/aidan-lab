@@ -39,6 +39,8 @@ const {bloom} = values({bloom: [0, 1]});
 
 const WIDTH = 800;
 const HEIGHT = 500;
+const CANVAS_LEFT = -400;
+const CANVAS_WIDTH = 1600;
 
 const DEN_TOP = 416;
 const GAP = 2;
@@ -494,9 +496,10 @@ const BOW = table([
   [170, 120, 240],
 ]);
 
-const SKY_SPAN = 1.4;
-const SKY_LEAD = 0.2;
-const CLOUDS = 3;
+const SKY_SPAN = 2.2;
+const SKY_LEAD = 0.6;
+const CLOUDS = 5;
+const CLOUD_ROWS = 3;
 const CLOUD_PACE = 0.006;
 const CLOUD_FASTER = 0.002;
 const CLOUD_APART = 0.41;
@@ -554,7 +557,8 @@ const JIB_OUT = 0.7;
 const JIB_G = 179;
 const JIB_B = 160;
 
-const GULLS = 3;
+const GULLS = 5;
+const GULL_ROWS = 3;
 const GULL_PACE = 0.022;
 const GULL_FASTER = 0.006;
 const GULL_APART = 0.47;
@@ -839,22 +843,27 @@ const COVER = 1;
 const CAUSTIC_COVER = 0.09;
 const UNDER_COVER = 0.065;
 const OVER_COVER = 0.089;
-const SKY_COVER = 0.25;
+const SKY_COVER = 0.34;
 const WEED_COVER = 0.054;
 const DARK_COVER = 0.093;
 
+const pixelsPerUnit = (): number => max(size.x / CANVAS_WIDTH, size.y / HEIGHT);
+
 const uvOf = (s: vec2): vec2 => {
-  const k = max(size.x / WIDTH, size.y / HEIGHT);
+  const k = pixelsPerUnit();
   return vec2(
-    ((size.x - WIDTH * k) * 0.5 + s.x * k) / size.x,
+    ((size.x - CANVAS_WIDTH * k) * 0.5 + (s.x - CANVAS_LEFT) * k) / size.x,
     ((HEIGHT - s.y) * k) / size.y,
   );
 };
 
 const pictureOf = (uv: vec2): vec2 => {
-  const k = max(size.x / WIDTH, size.y / HEIGHT);
+  const k = pixelsPerUnit();
   const point = vec2(uv * size);
-  return vec2((point.x - (size.x - WIDTH * k) * 0.5) / k, HEIGHT - point.y / k);
+  return vec2(
+    (point.x - (size.x - CANVAS_WIDTH * k) * 0.5) / k + CANVAS_LEFT,
+    HEIGHT - point.y / k,
+  );
 };
 
 const dotColor = (index: number): vec4 => {
@@ -1300,30 +1309,38 @@ const goldAbout = (y: number, top: number): vec4 =>
     ) * bloom,
   );
 
+const lightOf = (s: vec2): vec4 => {
+  const now = told.at(vec2(MOST_CREATURES, 3));
+  const lit = lightAt(s, now.y, now.z);
+  const gold = goldAt(s.y, surfaceAt(now.x));
+  return vec4(vec3(lit.rgb + gold.rgb * lit.w), lit.w * (1 - gold.a));
+};
+
 const light: Buffer = buffer(
   {size: [LIGHT_COLUMNS, LIGHT_ROWS], float: 16, filter: 'linear'},
-  p => {
-    const now = told.at(vec2(MOST_CREATURES, 3));
-    const s = vec2(
-      (p.uv.x * LIGHT_COLUMNS - 0.5) * LIGHT_STEP_X,
-      HEIGHT - (p.uv.y * LIGHT_ROWS - 0.5) * LIGHT_STEP_Y,
-    );
-    const lit = lightAt(s, now.y, now.z);
-    const gold = goldAt(s.y, surfaceAt(now.x));
-    return vec4(vec3(lit.rgb + gold.rgb * lit.w), lit.w * (1 - gold.a));
-  },
+  p =>
+    lightOf(
+      vec2(
+        (p.uv.x * LIGHT_COLUMNS - 0.5) * LIGHT_STEP_X,
+        HEIGHT - (p.uv.y * LIGHT_ROWS - 0.5) * LIGHT_STEP_Y,
+      ),
+    ),
 );
 
-const lightNow = (s: vec2): vec4 =>
-  light.sample(
+const lightNow = (s: vec2): vec4 => {
+  if (s.x < 0 || s.x > WIDTH) {
+    return lightOf(s);
+  }
+  return light.sample(
     vec2(
       (s.x / LIGHT_STEP_X + 0.5) / LIGHT_COLUMNS,
       ((HEIGHT - s.y) / LIGHT_STEP_Y + 0.5) / LIGHT_ROWS,
     ),
   );
+};
 
 const coverOf = (d: number): number => {
-  const k = max(size.x / WIDTH, size.y / HEIGHT);
+  const k = pixelsPerUnit();
   return clamp(0.5 - d * k, 0, 1);
 };
 
@@ -1556,7 +1573,7 @@ const glow: Buffer = buffer(
     }
     const top = surfaceAt(now.x);
     const y = mix(top - SHAFT_ABOVE, SAND_TOP + SHAFT_BELOW, down);
-    const k = max(size.x / WIDTH, size.y / HEIGHT);
+    const k = pixelsPerUnit();
     return vec4(
       vec2(0.5 - out * k),
       (SHAFT_ALPHA + SHAFT_TIDE * now.x) *
@@ -1673,7 +1690,7 @@ const sky = shapes(
     const level = now.x;
     const dayP = now.w;
     const tm = tmNow();
-    const k = max(size.x / WIDTH, size.y / HEIGHT);
+    const k = pixelsPerUnit();
     const top = surfaceAt(level);
     const passing = told.at(vec2(MOST_CREATURES, 2));
     const rain = passing.z;
@@ -1781,11 +1798,12 @@ const sky = shapes(
         tm * (CLOUD_PACE + cloud * CLOUD_FASTER) + cloud * CLOUD_APART,
         SKY_SPAN,
       );
-      const q = CLOUD_SIZE + cloud * CLOUD_LARGER;
+      const cloudRow = mod(cloud, CLOUD_ROWS);
+      const q = CLOUD_SIZE + cloudRow * CLOUD_LARGER;
       const off = vec2(corner * (vec2(q * PUFF_WIDE, q * PUFF_HIGH) + PAD));
       point = vec2(
         (way - SKY_LEAD) * WIDTH + puff * q * PUFF_APART + off.x,
-        HEIGHT * (CLOUD_DOWN + cloud * CLOUD_LOWER) +
+        HEIGHT * (CLOUD_DOWN + cloudRow * CLOUD_LOWER) +
           abs(puff) * q * PUFF_DOWN +
           off.y,
       );
@@ -1877,7 +1895,8 @@ const sky = shapes(
         tm * (GULL_PACE + gull * GULL_FASTER) + gull * GULL_APART,
         SKY_SPAN,
       );
-      const g = GULL_SIZE + gull * GULL_LARGER;
+      const gullRow = mod(gull, GULL_ROWS);
+      const g = GULL_SIZE + gullRow * GULL_LARGER;
       const tip = vec2(
         isRight ? g : -g,
         -sin(tm * GULL_FLAP_RATE + gull * GULL_TURN) * GULL_FLAP,
@@ -1889,7 +1908,7 @@ const sky = shapes(
       point = vec2(
         vec2(
           (way - SKY_LEAD) * WIDTH,
-          HEIGHT * (GULL_DOWN + gull * GULL_LOWER) +
+          HEIGHT * (GULL_DOWN + gullRow * GULL_LOWER) +
             sin(tm * GULL_SOAR_RATE + gull * GULL_TURN) * GULL_SOAR,
         ) +
           curveAt(tip, bend, vec2(0), t) +
@@ -1919,7 +1938,7 @@ const sky = shapes(
     };
   },
   (spot: Spot) => {
-    const k = max(size.x / WIDTH, size.y / HEIGHT);
+    const k = pixelsPerUnit();
     const shown =
       spot.uv.y * size.y > (HEIGHT - WALL_TOP + WALL_EDGE_HALF) * k
         ? 1
@@ -2177,7 +2196,7 @@ const creatures = shapes(
   },
   (spot: Spot) => {
     let own = ownAt(vec2(spot.a.x, spot.a.y));
-    const k = max(size.x / WIDTH, size.y / HEIGHT);
+    const k = pixelsPerUnit();
     const across = vec2(dx(vec2(spot.a.x, spot.a.y)) * k);
     const up = vec2(dy(vec2(spot.a.x, spot.a.y)) * k);
     const onScreen = vec2(dx(own.a), dy(own.a));
@@ -2432,7 +2451,7 @@ const weeds = shapes(
     };
   },
   (spot: Spot) => {
-    const k = max(size.x / WIDTH, size.y / HEIGHT);
+    const k = pixelsPerUnit();
     return vec4(
       spot.a *
         max(
@@ -2459,7 +2478,7 @@ const afterDark = shapes(
     }
     const level = now.x;
     const tm = tmNow();
-    const k = max(size.x / WIDTH, size.y / HEIGHT);
+    const k = pixelsPerUnit();
     const top = surfaceAt(level);
     let middle = vec2(MOON_X, MOON_Y);
     let half = vec2(0);
@@ -2556,12 +2575,7 @@ const afterDark = shapes(
   (spot: Spot) =>
     vec4(
       spot.a *
-        clamp(
-          (spot.b.z - length(vec2(spot.b.xy))) *
-            max(size.x / WIDTH, size.y / HEIGHT),
-          0,
-          1,
-        ),
+        clamp((spot.b.z - length(vec2(spot.b.xy))) * pixelsPerUnit(), 0, 1),
     ),
 );
 

@@ -869,14 +869,15 @@ function paintSky(frame) {
         c.stroke();
       });
     }
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 5; k++) {
+      const row = k % 3;
       const pace = 0.006 + k * 0.002;
-      const way = (tm * pace + k * 0.41) % 1.4;
-      const x = (way - 0.2) * W;
-      const y = H * (0.045 + k * 0.035);
-      const q = (20 + k * 7) * u;
+      const way = (tm * pace + k * 0.41) % 2.2;
+      const x = (way - 0.6) * W;
+      const y = H * (0.045 + row * 0.035);
+      const q = (20 + row * 7) * u;
       const shade = Math.round(255 - rain * 70);
-      marked(mark, {x: sweep(1.4 * W, 1.4 / pace, way / 1.4)}, () => {
+      marked(mark, {x: sweep(2.2 * W, 2.2 / pace, way / 2.2)}, () => {
         c.fillStyle = `rgba(${shade},${shade},${Math.min(255, shade + 8)},${0.85})`;
         for (let j = -1; j <= 1; j++) {
           c.beginPath();
@@ -895,7 +896,7 @@ function paintSky(frame) {
     }
     if (rain > 0.01) {
       c.fillStyle = `rgba(70,90,120,${0.3 * rain})`;
-      c.fillRect(0, 0, W, sy + 6);
+      A.fillPictureAndBeyond(c, W, 0, sy + 6);
       c.strokeStyle = `rgba(225,240,255,${0.6 * rain})`;
       c.lineWidth = 1.3 * u;
       c.beginPath();
@@ -939,17 +940,18 @@ function paintSky(frame) {
       c.strokeStyle = `rgba(60,70,90,${0.8 * (1 - night)})`;
       c.lineWidth = 1.6 * u;
       c.lineCap = 'round';
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 5; k++) {
+        const row = k % 3;
         const pace = 0.022 + k * 0.006;
-        const way = (tm * pace + k * 0.47) % 1.4;
+        const way = (tm * pace + k * 0.47) % 2.2;
         const soar = swing(tm, 0.8, k * 2, 5);
-        const gx = (way - 0.2) * W;
-        const gy = H * (0.05 + k * 0.028) + soar.at;
+        const gx = (way - 0.6) * W;
+        const gy = H * (0.05 + row * 0.028) + soar.at;
         const flap = Math.sin(tm * 7 + k * 2) * 3 * u;
-        const g = (5 + k) * u;
+        const g = (5 + row) * u;
         marked(
           mark,
-          {x: sweep(1.4 * W, 1.4 / pace, way / 1.4), y: soar},
+          {x: sweep(2.2 * W, 2.2 / pace, way / 2.2), y: soar},
           () => {
             c.beginPath();
             c.moveTo(gx - g, gy - flap);
@@ -2092,7 +2094,7 @@ function paintLight(frame) {
       g.addColorStop(0, 'rgba(4,30,46,0)');
       g.addColorStop(1, 'rgba(4,30,46,0.32)');
       c.fillStyle = g;
-      c.fillRect(0, 0, W, H);
+      A.fillPictureAndBeyond(c, W, 0, H);
     }
 
     if (dusk > 0.01) {
@@ -2102,11 +2104,11 @@ function paintLight(frame) {
       g.addColorStop(0.6, `rgba(255,150,90,${0.06 * dusk})`);
       g.addColorStop(1, `rgba(90,50,130,${0.16 * dusk})`);
       c.fillStyle = g;
-      c.fillRect(0, 0, W, H);
+      A.fillPictureAndBeyond(c, W, 0, H);
     }
     if (night > 0.01) {
       c.fillStyle = `rgba(8,16,62,${0.56 * night})`;
-      c.fillRect(0, 0, W, H);
+      A.fillPictureAndBeyond(c, W, 0, H);
       for (let i = 0; i < 40; i++) {
         const x = rnd(i * 3.1 + 7) * W;
         const y = rnd(i * 5.7 + 1) * H * 0.28;

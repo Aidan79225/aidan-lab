@@ -117,8 +117,10 @@ the last 30 lines of its output).
     not on the list has become CRLF. The after-edit hook says the same of the
     file just edited. A file meant to change its ending is changed on the
     list too. The list holds for this machine's working tree
-    (`core.autocrlf=true` and a history of mixed endings); a fresh clone
-    with other settings would need the list written again.
+    (`core.autocrlf=true` and a history of mixed endings). A checkout
+    without `core.autocrlf=true` (the Mac's, since 0.6.7) writes every file
+    LF, so there the list is not read and every file is held to LF
+    (`isCheckedOutWithCrlf` in `tools/harness/repo.js`).
 11. Nothing forbidden staged: `.claude/` scratch (anything there but
     `settings.json` and `skills/`), the check stamp, `hooks/make-colors.*`, and
     an owner's save, by name (`little-tide-pool_*`, or a `.json`/`.txt`/`.sav`

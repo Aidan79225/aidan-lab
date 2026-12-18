@@ -130,6 +130,31 @@ white), the grid of dots, the atlas on black, the atlas on white.
   `DEN_RIGHT` 698. A window narrower still crops the den; the shader then
   draws no creature and shows its blue dot (`CROPPED`), because the drawings
   are not all there to read.
+- `WIDEST_FULL_HEIGHT_WINDOW` 3.2 and `CANVAS` (stage.js): the backdrop's
+  picture is fitted to the window's height, not its width, so that the
+  water's surface, the sky and the sun show in a wide window (the owner's
+  ask, 0.6.7: the app's panels mostly cover the window's sides, and a wide
+  window filled by width lost the top of the pool). An Svg's
+  `preserveAspectRatio` has no "always by height", so the view box is made
+  wider than the picture, x -400 to 1200, 1600 by 500, and kept
+  `xMidYMax slice`: any window up to 3.2 by 1 is then filled by its height,
+  one narrower than the picture crops the sides as before, and only one
+  wider than 3.2 by 1 loses the top. The picture itself stays 800 by 500;
+  `BACKDROP_PICTURE` (and so `STAGE_PICTURE`) carries `canvas`, and
+  `viewBoxOf` in `pool_picture.js` writes it. The pane's picture has no
+  canvas and keeps `0 0 640 400`.
+- The shader reads the same canvas: `CANVAS_LEFT` -400 and `CANVAS_WIDTH`
+  1600, held equal to stage.js by the test's table of shader constants.
+  `pixelsPerUnit` is the one place the window's pixels per picture unit is
+  worked out; `uvOf` and `pictureOf` turn picture points to the window and
+  back through it. Past the walls `outOfWalls` is below 0, so nothing the
+  shader adds shows there but its light, sky and stars.
+- What lies past the picture's sides is painted by `art.js`: the sky and the
+  rock walls reach `BEYOND_WALLS` (0.6) picture widths out, the light
+  (`paintLight`) as far, through `fillPictureAndBeyond`. A test holds that
+  reach at least as far as the canvas. `WIDEST_WINDOW` 2.4, the cover's
+  reckoning (section 11), was left as it was: with the canvas a wide window
+  shows more of the picture, not less, so that reckoning only errs safe.
 - `FRONT_SCALE` 0.075: the foreground (the rock walls) drawn 60 by 37.5,
   twice. Whatever of it reaches past the picture's edge is clipped
   (`paintFront`), or it would lie over the rest of the den.
@@ -344,6 +369,16 @@ on that much early.
   much of the crowd is drawn (`density`, 1 for all the web page would draw)
   and how overgrown the scene is (`growth`). `poolPicture` gives the
   fullest within `limit` characters, or the barest where none is.
+- Since 0.6.7 a picture's length is `stillLengthOf` it, both for `limit`
+  and for the cover's: as long as the desktop app writes it out again when
+  it shows it still, each self-closed tag spelled out (`<a/>` as
+  `<a></a>`), about 1.11 times its length as written. A probe found that
+  this is what the app holds to 131,072, and a colour in an attribute is
+  not written longer (gpu-scenery-design.md, section 12). Counted as
+  written, the fullest tide pool in rain came to 131,060 and would have
+  been left out as a still. The cost: the cover has less room, so the
+  fullest tide pool's cover holds about 116 of its 165 creatures by day
+  and 92 by night; the reef's and a middling pool's still hold all.
 - `poolPicture`'s other options: `wants` is the kind whose want is shown
   (null for none; the hungriest where not given). `tideLevel` and
   `without` are for a picture to set beside the stage's (the emulator's):
@@ -572,12 +607,14 @@ and the lights are drawn as strong as it says, so they fade in and out.
 
 Each is quads of four corners (`count: 4`, a strip), told apart by which
 one of the pass it is. What each says it may cover (`CAUSTIC_COVER` 0.09,
-`UNDER_COVER` 0.065, `OVER_COVER` 0.089, `SKY_COVER` 0.25, `WEED_COVER`
+`UNDER_COVER` 0.065, `OVER_COVER` 0.089, `SKY_COVER` 0.34, `WEED_COVER`
 0.054, `DARK_COVER` 0.093) is in windows of the widest window, the shapes'
 pads and all; a test works each out from the painter's numbers and fails if
 the shader says less, or over 0.006 more. The sky's most is a low sun's
 glow at low water, in the shower as its rainbow comes: the day and the tide
-turn each by itself, so any hour may meet any water.
+turn each by itself, so any hour may meet any water. `SKY_COVER` went from
+0.25 to 0.34 in 0.6.7, with five clouds and five gulls in place of three
+(section 10).
 
 The corners hand the pixels two values, `a` and `b`. What they carry is not
 written in any type:
@@ -762,9 +799,16 @@ turn. `BOW`: the rainbow's bands' colours, from the outermost in.
   (`2 * BOW_HALF`) within; `BOW_START` the angle off the level it is drawn
   from, below which the water hides it.
 - What crosses the sky: `SKY_SPAN` widths a crossing, `SKY_LEAD` left of the
-  picture. Clouds: `CLOUD_PACE` and `CLOUD_FASTER` for each next,
-  `CLOUD_APART`, `CLOUD_DOWN` and `CLOUD_LOWER` (shares of the height),
-  `CLOUD_SIZE` and `CLOUD_LARGER`; three puffs, `PUFF_APART`, `PUFF_DOWN`,
+  picture. Since 0.6.7 (the canvas, section 3) they are 2.2 and 0.6: a
+  crossing runs from x -480 to 1280, so the largest cloud is out of sight
+  past the canvas's edges (-400 and 1200) when it wraps round; at 1.4 and
+  0.2 it wrapped inside any window wider than about 2 by 1. `CLOUDS` and
+  `GULLS` went from 3 to 5 so that about as many show at once over the
+  longer crossing; `CLOUD_ROWS` and `GULL_ROWS` 3: the fourth and fifth fly
+  at the first and second one's height and size, each at its own pace.
+  Clouds: `CLOUD_PACE` and `CLOUD_FASTER` for each next,
+  `CLOUD_APART`, `CLOUD_DOWN` and `CLOUD_LOWER` (shares of the height, by
+  row), `CLOUD_SIZE` and `CLOUD_LARGER` (by row); three puffs, `PUFF_APART`, `PUFF_DOWN`,
   `PUFF_WIDE`, `PUFF_HIGH` in its sizes; `CLOUD_DARKER` in rain,
   `CLOUD_BLUER` than grey.
 - Rain: `STREAK_RATE` falls a second the slowest, `STREAK_FASTER` more the
